@@ -5,6 +5,7 @@
 #include "fast/renderer3ds/pica_native_state.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -85,6 +86,27 @@ class Sm3dlPicaPhysicalMemoryView {
         uint32_t physicalAddress, size_t size) const;
     std::optional<uint64_t> RangeWriteGeneration(uint32_t physicalAddress,
                                                  size_t size) const;
+    [[nodiscard]] bool TranslateSingleGuest(uint32_t physicalAddress,
+                                            size_t size,
+                                            uint32_t& guestOut) const noexcept {
+        if (mNativeMemory == nullptr || mHasPhysicalAliases || size == 0U) {
+            return false;
+        }
+        for (const auto& region : mValidRegions) {
+            const uint32_t offset = physicalAddress - region.PhysicalBaseAddress;
+            if (offset < region.Size && size <= region.Size - offset) {
+                guestOut = region.GuestBaseAddress + offset;
+                return true;
+            }
+        }
+        return false;
+    }
+    [[nodiscard]] std::optional<uint64_t> RangeWriteGenerationGuest(
+        uint32_t guestAddress, size_t size) const noexcept {
+        return mNativeMemory != nullptr
+                   ? NativeRangeWriteGeneration(guestAddress, size)
+                   : std::nullopt;
+    }
     uint64_t GlobalWriteCertificate() const noexcept;
     uint64_t GlobalWriteCertificateAcquire() const noexcept;
     bool Read(uint32_t physicalAddress, std::span<uint8_t> output) const;
@@ -773,6 +795,8 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
       uint64_t SourceWriteGeneration = 0;
       uint64_t LastVerifiedGlobalCert = 0;
       uint64_t LastUsedSequence = 0;
+      uint32_t CachedGuestAddress = 0;
+      bool HasCachedGuestAddress = false;
     };
 
     struct TextureSnapshotKey {
@@ -828,6 +852,8 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         uint64_t BaseLevelContentHash = 0;
         uint64_t SourceWriteGeneration = 0;
         uint64_t LastVerifiedGlobalCert = 0;
+        uint32_t CachedGuestAddress = 0;
+        bool HasCachedGuestAddress = false;
     };
 
     // Ordered raw-copy producer: the physical destination subranges it still
@@ -876,6 +902,9 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         Sm3dlPicaDrawSubmission& submission, bool statePredecoded,
         const std::array<uint32_t, 0x300>* rawRegisters, std::string* error);
     void FlushPendingRenderTargetStampsLocked();
+    void MoveStagedDrawsToPendingLocked();
+    void FlushStagedDrawsLocked();
+    void UpdatePendingFlagLocked() noexcept;
     bool CaptureTextureResources(Sm3dlPicaDrawSubmission &submission,
                                  std::string *error);
 
@@ -895,7 +924,13 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
 
     Sm3dlPicaPhysicalMemoryView mMemory;
     mutable std::mutex mQueueMutex;
+    // Protects only mPendingDraws/Completions/DisplayTransfers/MemoryFills.
+    // Strict lock order: mQueueMutex -> mPendingMutex (never reverse).
+    mutable std::mutex mPendingMutex;
+    std::atomic<bool> mHasPending{false};
+    std::atomic<bool> mHasRawCopyProducers{false};
     std::vector<Sm3dlPicaHardwareRegisterWrite> mHardwareWrites;
+    std::vector<Sm3dlPicaDrawSubmission> mStagedDraws;
     std::vector<Sm3dlPicaDrawSubmission> mPendingDraws;
     std::vector<Sm3dlPicaCompletionSubmission> mPendingCompletions;
     std::vector<Sm3dlPicaDisplayTransferSubmission> mPendingDisplayTransfers;

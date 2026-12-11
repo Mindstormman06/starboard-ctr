@@ -7196,33 +7196,45 @@ void InterpolateVisualVertexUniforms(
                     std::array<std::array<uint8_t, 4>, 4> Integers{};
                     std::array<std::array<uint8_t, 2>, 24> Semantics{};
                     std::array<uint64_t, 2> PureRows{};
+                    std::array<uint64_t, 2> TexRows{};
+                    std::array<bool, 6> TexAliased{};
+                    bool AnyTexMapped = false;
+                };
+                struct TexTaintL1Slot {
+                    const std::vector<uint32_t>* ProgPtr = nullptr;
+                    const std::vector<uint32_t>* SwizPtr = nullptr;
+                    uint32_t Entry = 0U;
+                    uint32_t Bools = 0U;
+                    std::array<std::array<uint32_t, 4>, 4> RawInts{};
+                    std::array<std::array<uint8_t, 2>, 24> Sem{};
+                    std::array<uint64_t, 2> PureRows{};
+                    std::array<uint64_t, 2> TexRows{};
                     std::array<bool, 6> TexAliased{};
                     bool AnyTexMapped = false;
                 };
                 static thread_local std::vector<TexTaintEntry> taintMemo;
-                static thread_local const std::vector<uint32_t>* lastProg = nullptr;
-                static thread_local const std::vector<uint32_t>* lastSwiz = nullptr;
-                static thread_local uint32_t lastEntry = 0U;
-                static thread_local uint32_t lastBools = 0U;
-                static thread_local std::array<std::array<uint32_t, 4>, 4> lastRawInts{};
-                static thread_local std::array<std::array<uint8_t, 2>, 24> lastSem{};
-                static thread_local std::array<uint64_t, 2> lastPureRows{};
-                static thread_local std::array<bool, 6> lastTexAliased{};
-                static thread_local bool lastAnyTexMapped = false;
+                static thread_local std::array<TexTaintL1Slot, 8> taintL1{};
 
                 std::array<uint64_t, 2> pureRows{};
+                std::array<uint64_t, 2> texRowsMask{};
                 std::array<bool, 6> texAliased{};
                 bool anyTexMapped = false;
                 const auto* progPtr = currentProgram->ProgramWords.get();
                 const auto* swizPtr = currentProgram->SwizzleWords.get();
                 const auto& rawInts = current.VertexShader.Uniforms.Integers;
-                if (lastProg == progPtr && lastSwiz == swizPtr &&
-                    lastEntry == currentProgram->MainOffset &&
-                    lastBools == current.VertexShader.Uniforms.BooleanMask &&
-                    lastRawInts == rawInts && lastSem == outSem) [[likely]] {
-                    pureRows = lastPureRows;
-                    texAliased = lastTexAliased;
-                    anyTexMapped = lastAnyTexMapped;
+                const size_t l1Idx =
+                    ((reinterpret_cast<uintptr_t>(progPtr) >> 4U) ^
+                     (static_cast<uintptr_t>(currentProgram->MainOffset) * 31U) ^
+                     static_cast<uintptr_t>(current.VertexShader.Uniforms.BooleanMask)) & 7U;
+                auto& l1Slot = taintL1[l1Idx];
+                if (l1Slot.ProgPtr == progPtr && l1Slot.SwizPtr == swizPtr &&
+                    l1Slot.Entry == currentProgram->MainOffset &&
+                    l1Slot.Bools == current.VertexShader.Uniforms.BooleanMask &&
+                    l1Slot.RawInts == rawInts && l1Slot.Sem == outSem) [[likely]] {
+                    pureRows = l1Slot.PureRows;
+                    texRowsMask = l1Slot.TexRows;
+                    texAliased = l1Slot.TexAliased;
+                    anyTexMapped = l1Slot.AnyTexMapped;
                 } else {
                     std::array<std::array<uint8_t, 4>, 4> ints{};
                     for (size_t i = 0; i < 4U; ++i) {
@@ -7238,6 +7250,7 @@ void InterpolateVisualVertexUniforms(
                             entry.BooleanMask == current.VertexShader.Uniforms.BooleanMask &&
                             entry.Integers == ints && entry.Semantics == outSem) {
                             pureRows = entry.PureRows;
+                            texRowsMask = entry.TexRows;
                             texAliased = entry.TexAliased;
                             anyTexMapped = entry.AnyTexMapped;
                             hit = true;
@@ -7305,6 +7318,8 @@ void InterpolateVisualVertexUniforms(
                                     }
                                 }
                                 constexpr uint64_t kHighRowMask = (uint64_t{1} << (96U - 64U)) - 1U;
+                                texRowsMask[0] = texRows[0];
+                                texRowsMask[1] = texRows[1] & kHighRowMask;
                                 pureRows[0] = texRows[0] & ~nonTexRows[0];
                                 pureRows[1] = (texRows[1] & ~nonTexRows[1]) & kHighRowMask;
                             }
@@ -7312,17 +7327,18 @@ void InterpolateVisualVertexUniforms(
                         if (taintMemo.size() >= 64U) taintMemo.clear();
                         taintMemo.push_back({currentProgram->ProgramWords, currentProgram->SwizzleWords,
                                              currentProgram->MainOffset, current.VertexShader.Uniforms.BooleanMask,
-                                             ints, outSem, pureRows, texAliased, anyTexMapped});
+                                             ints, outSem, pureRows, texRowsMask, texAliased, anyTexMapped});
                     }
-                    lastProg = progPtr;
-                    lastSwiz = swizPtr;
-                    lastEntry = currentProgram->MainOffset;
-                    lastBools = current.VertexShader.Uniforms.BooleanMask;
-                    lastRawInts = rawInts;
-                    lastSem = outSem;
-                    lastPureRows = pureRows;
-                    lastTexAliased = texAliased;
-                    lastAnyTexMapped = anyTexMapped;
+                    l1Slot.ProgPtr = progPtr;
+                    l1Slot.SwizPtr = swizPtr;
+                    l1Slot.Entry = currentProgram->MainOffset;
+                    l1Slot.Bools = current.VertexShader.Uniforms.BooleanMask;
+                    l1Slot.RawInts = rawInts;
+                    l1Slot.Sem = outSem;
+                    l1Slot.PureRows = pureRows;
+                    l1Slot.TexRows = texRowsMask;
+                    l1Slot.TexAliased = texAliased;
+                    l1Slot.AnyTexMapped = anyTexMapped;
                 }
 
                 if (anyTexMapped && (pureRows[0] | pureRows[1]) != 0U) {
@@ -7439,113 +7455,268 @@ void InterpolateVisualVertexUniforms(
                             cpuIn.EntryPoint = currentProgram->MainOffset;
                             return EvaluatePicaVertexProgramOnCpu(cpuIn, verts);
                         };
-                        const auto baseBA = evalAt(before, vA);
-                        const auto baseBB = evalAt(before, vB);
-                        const auto baseAA = evalAt(after, vA);
-                        const auto baseAB = evalAt(after, vB);
-                        if (baseBA.Completed && baseBB.Completed && baseAA.Completed && baseAB.Completed) {
-                            auto scratchBefore = before;
-                            auto scratchAfter = after;
-                            struct ProvenTranslation {
-                                uint8_t Row = 0U;
-                                uint8_t Comp = 0U;
-                                std::array<float, 6> Slopes{};
-                            };
-                            std::array<ProvenTranslation, 16> proven{};
-                            size_t provenCount = 0U;
+                        struct ProvenTranslation {
+                            uint8_t Row = 0U;
+                            uint8_t Comp = 0U;
+                            std::array<float, 6> Slopes{};
+                        };
+                        const auto nonTexUnchanged = [&](const PicaVertexProgramCpuResult& p,
+                                                         const PicaVertexProgramCpuResult& base) noexcept {
+                            for (size_t s = 0; s < 24U; ++s) {
+                                if (s == 12U || s == 13U || s == 14U || s == 15U || s == 22U || s == 23U) {
+                                    continue;
+                                }
+                                const auto [reg, comp] = outSem[s];
+                                if (reg >= 16U || comp >= 4U) continue;
+                                if (p.Outputs[reg][comp] != base.Outputs[reg][comp]) return false;
+                            }
+                            return true;
+                        };
+                        // BW6d: Verified slope memo across consecutive scrolling frames:
+                        // cuts 4 + 8*changedCount (12..36) CPU shader evals down to 2 verified evals.
+                        struct TexProbeMemoEntry {
+                            uint64_t ProgId = 0U;
+                            uint32_t MainOffset = 0U;
+                            uint32_t BooleanMask = 0U;
+                            std::array<std::array<uint8_t, 4>, 4> Integers{};
+                            std::array<std::array<uint8_t, 2>, 24> Semantics{};
+                            std::array<uint8_t, 16> AttrArity{};
+                            std::array<bool, 16> AttrConstant{};
+                            std::array<std::array<float, 4>, 16> AttrConstantValues{};
+                            std::array<uint64_t, 2> TexRows{};
+                            std::array<uint32_t, 32> UnchangedTexBits{};
+                            uint8_t UnchangedTexCount = 0U;
+                            uint8_t ProvenCount = 0U;
+                            std::array<ProvenTranslation, 16> Proven{};
+                        };
+                        static thread_local std::array<TexProbeMemoEntry, 32> probeMemo{};
+                        static thread_local uint32_t probeMemoCursor = 0U;
 
-                            constexpr float kProbeDelta = 0.25F;
-                            const auto nonTexUnchanged = [&](const PicaVertexProgramCpuResult& p,
-                                                             const PicaVertexProgramCpuResult& base) noexcept {
-                                for (size_t s = 0; s < 24U; ++s) {
-                                    if (s == 12U || s == 13U || s == 14U || s == 15U || s == 22U || s == 23U) {
+                        // Fingerprint unchanged components of texRows (all rows that can affect UV)
+                        // so any scale/matrix change in texRows misses cleanly.
+                        std::array<uint32_t, 32> curUnchangedBits{};
+                        uint8_t curUnchangedCount = 0U;
+                        bool canMemoProbe = (changedCount <= 16U);
+                        for (size_t w = 0; w < 2U && canMemoProbe; ++w) {
+                            uint64_t bits = texRowsMask[w];
+                            while (bits != 0U && canMemoProbe) {
+                                const size_t row = w * 64U + static_cast<size_t>(std::countr_zero(bits));
+                                bits &= bits - 1U;
+                                if (row >= before.size() || row >= after.size()) continue;
+                                for (uint8_t c = 0; c < 4U; ++c) {
+                                    bool isChanged = false;
+                                    for (size_t ci = 0; ci < changedCount; ++ci) {
+                                        if (changedComps[ci].Row == row && changedComps[ci].Comp == c) {
+                                            isChanged = true;
+                                            break;
+                                        }
+                                    }
+                                    if (isChanged) continue;
+                                    const uint32_t bBits = std::bit_cast<uint32_t>(before[row][c]);
+                                    const uint32_t aBits = std::bit_cast<uint32_t>(after[row][c]);
+                                    if (bBits != aBits || curUnchangedCount >= curUnchangedBits.size()) {
+                                        canMemoProbe = false;
+                                        break;
+                                    }
+                                    curUnchangedBits[curUnchangedCount++] = bBits;
+                                }
+                            }
+                        }
+
+                        std::array<ProvenTranslation, 16> proven{};
+                        size_t provenCount = 0U;
+                        bool probeMemoVerified = false;
+                        const auto baseBA = evalAt(before, vA);
+                        if (canMemoProbe && baseBA.Completed) {
+                            for (const auto& entry : probeMemo) {
+                                if (entry.ProvenCount != changedCount ||
+                                    entry.ProgId != progId ||
+                                    entry.MainOffset != currentProgram->MainOffset ||
+                                    entry.BooleanMask != current.VertexShader.Uniforms.BooleanMask ||
+                                    entry.TexRows != texRowsMask ||
+                                    entry.UnchangedTexCount != curUnchangedCount ||
+                                    entry.Integers != ints ||
+                                    entry.Semantics != outSem ||
+                                    entry.AttrArity != attrArity ||
+                                    entry.AttrConstant != attrConstant) {
+                                    continue;
+                                }
+                                bool constMatch = true;
+                                for (size_t r = 0; r < 16U; ++r) {
+                                    if (attrConstant[r] &&
+                                        std::memcmp(entry.AttrConstantValues[r].data(),
+                                                    attrConstantValues[r].data(), 16U) != 0) {
+                                        constMatch = false;
+                                        break;
+                                    }
+                                }
+                                if (!constMatch) continue;
+                                if (curUnchangedCount > 0U &&
+                                    std::memcmp(entry.UnchangedTexBits.data(), curUnchangedBits.data(),
+                                                curUnchangedCount * sizeof(uint32_t)) != 0) {
+                                    continue;
+                                }
+                                bool compsMatch = true;
+                                for (size_t ci = 0; ci < changedCount; ++ci) {
+                                    if (entry.Proven[ci].Row != changedComps[ci].Row ||
+                                        entry.Proven[ci].Comp != changedComps[ci].Comp) {
+                                        compsMatch = false;
+                                        break;
+                                    }
+                                }
+                                if (!compsMatch) continue;
+
+                                // Verify cached linear slopes at the current (before, after) values
+                                // with a single delta evaluation on vA (2 evals total vs 4 + 8*k).
+                                auto verifyFloats = before;
+                                for (size_t ci = 0; ci < changedCount; ++ci) {
+                                    const uint8_t row = changedComps[ci].Row;
+                                    const uint8_t comp = changedComps[ci].Comp;
+                                    verifyFloats[row][comp] = after[row][comp];
+                                }
+                                const auto testBA = evalAt(verifyFloats, vA);
+                                if (testBA.Completed && nonTexUnchanged(testBA, baseBA)) {
+                                    bool slopesMatch = true;
+                                    for (size_t tc = 0; tc < 6U; ++tc) {
+                                        const auto [reg, oComp] = outSem[kTexSemantics[tc]];
+                                        if (reg >= 16U || oComp >= 4U) continue;
+                                        double predicted = 0.0;
+                                        for (size_t ci = 0; ci < changedCount; ++ci) {
+                                            const auto& p = entry.Proven[ci];
+                                            const double du =
+                                                double(after[p.Row][p.Comp]) - double(before[p.Row][p.Comp]);
+                                            predicted += double(p.Slopes[tc]) * du;
+                                        }
+                                        const double actual =
+                                            double(testBA.Outputs[reg][oComp]) - double(baseBA.Outputs[reg][oComp]);
+                                        if (!std::isfinite(actual) ||
+                                            std::abs(actual - predicted) >
+                                                1.0e-4 * std::max(1.0, std::abs(predicted))) {
+                                            slopesMatch = false;
+                                            break;
+                                        }
+                                    }
+                                    if (slopesMatch) {
+                                        provenCount = entry.ProvenCount;
+                                        for (size_t ci = 0; ci < provenCount; ++ci) {
+                                            proven[ci] = entry.Proven[ci];
+                                        }
+                                        probeMemoVerified = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        bool probeReady = probeMemoVerified;
+                        if (!probeMemoVerified && baseBA.Completed) {
+                            const auto baseBB = evalAt(before, vB);
+                            const auto baseAA = evalAt(after, vA);
+                            const auto baseAB = evalAt(after, vB);
+                            if (baseBB.Completed && baseAA.Completed && baseAB.Completed) {
+                                auto scratchBefore = before;
+                                auto scratchAfter = after;
+                                constexpr float kProbeDelta = 0.25F;
+                                for (size_t i = 0; i < changedCount && provenCount < proven.size(); ++i) {
+                                    const uint8_t row = changedComps[i].Row;
+                                    const uint8_t comp = changedComps[i].Comp;
+                                    const float origB = before[row][comp];
+                                    const float origA = after[row][comp];
+                                    scratchBefore[row][comp] = origB + kProbeDelta;
+                                    const auto bAp = evalAt(scratchBefore, vA);
+                                    const auto bBp = evalAt(scratchBefore, vB);
+                                    scratchBefore[row][comp] = origB - kProbeDelta;
+                                    const auto bAm = evalAt(scratchBefore, vA);
+                                    const auto bBm = evalAt(scratchBefore, vB);
+                                    scratchBefore[row][comp] = origB;
+
+                                    scratchAfter[row][comp] = origA + kProbeDelta;
+                                    const auto aAp = evalAt(scratchAfter, vA);
+                                    const auto aBp = evalAt(scratchAfter, vB);
+                                    scratchAfter[row][comp] = origA - kProbeDelta;
+                                    const auto aAm = evalAt(scratchAfter, vA);
+                                    const auto aBm = evalAt(scratchAfter, vB);
+                                    scratchAfter[row][comp] = origA;
+
+                                    if (!bAp.Completed || !bBp.Completed || !bAm.Completed || !bBm.Completed ||
+                                        !aAp.Completed || !aBp.Completed || !aAm.Completed || !aBm.Completed) {
                                         continue;
                                     }
-                                    const auto [reg, comp] = outSem[s];
-                                    if (reg >= 16U || comp >= 4U) continue;
-                                    if (p.Outputs[reg][comp] != base.Outputs[reg][comp]) return false;
-                                }
-                                return true;
-                            };
+                                    if (!nonTexUnchanged(bAp, baseBA) || !nonTexUnchanged(bBp, baseBB) ||
+                                        !nonTexUnchanged(bAm, baseBA) || !nonTexUnchanged(bBm, baseBB) ||
+                                        !nonTexUnchanged(aAp, baseAA) || !nonTexUnchanged(aBp, baseAB) ||
+                                        !nonTexUnchanged(aAm, baseAA) || !nonTexUnchanged(aBm, baseAB)) {
+                                        continue;
+                                    }
 
-                            for (size_t i = 0; i < changedCount && provenCount < proven.size(); ++i) {
-                                const uint8_t row = changedComps[i].Row;
-                                const uint8_t comp = changedComps[i].Comp;
-                                const float origB = before[row][comp];
-                                const float origA = after[row][comp];
-                                scratchBefore[row][comp] = origB + kProbeDelta;
-                                const auto bAp = evalAt(scratchBefore, vA);
-                                const auto bBp = evalAt(scratchBefore, vB);
-                                scratchBefore[row][comp] = origB - kProbeDelta;
-                                const auto bAm = evalAt(scratchBefore, vA);
-                                const auto bBm = evalAt(scratchBefore, vB);
-                                scratchBefore[row][comp] = origB;
-
-                                scratchAfter[row][comp] = origA + kProbeDelta;
-                                const auto aAp = evalAt(scratchAfter, vA);
-                                const auto aBp = evalAt(scratchAfter, vB);
-                                scratchAfter[row][comp] = origA - kProbeDelta;
-                                const auto aAm = evalAt(scratchAfter, vA);
-                                const auto aBm = evalAt(scratchAfter, vB);
-                                scratchAfter[row][comp] = origA;
-
-                                if (!bAp.Completed || !bBp.Completed || !bAm.Completed || !bBm.Completed ||
-                                    !aAp.Completed || !aBp.Completed || !aAm.Completed || !aBm.Completed) {
-                                    continue;
-                                }
-                                if (!nonTexUnchanged(bAp, baseBA) || !nonTexUnchanged(bBp, baseBB) ||
-                                    !nonTexUnchanged(bAm, baseBA) || !nonTexUnchanged(bBm, baseBB) ||
-                                    !nonTexUnchanged(aAp, baseAA) || !nonTexUnchanged(aBp, baseAB) ||
-                                    !nonTexUnchanged(aAm, baseAA) || !nonTexUnchanged(aBm, baseAB)) {
-                                    continue;
-                                }
-
-                                ProvenTranslation cand{row, comp, {}};
-                                bool valid = true;
-                                bool anyAffected = false;
-                                for (size_t tc = 0; tc < 6U; ++tc) {
-                                    const auto [reg, oComp] = outSem[kTexSemantics[tc]];
-                                    if (reg >= 16U || oComp >= 4U) continue;
-                                    const double s[8] = {
-                                        (double(bAp.Outputs[reg][oComp]) - double(baseBA.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(baseBA.Outputs[reg][oComp]) - double(bAm.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(bBp.Outputs[reg][oComp]) - double(baseBB.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(baseBB.Outputs[reg][oComp]) - double(bBm.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(aAp.Outputs[reg][oComp]) - double(baseAA.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(baseAA.Outputs[reg][oComp]) - double(aAm.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(aBp.Outputs[reg][oComp]) - double(baseAB.Outputs[reg][oComp])) / kProbeDelta,
-                                        (double(baseAB.Outputs[reg][oComp]) - double(aBm.Outputs[reg][oComp])) / kProbeDelta,
-                                    };
-                                    double minS = s[0], maxS = s[0], sumS = 0.0;
-                                    for (double v : s) {
-                                        if (!std::isfinite(v)) {
+                                    ProvenTranslation cand{row, comp, {}};
+                                    bool valid = true;
+                                    bool anyAffected = false;
+                                    for (size_t tc = 0; tc < 6U; ++tc) {
+                                        const auto [reg, oComp] = outSem[kTexSemantics[tc]];
+                                        if (reg >= 16U || oComp >= 4U) continue;
+                                        const double s[8] = {
+                                            (double(bAp.Outputs[reg][oComp]) - double(baseBA.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(baseBA.Outputs[reg][oComp]) - double(bAm.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(bBp.Outputs[reg][oComp]) - double(baseBB.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(baseBB.Outputs[reg][oComp]) - double(bBm.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(aAp.Outputs[reg][oComp]) - double(baseAA.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(baseAA.Outputs[reg][oComp]) - double(aAm.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(aBp.Outputs[reg][oComp]) - double(baseAB.Outputs[reg][oComp])) / kProbeDelta,
+                                            (double(baseAB.Outputs[reg][oComp]) - double(aBm.Outputs[reg][oComp])) / kProbeDelta,
+                                        };
+                                        double minS = s[0], maxS = s[0], sumS = 0.0;
+                                        for (double v : s) {
+                                            if (!std::isfinite(v)) {
+                                                valid = false;
+                                                break;
+                                            }
+                                            minS = std::min(minS, v);
+                                            maxS = std::max(maxS, v);
+                                            sumS += v;
+                                        }
+                                        if (!valid) break;
+                                        if (minS == 0.0 && maxS == 0.0) continue;
+                                        if (texAliased[tc]) {
                                             valid = false;
                                             break;
                                         }
-                                        minS = std::min(minS, v);
-                                        maxS = std::max(maxS, v);
-                                        sumS += v;
+                                        const double meanS = sumS * 0.125;
+                                        const double absMean = std::abs(meanS);
+                                        if (!(absMean > 1.0e-5) ||
+                                            (maxS - minS) > 1.0e-4 * std::max(1.0, absMean)) {
+                                            valid = false;
+                                            break;
+                                        }
+                                        cand.Slopes[tc] = static_cast<float>(meanS);
+                                        anyAffected = true;
                                     }
-                                    if (!valid) break;
-                                    if (minS == 0.0 && maxS == 0.0) continue;
-                                    if (texAliased[tc]) {
-                                        valid = false;
-                                        break;
+                                    if (valid && anyAffected) {
+                                        proven[provenCount++] = cand;
                                     }
-                                    const double meanS = sumS * 0.125;
-                                    const double absMean = std::abs(meanS);
-                                    if (!(absMean > 1.0e-5) ||
-                                        (maxS - minS) > 1.0e-4 * std::max(1.0, absMean)) {
-                                        valid = false;
-                                        break;
-                                    }
-                                    cand.Slopes[tc] = static_cast<float>(meanS);
-                                    anyAffected = true;
                                 }
-                                if (valid && anyAffected) {
-                                    proven[provenCount++] = cand;
+                                if (canMemoProbe && provenCount > 0U && provenCount == changedCount) {
+                                    auto& dst = probeMemo[(probeMemoCursor++) & 31U];
+                                    dst.ProgId = progId;
+                                    dst.MainOffset = currentProgram->MainOffset;
+                                    dst.BooleanMask = current.VertexShader.Uniforms.BooleanMask;
+                                    dst.Integers = ints;
+                                    dst.Semantics = outSem;
+                                    dst.AttrArity = attrArity;
+                                    dst.AttrConstant = attrConstant;
+                                    dst.AttrConstantValues = attrConstantValues;
+                                    dst.TexRows = texRowsMask;
+                                    dst.UnchangedTexBits = curUnchangedBits;
+                                    dst.UnchangedTexCount = curUnchangedCount;
+                                    dst.ProvenCount = static_cast<uint8_t>(provenCount);
+                                    for (size_t ci = 0; ci < provenCount; ++ci) {
+                                        dst.Proven[ci] = proven[ci];
+                                    }
                                 }
+                                probeReady = true;
                             }
+                        }
+                        if (probeReady) {
 
                             if (provenCount > 0U) {
                                 // For each texcoord slot tc, pick the primary proven translation
