@@ -59,26 +59,43 @@ constexpr uint32_t kDkshMagic = 0x48534B44U;       // "DKSH"
 // 10,240 bytes and skipped their 286 draws, so the queue now gives 16 KiB.
 constexpr uint32_t kPerWarpScratchBytes = 16U << 10;
 
-// The per-warp scratch a DKSH's first program needs (DkshHeader: magic,
-// header_sz, control_sz, code_sz, programs_off, num_programs; its
-// DkshProgramHeader: type, entrypoint, num_gprs, constbuf1_off,
-// constbuf1_sz, per_warp_scratch_sz), or nothing if the blob is malformed.
+// Whether a DKSH's sections lie inside the blob (DkshHeader: magic,
+// header_sz, control_sz, code_sz, programs_off, num_programs; the control
+// section, with the program headers, comes first and the code follows it).
+// A file cut short (the card full, or the program closed while writing)
+// would otherwise be copied into code memory as it is and the GPU would run
+// whatever followed it there.
+[[nodiscard]] inline bool DkshLayoutValid(std::span<const uint8_t> dksh) {
+    constexpr uint32_t kHeaderBytes = 24U;
+    constexpr uint32_t kProgramHeaderMinBytes = 24U; // up to per_warp_scratch_sz
+    constexpr uint32_t kMaxPrograms = 16U;
+    if (dksh.size() < kHeaderBytes) {
+        return false;
+    }
+    uint32_t header[6]{};
+    std::memcpy(header, dksh.data(), sizeof(header));
+    const uint64_t headerBytes = header[1];
+    const uint64_t controlBytes = header[2];
+    const uint64_t codeBytes = header[3];
+    const uint64_t programsOffset = header[4];
+    const uint64_t programs = header[5];
+    return header[0] == kDkshMagic && headerBytes >= kHeaderBytes && headerBytes <= controlBytes &&
+           codeBytes != 0U && controlBytes + codeBytes <= dksh.size() && programs != 0U &&
+           programs <= kMaxPrograms && programsOffset >= headerBytes &&
+           programsOffset + kProgramHeaderMinBytes <= controlBytes;
+}
+
+// The per-warp scratch a DKSH's first program needs (its DkshProgramHeader:
+// type, entrypoint, num_gprs, constbuf1_off, constbuf1_sz,
+// per_warp_scratch_sz), or nothing if the blob is malformed (DkshLayoutValid).
 [[nodiscard]] inline std::optional<uint32_t> DkshPerWarpScratchBytes(std::span<const uint8_t> dksh) {
-    const auto read = [&](size_t at, uint32_t& value) {
-        if (at + sizeof(value) > dksh.size()) {
-            return false;
-        }
-        std::memcpy(&value, dksh.data() + at, sizeof(value));
-        return true;
-    };
-    uint32_t magic = 0;
-    uint32_t programsOffset = 0;
-    uint32_t programs = 0;
-    uint32_t scratch = 0;
-    if (!read(0, magic) || magic != kDkshMagic || !read(16, programsOffset) || !read(20, programs) || programs == 0U ||
-        !read(static_cast<size_t>(programsOffset) + 20U, scratch)) {
+    if (!DkshLayoutValid(dksh)) {
         return std::nullopt;
     }
+    uint32_t programsOffset = 0;
+    uint32_t scratch = 0;
+    std::memcpy(&programsOffset, dksh.data() + 16U, sizeof(programsOffset));
+    std::memcpy(&scratch, dksh.data() + programsOffset + 20U, sizeof(scratch));
     return scratch;
 }
 

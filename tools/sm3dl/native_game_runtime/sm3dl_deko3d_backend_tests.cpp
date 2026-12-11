@@ -188,17 +188,50 @@ void TestDkshScratch() {
   using namespace Fast::Deko3d;
   std::vector<uint8_t> dksh(0x80, 0);
   Put32(dksh, 0, kDkshMagic);
+  Put32(dksh, 4, 0x18);  // header_sz
+  Put32(dksh, 8, 0x60);  // control_sz
+  Put32(dksh, 12, 0x20); // code_sz
   Put32(dksh, 16, 0x40); // programs_off
   Put32(dksh, 20, 1);    // num_programs
   Put32(dksh, 0x40 + 8, 105);
   Put32(dksh, 0x40 + 20, 4096);
+  Require(DkshLayoutValid(dksh), "DKSH layout: well-formed blob");
   Require(DkshPerWarpScratchBytes(dksh) == 4096U, "lê per_warp_scratch_sz");
+
+  // A cached .dksh cut short (full card, closed while writing) is refused.
+  {
+    std::vector<uint8_t> shortBlob(dksh.begin(), dksh.end() - 1);
+    Require(!DkshLayoutValid(shortBlob), "DKSH layout: one byte short of control + code");
+    Require(!DkshPerWarpScratchBytes(shortBlob).has_value(), "DKSH layout: short blob gives no scratch");
+    std::vector<uint8_t> headerOnly(dksh.begin(), dksh.begin() + 0x58);
+    Require(!DkshLayoutValid(headerOnly), "DKSH layout: control section only");
+    std::vector<uint8_t> tiny(dksh.begin(), dksh.begin() + 8);
+    Require(!DkshLayoutValid(tiny), "DKSH layout: shorter than the header");
+    std::vector<uint8_t> padded = dksh;
+    padded.resize(0x100, 0);
+    Require(DkshLayoutValid(padded), "DKSH layout: padding after the code is allowed");
+    std::vector<uint8_t> bad = dksh;
+    Put32(bad, 12, 0);
+    Require(!DkshLayoutValid(bad), "DKSH layout: no code");
+    bad = dksh;
+    Put32(bad, 4, 0x70);
+    Require(!DkshLayoutValid(bad), "DKSH layout: header larger than the control section");
+    bad = dksh;
+    Put32(bad, 8, 0xFFFFFFF0U);
+    Require(!DkshLayoutValid(bad), "DKSH layout: control size beyond the blob (no 32-bit wrap)");
+    bad = dksh;
+    Put32(bad, 16, 0x10);
+    Require(!DkshLayoutValid(bad), "DKSH layout: program table inside the header");
+    bad = dksh;
+    Put32(bad, 20, 1000);
+    Require(!DkshLayoutValid(bad), "DKSH layout: implausible program count");
+  }
   Require(kPerWarpScratchBytes >= 4096U && kPerWarpScratchBytes % 0x200U == 0U,
           "a fila cobre os shaders do pacote (múltiplo de 0x200)");
   Put32(dksh, 20, 0);
   Require(!DkshPerWarpScratchBytes(dksh).has_value(), "sem programas reprova");
   Put32(dksh, 20, 1);
-  Put32(dksh, 16, 0x7C);
+  Put32(dksh, 16, 0x50);
   Require(!DkshPerWarpScratchBytes(dksh).has_value(), "cabeçalho além do fim reprova");
   Put32(dksh, 0, 0);
   Require(!DkshPerWarpScratchBytes(dksh).has_value(), "sem DKSH reprova");
