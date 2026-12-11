@@ -140,6 +140,7 @@ class SwitchElfModule final {
 
     [[nodiscard]] bool Loaded() const noexcept { return mBase != 0U; }
     [[nodiscard]] uintptr_t BaseAddress() const noexcept { return mBase; }
+    [[nodiscard]] uint64_t MappedSize() const noexcept { return mBase != 0U ? mLayout.TotalMemorySize : 0U; }
     [[nodiscard]] const char* MappingMode() const noexcept { return mMappingMode; }
     [[nodiscard]] bool EhFrameRegistered() const noexcept { return mEhRegistered; }
     [[nodiscard]] bool HasIsolatedTls() const noexcept { return mOwnsTlsSlot; }

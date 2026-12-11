@@ -36,6 +36,7 @@ namespace {
 namespace a32 = sm3dl::recomp::a32;
 
 std::string gSwitchPluginLoadError;
+std::string gSwitchPluginMapping;
 
 #if defined(_WIN32) || defined(__linux__) || \
     (defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN))
@@ -113,6 +114,11 @@ SwitchElfModule* TitleModule() noexcept {
                    static_cast<unsigned long long>(loaded->BaseAddress()),
                    loaded->EhFrameRegistered() ? 1 : 0,
                    loaded->HasIsolatedTls() ? 1 : 0);
+      char mapping[96];
+      std::snprintf(mapping, sizeof(mapping), "base=0x%llx size=0x%llx mode=%s",
+                    static_cast<unsigned long long>(loaded->BaseAddress()),
+                    static_cast<unsigned long long>(loaded->MappedSize()), loaded->MappingMode());
+      gSwitchPluginMapping = mapping;
       return loaded;
     } catch (const std::exception& ex) {
       gSwitchPluginLoadError = ex.what();
@@ -842,6 +848,10 @@ void ConfigureTitlePlugin(const std::filesystem::path& path) {
 
 const std::string& SwitchTitlePluginLoadError() noexcept {
   return gSwitchPluginLoadError;
+}
+
+const std::string& SwitchTitlePluginMapping() noexcept {
+  return gSwitchPluginMapping;
 }
 
 bool Sm3dlWholeAotPluginV2Available() noexcept {

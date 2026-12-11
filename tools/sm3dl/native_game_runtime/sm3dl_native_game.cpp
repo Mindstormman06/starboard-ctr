@@ -80,6 +80,12 @@ void WriteSwitchBootStatus(const char* status, const std::string& detail = {}) {
     stream << "whole_aot_functions=12419\n"
            << "host_boundaries=3\n"
            << "residual_a32=0\n";
+#if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+    // Where the title plugin is mapped: maps a crash report's addresses to the plugin.
+    if (const std::string& plugin = Sm3dlNativeGame::SwitchTitlePluginMapping(); !plugin.empty()) {
+        stream << "plugin=" << plugin << '\n';
+    }
+#endif
     if (!detail.empty()) {
         stream << "detail=" << detail << '\n';
     }
