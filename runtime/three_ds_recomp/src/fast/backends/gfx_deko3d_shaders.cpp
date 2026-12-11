@@ -59,7 +59,14 @@ void WriteCompiled(uint64_t key, const std::vector<uint8_t>& dksh) {
         std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         if (!file) return;
         file.write(reinterpret_cast<const char*>(dksh.data()), static_cast<std::streamsize>(dksh.size()));
-        if (!file) return;
+        // The last bytes reach the card at close: a full card fails there,
+        // and a short file must never be renamed into place.
+        file.close();
+        if (!file) {
+            std::error_code removeError;
+            std::filesystem::remove(temporary, removeError);
+            return;
+        }
     }
     std::error_code error;
     std::filesystem::rename(temporary, path, error);
@@ -173,10 +180,24 @@ bool ShaderStore::Init(Device& device) {
         const std::string compiledDir = CompiledDirectory();
         std::error_code error;
         std::filesystem::create_directories(compiledDir, error);
+        std::vector<std::filesystem::path> leftovers;
         for (const auto& entry : std::filesystem::directory_iterator(compiledDir, error)) {
             const std::string name = entry.path().filename().string();
+            // A write the program did not finish (closed from the HOME menu,
+            // power lost): never renamed, never read; removed below.
+            if (name.size() == 25U && name.substr(16) == ".dksh.tmp") {
+                leftovers.push_back(entry.path());
+                continue;
+            }
             if (name.size() != 21U || name.substr(16) != ".dksh") continue;
             mCachedKeys.insert(std::strtoull(name.substr(0, 16).c_str(), nullptr, 16));
+        }
+        for (const auto& leftover : leftovers) {
+            std::error_code removeError;
+            std::filesystem::remove(leftover, removeError);
+        }
+        if (!leftovers.empty()) {
+            Log("shaders: removed %zu unfinished cache files", leftovers.size());
         }
         auto* thread = new Thread{};
         // Priority 0x3B (the game's threads run at 0x2B-0x2E and Horizon does
