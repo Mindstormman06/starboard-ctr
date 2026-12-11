@@ -3524,6 +3524,45 @@ void TestMovingSpriteMissEquivalence() {
     }
 }
 
+void TestTitleParallaxConfigAndModes() {
+    gSection = "title-parallax";
+    // Default config must be steady 2D (Off), avoiding involuntary camera sway.
+    Require(ParseCtrTitleParallaxConfig("").Mode == CtrTitleParallaxMode::Off, "empty must be Off");
+    Require(ParseCtrTitleParallaxConfig("0").Mode == CtrTitleParallaxMode::Off, "0 must be Off");
+    Require(ParseCtrTitleParallaxConfig("off\n").Mode == CtrTitleParallaxMode::Off, "off must be Off");
+    const auto stick = ParseCtrTitleParallaxConfig("stick");
+    Require(stick.Mode == CtrTitleParallaxMode::RightStick && std::fabs(stick.Amplitude - 0.65F) < 1e-4F,
+            "stick mode expected 0.65x RightStick");
+    Require(ParseCtrTitleParallaxConfig("PEEK").Mode == CtrTitleParallaxMode::RightStick,
+            "peek alias expected RightStick");
+    const auto sway = ParseCtrTitleParallaxConfig("sway");
+    Require(sway.Mode == CtrTitleParallaxMode::Sway && std::fabs(sway.Amplitude - 0.35F) < 1e-4F,
+            "sway mode expected gentle 0.35x");
+    const auto clamped = ParseCtrTitleParallaxConfig("9.0");
+    Require(clamped.Mode == CtrTitleParallaxMode::Sway && std::fabs(clamped.Amplitude - 1.5F) < 1e-4F,
+            "numeric sway amplitude must clamp to 1.5");
+
+    NativeA32Memory memory;
+    Sm3dlPicaPhysicalMemoryView mem(memory, {});
+    Sm3dlNativePicaSubmissionQueue queue(mem);
+    CtrSingleScreenComposer composer(queue, mem);
+    Require(!composer.TitleParallaxEnabled() && !composer.TitleParallaxActive(),
+            "composer must default to parallax Off");
+
+    composer.SetTitleParallaxConfig(stick);
+    Require(composer.TitleParallaxEnabled(), "stick config must enable parallax");
+    // Deadzone suppresses tiny stick drift
+    composer.SetTitleParallaxStickX(0.05F);
+    Require(std::fabs(composer.ComputeTitleParallaxWeight(0.0) - 0.5F) < 1e-4F,
+            "stick deadzone must stay centered");
+    // Sway weight is centered around 0.5 and bounded by +/-0.35
+    composer.SetTitleParallaxConfig(sway);
+    Require(std::fabs(composer.ComputeTitleParallaxWeight(0.0) - 0.5F) < 1e-4F,
+            "sway at t=0 must be centered at 0.5");
+    Require(std::fabs(composer.ComputeTitleParallaxWeight(2.0) - 0.85F) < 1e-3F,
+            "sway at quarter period (2s/8s) must peak at 0.85");
+}
+
 } // namespace
 
 int main() {
@@ -3558,6 +3597,7 @@ int main() {
     TestLowerPassesStop();
     TestUpperTransfersWithoutFills();
     TestLowerPassSpecialCases();
+    TestTitleParallaxConfigAndModes();
     std::cout << "ctr_single_screen_tests: ok\n";
     return 0;
 }

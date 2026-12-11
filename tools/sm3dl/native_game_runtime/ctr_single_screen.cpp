@@ -764,22 +764,23 @@ bool FlatRowsConfigured() {
 } // namespace
 
 namespace {
-// config/title_parallax (Switch: the amplitude as a number, an empty file 1,
-// 0 off; no file: 1) or SM3DL_TITLE_PARALLAX (desktop, the amplitude;
-// unset: off, so the picture gates keep the title as it was).
-float TitleParallaxConfigured() {
+// config/title_parallax (Switch) or SM3DL_TITLE_PARALLAX (desktop):
+// Default is Off (clean steady 2D camera, matching 2DS/Switch 3DS remasters
+// and avoiding involuntary world motion on a flat screen).
+// Opt-in values: "stick" / "peek" (right-stick diorama peek, 0.65x),
+// "sway" / "gentle" (gentle 0.35x sway), or a positive number in (0, 1.5].
+CtrTitleParallaxConfig TitleParallaxConfigured() {
 #if defined(__SWITCH__)
     if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("title_parallax").c_str(), "rb")) {
-        char text[16] = {};
+        char text[32] = {};
         const size_t length = std::fread(text, 1U, sizeof(text) - 1U, file);
         std::fclose(file);
-        if (length == 0U) return 1.0F;
-        return std::clamp(std::strtof(text, nullptr), 0.0F, 3.0F);
+        return ParseCtrTitleParallaxConfig(std::string_view(text, length));
     }
-    return 1.0F;
+    return {};
 #else
     const char* value = std::getenv("SM3DL_TITLE_PARALLAX");
-    return value != nullptr ? std::clamp(std::strtof(value, nullptr), 0.0F, 3.0F) : 0.0F;
+    return value != nullptr ? ParseCtrTitleParallaxConfig(value) : CtrTitleParallaxConfig{};
 #endif
 }
 
@@ -789,6 +790,69 @@ bool HasPerspectiveCamera(const Sm3dlPicaShaderState& shader) {
     return row[0] != 0.0F || row[1] != 0.0F || row[2] != 0.0F;
 }
 } // namespace
+
+CtrTitleParallaxConfig ParseCtrTitleParallaxConfig(std::string_view text) noexcept {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n')) {
+        text.remove_prefix(1U);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
+        text.remove_suffix(1U);
+    }
+    if (text.empty()) return {};
+    std::string lower;
+    lower.reserve(text.size());
+    for (char c : text) {
+        lower.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    }
+    if (lower == "0" || lower == "off" || lower == "none" || lower == "false") {
+        return {};
+    }
+    if (lower == "stick" || lower == "peek" || lower == "rstick" || lower == "manual") {
+        return {CtrTitleParallaxMode::RightStick, 0.65F};
+    }
+    if (lower == "sway" || lower == "gentle") {
+        return {CtrTitleParallaxMode::Sway, 0.35F};
+    }
+    char* end = nullptr;
+    const float parsed = std::strtof(lower.c_str(), &end);
+    if (end != lower.c_str() && parsed > 0.0F) {
+        return {CtrTitleParallaxMode::Sway, std::clamp(parsed, 0.0F, 1.5F)};
+    }
+    return {};
+}
+
+void CtrSingleScreenComposer::SetTitleParallaxStickX(float normalizedX) noexcept {
+    constexpr float kDeadzone = 0.12F;
+    const float clamped = std::clamp(normalizedX, -1.0F, 1.0F);
+    float mapped = 0.0F;
+    if (std::fabs(clamped) > kDeadzone) {
+        const float mag = (std::fabs(clamped) - kDeadzone) / (1.0F - kDeadzone);
+        mapped = clamped < 0.0F ? -mag : mag;
+    }
+    mTitleParallaxStickTarget.store(mapped, std::memory_order_relaxed);
+}
+
+void CtrSingleScreenComposer::SetTitleParallaxConfig(CtrTitleParallaxConfig cfg) noexcept {
+    mTitleParallaxMode = cfg.Mode;
+    mTitleParallax = cfg.Mode == CtrTitleParallaxMode::Off ? 0.0F : std::clamp(cfg.Amplitude, 0.0F, 1.5F);
+    mTitleParallaxStickSmoothed = 0.0F;
+    mTitleParallaxFrameWeight = 0.5F;
+    mTitleParallaxFrameWeightLatched = false;
+    if (!TitleParallaxEnabled()) {
+        mStereoOffset.reset();
+    }
+}
+
+float CtrSingleScreenComposer::ComputeTitleParallaxWeight(double seconds) const noexcept {
+    if (mTitleParallaxMode == CtrTitleParallaxMode::RightStick) {
+        return 0.5F + mTitleParallax * mTitleParallaxStickSmoothed;
+    }
+    if (mTitleParallaxMode == CtrTitleParallaxMode::Sway) {
+        constexpr double kPeriod = 8.0;
+        return 0.5F + mTitleParallax * static_cast<float>(std::sin(seconds * 6.283185307179586 / kPeriod));
+    }
+    return 0.5F;
+}
 
 void CtrSingleScreenComposer::CaptureStereoCamera(const Sm3dlPicaShaderState& shader,
                                                   const std::array<uint32_t, 0x300>& registers) {
@@ -804,7 +868,7 @@ CtrSingleScreenComposer::CtrSingleScreenComposer(Sm3dlNativePicaSubmissionQueue&
                                                  const Sm3dlPicaPhysicalMemoryView& memory)
     : mQueue(queue), mMemory(memory) {
     mFlatRows = FlatRowsConfigured();
-    mTitleParallax = TitleParallaxConfigured();
+    SetTitleParallaxConfig(TitleParallaxConfigured());
     SetCtrSingleScreenFadeCapture(FadeCaptureConfigured());
 }
 
@@ -3793,14 +3857,16 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
         if (perspective) {
             mUpperFlatCandidate = CtrSingleScreenIsLayoutProjectionRow(rows.FirstRow);
             if (rows.FirstRow == 86U && TitleParallaxActive() && mStereoOffset.has_value()) {
-                // Centred between the eyes, swaying by mTitleParallax stereo
-                // separations to each side over kPeriod seconds.
-                constexpr double kPeriod = 6.0;
-                const double seconds = std::chrono::duration<double>(
-                                           std::chrono::steady_clock::now().time_since_epoch())
-                                           .count();
-                const float weight = 0.5F + mTitleParallax * static_cast<float>(
-                                                                 std::sin(seconds * 6.283185307179586 / kPeriod));
+                // Latch once per frame so every 3D draw in the frame shares the
+                // exact same camera phase (zero intra-frame shear).
+                if (!mTitleParallaxFrameWeightLatched) {
+                    const double seconds = std::chrono::duration<double>(
+                                               std::chrono::steady_clock::now().time_since_epoch())
+                                               .count();
+                    mTitleParallaxFrameWeight = ComputeTitleParallaxWeight(seconds);
+                    mTitleParallaxFrameWeightLatched = true;
+                }
+                const float weight = mTitleParallaxFrameWeight;
                 CameraRows add{};
                 for (size_t row = 0; row < add.size(); ++row)
                     for (size_t component = 0; component < 4U; ++component)
@@ -4699,7 +4765,17 @@ void CtrSingleScreenComposer::FinishFrame(const Sm3dlPicaDisplayTransfer& lowerT
         mStereoOffset = offset;
     } else if (!TitleParallaxActive()) {
         mStereoOffset.reset();
+        mTitleParallaxStickSmoothed = 0.0F;
     }
+    if (TitleParallaxActive() && mTitleParallaxMode == CtrTitleParallaxMode::RightStick) {
+        const float target = mTitleParallaxStickTarget.load(std::memory_order_relaxed);
+        constexpr float kEase = 0.18F;
+        mTitleParallaxStickSmoothed += (target - mTitleParallaxStickSmoothed) * kEase;
+        if (std::fabs(target) < 1e-4F && std::fabs(mTitleParallaxStickSmoothed) < 1e-3F) {
+            mTitleParallaxStickSmoothed = 0.0F;
+        }
+    }
+    mTitleParallaxFrameWeightLatched = false;
     mLeftCamera.reset();
     mRightCamera.reset();
     if (mScene == CtrSingleScreenScene::Map) {

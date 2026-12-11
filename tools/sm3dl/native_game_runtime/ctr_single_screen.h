@@ -48,10 +48,29 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace Sm3dlNativeGame {
+
+enum class CtrTitleParallaxMode : uint8_t {
+    Off = 0,
+    RightStick = 1,
+    Sway = 2,
+};
+
+struct CtrTitleParallaxConfig {
+    CtrTitleParallaxMode Mode = CtrTitleParallaxMode::Off;
+    float Amplitude = 0.0F;
+};
+
+// Parse config/title_parallax (or SM3DL_TITLE_PARALLAX):
+//   "off" / "0" / ""   -> steady 2D camera (default)
+//   "stick" / "peek"   -> player-controlled right-stick diorama peek (0.65x)
+//   "sway" / "gentle"  -> gentle centered sway (0.35x, latched once per frame)
+//   "<positive float>" -> custom sway amplitude clamped to [0, 1.5]
+[[nodiscard]] CtrTitleParallaxConfig ParseCtrTitleParallaxConfig(std::string_view text) noexcept;
 
 struct CtrSingleScreenStats {
     uint64_t Frames = 0;
@@ -135,13 +154,24 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     // (CtrMapWorldPreviewTab, -1: none): the map's arrow and the selected
     // tab's light square are drawn at that tab.
     void SetMapTabPreview(int tab) noexcept { mMapTabPreview.store(tab, std::memory_order_relaxed); }
-    // The title demo's parallax sway is on and the title is shown: the
-    // window then sets the 3D slider to 1 (SetNativeA32CtrHost3dSlider).
+    // Title demo parallax: off (steady 2D) by default. When opted in via
+    // config/title_parallax ("stick" or "sway"), the window raises the 3D
+    // slider while on the title screen so the composer can sample stereo rows.
     [[nodiscard]] bool TitleParallaxActive() const noexcept {
-        return mTitleParallax > 0.0F && Scene() == CtrSingleScreenScene::Title;
+        return TitleParallaxEnabled() && Scene() == CtrSingleScreenScene::Title;
     }
-    // The title parallax is configured (config/title_parallax above 0).
-    [[nodiscard]] bool TitleParallaxEnabled() const noexcept { return mTitleParallax > 0.0F; }
+    [[nodiscard]] bool TitleParallaxEnabled() const noexcept {
+        return mTitleParallaxMode != CtrTitleParallaxMode::Off && mTitleParallax > 0.0F;
+    }
+    [[nodiscard]] CtrTitleParallaxMode TitleParallaxMode() const noexcept { return mTitleParallaxMode; }
+    // Feeds normalized right-stick horizontal tilt [-1, 1] for RightStick
+    // parallax peek on the title screen (thread-safe; smoothed per frame).
+    void SetTitleParallaxStickX(float normalizedX) noexcept;
+    // Computes the latched per-frame stereo blend weight (0.5 = centered between
+    // the eyes) for the given monotonic clock time in seconds.
+    [[nodiscard]] float ComputeTitleParallaxWeight(double seconds) const noexcept;
+    // Test / runtime hook to override parallax mode without touching config files.
+    void SetTitleParallaxConfig(CtrTitleParallaxConfig cfg) noexcept;
     // The map's lower screen showed the Mario/Luigi button in the last frame.
     [[nodiscard]] bool CharacterButtonShown() const noexcept { return mCharacterButtonShown.load(std::memory_order_relaxed); }
     // The last frame had a cutscene's black bars (the map's pieces are hidden).
@@ -265,16 +295,19 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     // Set by PlaceUpperDraw: a draw of the upper screen's 2D layer.
     bool mUpperFlatCandidate = false;
     void NoteFlatRows(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state);
-    // Title demo parallax (config/title_parallax: the sway's amplitude in
-    // stereo separations, 1 by default; 0 = off). In the title scene the
-    // window sets the 3D slider to 1, so the game draws its right-eye pass
-    // with a stereo offset. The camera rows (c86-c92) of the first 3D draw of
-    // each eye's pass give that offset (right minus left: linear in the
-    // separation, so a blend is an in-between stereo camera), and every
-    // left-eye 3D draw gets it times a slow sine (centred between the eyes):
-    // the demo's blocks, made to be seen in 3D, show their depth by motion.
+    // Title demo parallax (config/title_parallax: off by default; "stick" for
+    // player-controlled right-stick peek; "sway" for gentle 0.35x sway).
+    // When enabled on the title screen, the window raises the 3D slider so the
+    // game renders both eyes; the first 3D draw of each pass supplies the stereo
+    // camera delta (right minus left). The blend weight is latched ONCE per
+    // frame (preventing intra-frame draw shear) and applied to left-eye 3D draws.
     using CameraRows = std::array<std::array<float, 4>, 7>;
+    CtrTitleParallaxMode mTitleParallaxMode = CtrTitleParallaxMode::Off;
     float mTitleParallax = 0.0F;
+    std::atomic<float> mTitleParallaxStickTarget{0.0F};
+    float mTitleParallaxStickSmoothed = 0.0F;
+    float mTitleParallaxFrameWeight = 0.5F;
+    bool mTitleParallaxFrameWeightLatched = false;
     std::optional<CameraRows> mLeftCamera;
     std::optional<CameraRows> mRightCamera;
     std::optional<CameraRows> mStereoOffset;

@@ -5,6 +5,7 @@
 #endif
 
 #include "ctr_game_font.h"
+#include "ctr_single_screen.h"
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/pica_ab_cycle.h"
 #include "sm3dl_native_pica_visual_frame.h"
@@ -309,6 +310,21 @@ std::vector<Row> MakeRows() {
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("interp_tex_unwrap", "Waterfall fix", Applies::Now, on, Ab::kTexUnwrap,
                              std::string("0")));
+    }
+    {
+        Row row;
+        row.Key = row.File = "title_parallax";
+        row.Label = "Title 3D parallax";
+        row.When = Applies::NextStart;
+        row.Values = {{"off", std::nullopt, 0U},
+                      {"right stick", std::string("stick"), 0U},
+                      {"gentle sway", std::string("sway"), 0U}};
+        const auto text = ReadSetting("title_parallax", "SM3DL_TITLE_PARALLAX");
+        const auto cfg = text.has_value() ? ParseCtrTitleParallaxConfig(*text) : CtrTitleParallaxConfig{};
+        row.Configured = row.Current = cfg.Mode == CtrTitleParallaxMode::RightStick ? 1
+                                     : cfg.Mode == CtrTitleParallaxMode::Sway ? 2
+                                                                              : 0;
+        rows.push_back(std::move(row));
     }
     {
         Row row;

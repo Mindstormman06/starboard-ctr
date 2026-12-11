@@ -2565,6 +2565,10 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
       sliderUp = wanted;
       Sm3dlNativeGame::SetNativeA32CtrHost3dSlider(wanted ? 1.0F : 0.0F);
     }
+    if (singleScreenComposerStorage->TitleParallaxActive()) {
+      singleScreenComposerStorage->SetTitleParallaxStickX(
+          static_cast<float>(inputFrame.CStick.X) / 154.0F);
+    }
   }
   // World tabs, touch-only on the 3DS: on the world map L or R (and ZL/ZR)
   // choose the previous or next world (the arrow moves at once) and half a
