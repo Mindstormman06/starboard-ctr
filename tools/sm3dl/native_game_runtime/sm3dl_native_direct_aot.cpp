@@ -12,6 +12,7 @@
 #include <dlfcn.h>
 #elif defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN)
 #include "sm3dl_switch_elf_loader.h"
+#include "sm3dl_hang_watchdog.h"
 #endif
 
 #include <algorithm>
@@ -119,6 +120,7 @@ SwitchElfModule* TitleModule() noexcept {
                     static_cast<unsigned long long>(loaded->BaseAddress()),
                     static_cast<unsigned long long>(loaded->MappedSize()), loaded->MappingMode());
       gSwitchPluginMapping = mapping;
+      HangWatch::SetTitlePluginRange(loaded->BaseAddress(), loaded->BaseAddress() + loaded->MappedSize());
       return loaded;
     } catch (const std::exception& ex) {
       gSwitchPluginLoadError = ex.what();

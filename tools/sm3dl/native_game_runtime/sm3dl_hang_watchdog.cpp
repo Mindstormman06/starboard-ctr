@@ -387,8 +387,11 @@ void AppendHeader(Text& text, const char* title) {
     text.Str("=== ").Str(title).Str(" ===\n");
     text.Str("uptime_ms=").Dec(UptimeMilliseconds()).Str(" relatorio=")
         .Dec(gReports.load(std::memory_order_relaxed) + 1U).Str(" nro_text=").Hex(gTextBegin)
-        .Str("..").Hex(gTextEnd)
-        .Str(" (names: starboard-kit-tools hang-symbols hang.txt out/.work/build/sm3dl_native_game.elf)\n");
+        .Str("..").Hex(gTextEnd);
+    if (const uintptr_t pluginBegin = gTitlePluginBegin.load(std::memory_order_acquire); pluginBegin != 0U) {
+        text.Str(" plugin=").Hex(pluginBegin).Str("..").Hex(gTitlePluginEnd.load(std::memory_order_relaxed));
+    }
+    text.Str(" (names: starboard-kit-tools hang-symbols hang.txt out/.work/build/sm3dl_native_game.elf)\n");
 }
 
 bool AppendToFile(const char* data, size_t size) noexcept {

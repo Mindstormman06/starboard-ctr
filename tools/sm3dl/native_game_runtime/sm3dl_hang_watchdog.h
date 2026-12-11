@@ -247,6 +247,16 @@ class StallTracker {
 // thread do watchdog: não pode bloquear (só try_lock) nem alocar.
 using ExtraReporter = void (*)(void* user, Text& text);
 
+// The title plugin's mapped range ([begin, end), zero before it loads):
+// every report names it, so a PC inside it reads as an offset in the plugin
+// (address - begin).
+inline std::atomic<uintptr_t> gTitlePluginBegin{0U};
+inline std::atomic<uintptr_t> gTitlePluginEnd{0U};
+inline void SetTitlePluginRange(uintptr_t begin, uintptr_t end) noexcept {
+    gTitlePluginEnd.store(end, std::memory_order_relaxed);
+    gTitlePluginBegin.store(begin, std::memory_order_release);
+}
+
 // Liga o watchdog (uma thread) se config/no_hang_watchdog não existir.
 void Start(ExtraReporter extra, void* user) noexcept;
 // Para e junta a thread (antes de a sessão destruir o que `extra` lê).
