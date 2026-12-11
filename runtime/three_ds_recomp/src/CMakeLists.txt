@@ -142,11 +142,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         target_include_directories(three_ds_recomp_runtime PRIVATE "${UAM_INCLUDE_DIR}")
         target_compile_definitions(three_ds_recomp_runtime PRIVATE SM3DL_HAVE_UAM=1)
         target_link_libraries(three_ds_recomp_runtime PRIVATE ${UAM_LIBRARY})
-        # The compiler's identity (its library's hash): stages compiled on the
-        # console by another UAM are removed from shadercache/compiled.
-        file(SHA256 "${UAM_LIBRARY}" SM3DL_UAM_LIBRARY_SHA256)
-        string(SUBSTRING "${SM3DL_UAM_LIBRARY_SHA256}" 0 16 SM3DL_UAM_IDENTITY)
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UAM_LIBRARY}")
+        # The compiler's identity: the pinned UAM commit (fetch-uam.sh) and the
+        # port's patch, not the library's bytes (a rebuild of the same UAM must not
+        # change it). Stages compiled on the console by another UAM are removed
+        # from shadercache/compiled.
+        set(_sm3dl_uam_inputs
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/sm3dl/uam/fetch-uam.sh"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/sm3dl/uam/uam-switch-library.patch")
+        set(_sm3dl_uam_text "")
+        foreach(_sm3dl_uam_input IN LISTS _sm3dl_uam_inputs)
+            file(READ "${_sm3dl_uam_input}" _sm3dl_uam_part)
+            string(APPEND _sm3dl_uam_text "${_sm3dl_uam_part}")
+        endforeach()
+        string(SHA256 SM3DL_UAM_INPUTS_SHA256 "${_sm3dl_uam_text}")
+        string(SUBSTRING "${SM3DL_UAM_INPUTS_SHA256}" 0 16 SM3DL_UAM_IDENTITY)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_sm3dl_uam_inputs})
         set_property(SOURCE fast/backends/gfx_deko3d_shaders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
             "SM3DL_UAM_IDENTITY=\"${SM3DL_UAM_IDENTITY}\"")
     endif()
