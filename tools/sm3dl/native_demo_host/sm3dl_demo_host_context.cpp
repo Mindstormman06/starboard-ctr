@@ -23,6 +23,7 @@
 #include "ship/controller/physicaldevice/ConnectedPhysicalDeviceManager.h"
 #include "ship/resource/ResourceLoader.h"
 #include "sm3dl_switch_loading_screen.h"
+#include "starboard_title_hooks.h"
 
 namespace {
 
@@ -37,13 +38,13 @@ std::string ResolveHostResourcePath(const std::filesystem::path& path) {
 #if defined(__SWITCH__)
 void RecordSwitchHostInitStage(const char* stage) {
     Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage(stage != nullptr ? stage : "");
-    std::ofstream stream("sdmc:/switch/sm3dl/boot-status.txt",
-                         std::ios::trunc);
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+    std::ofstream stream(titleId.SwitchPath("boot-status.txt"), std::ios::trunc);
     if (!stream) {
         return;
     }
-    static const std::string version = [] {
-        std::ifstream file("sdmc:/switch/sm3dl/version.txt");
+    static const std::string version = [&titleId] {
+        std::ifstream file(titleId.SwitchPath("version.txt"));
         std::string line;
         std::getline(file, line);
         while (!line.empty() && line.back() == '\r') {
@@ -123,7 +124,7 @@ void InitContextForDemo(const Args& args) {
 #if defined(__SWITCH__)
     {
         std::error_code dirError;
-        std::filesystem::create_directories("sdmc:/switch/sm3dl/logs", dirError);
+        std::filesystem::create_directories(StarboardCtr::GetTitleHooks().Identity.SwitchPath("logs"), dirError);
     }
 #else
     std::filesystem::create_directories("logs");

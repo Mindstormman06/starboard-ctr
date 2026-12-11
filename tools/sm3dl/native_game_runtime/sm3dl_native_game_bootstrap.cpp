@@ -446,11 +446,11 @@ bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& laun
     if (launch.ControlConfigPath.empty()) {
         std::filesystem::path runtimePath(launch.Host.ConfigurationPath);
         if (runtimePath.empty()) {
-            runtimePath = "sm3dl_native_game.json";
+            runtimePath = std::string(titleId.ConfigFilename);
         }
         runtimePath = std::filesystem::absolute(runtimePath).lexically_normal();
         launch.ControlConfigPath =
-            runtimePath.parent_path() / "sm3dl_controls.json";
+            runtimePath.parent_path() / std::string(titleId.ControlsConfigFilename);
     }
     if (std::filesystem::is_regular_file(launch.ControlConfigPath)) {
         std::string configError;
