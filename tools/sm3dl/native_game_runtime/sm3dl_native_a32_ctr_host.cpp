@@ -1310,12 +1310,14 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                 event.Name += ":GetServiceHandle:" +
                               std::string(bytes.data(), nameLength);
                 const std::string serviceName(bytes.data(), nameLength);
-                if (serviceName == "APT:U" || serviceName == "fs:USER" ||
+                const bool isAptAlias =
+                    serviceName == "APT:U" || serviceName == "APT:A" || serviceName == "APT:S";
+                if (isAptAlias || serviceName == "fs:USER" ||
                     serviceName == "gsp::Gpu" || serviceName == "dsp::DSP" ||
                     serviceName == "cfg:u" || serviceName == "hid:USER" ||
                     serviceName == "ndm:u" || serviceName == "y2r:u") {
-                    const uint32_t session =
-                        CreateHandle("client_session:" + serviceName);
+                    const uint32_t session = CreateHandle(
+                        isAptAlias ? "client_session:APT:U" : ("client_session:" + serviceName));
                     if (memory.Write32(commandBuffer,
                                        kSrvGetServiceHandleResponse) &&
                         memory.Write32(commandBuffer + 4U, kResultSuccess) &&

@@ -28,6 +28,9 @@
 #include "sm3dl_native_a32_window.h"
 #include "sm3dl_switch_loading_screen.h"
 #include "sm3dl_title_hooks.h"
+#if defined(STARBOARD_CUSTOM_TITLE_HOOKS_HEADER)
+#include STARBOARD_CUSTOM_TITLE_HOOKS_HEADER
+#endif
 #include "fast/backends/gfx_deko3d.h"
 #if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
 #include "sm3dl_native_direct_aot.h"
@@ -174,7 +177,11 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+#if defined(STARBOARD_CUSTOM_TITLE_HOOKS_REGISTER)
+    STARBOARD_CUSTOM_TITLE_HOOKS_REGISTER();
+#else
     Sm3dlNativeGame::RegisterSm3dlTitleHooks();
+#endif
     Fast::Deko3d::SetSwitchRootDir(StarboardCtr::GetTitleHooks().Identity.SwitchRootDir);
 #if defined(__SWITCH__)
     const auto& titleId = StarboardCtr::GetTitleHooks().Identity;

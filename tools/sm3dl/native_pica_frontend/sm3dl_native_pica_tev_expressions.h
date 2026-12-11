@@ -28,7 +28,10 @@ inline constexpr const char* ByteRoundHelpersFast =
 inline bool FragmentFastMathConfigured() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/shader_fast");
+#ifndef STARBOARD_SWITCH_ROOT_DIR
+#define STARBOARD_SWITCH_ROOT_DIR "sdmc:/switch/sm3dl"
+#endif
+        std::ifstream file(STARBOARD_SWITCH_ROOT_DIR "/config/shader_fast");
         if (!file) return true;
         char first = '1';
         file.get(first);

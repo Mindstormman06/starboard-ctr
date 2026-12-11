@@ -73,7 +73,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/CMake/starboard_ctr_runtime.cmake")
 # Helper macro for per-game repos that want to register custom title hooks
 # or game-specific override translation units onto the Switch/desktop target.
 function(starboard_ctr_add_title_sources)
-    cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDE_DIRS;DEFINITIONS" ${ARGN})
+    cmake_parse_arguments(ARG "" "HOOKS_HEADER;HOOKS_REGISTER" "SOURCES;INCLUDE_DIRS;DEFINITIONS" ${ARGN})
     if(TARGET sm3dl_native_game)
         if(ARG_SOURCES)
             target_sources(sm3dl_native_game PRIVATE ${ARG_SOURCES})
@@ -83,6 +83,14 @@ function(starboard_ctr_add_title_sources)
         endif()
         if(ARG_DEFINITIONS)
             target_compile_definitions(sm3dl_native_game PRIVATE ${ARG_DEFINITIONS})
+        endif()
+        if(ARG_HOOKS_HEADER)
+            target_compile_definitions(sm3dl_native_game PRIVATE
+                "STARBOARD_CUSTOM_TITLE_HOOKS_HEADER=\"${ARG_HOOKS_HEADER}\"")
+        endif()
+        if(ARG_HOOKS_REGISTER)
+            target_compile_definitions(sm3dl_native_game PRIVATE
+                "STARBOARD_CUSTOM_TITLE_HOOKS_REGISTER=${ARG_HOOKS_REGISTER}")
         endif()
     endif()
 endfunction()

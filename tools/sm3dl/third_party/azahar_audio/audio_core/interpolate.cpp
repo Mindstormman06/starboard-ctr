@@ -641,7 +641,10 @@ std::atomic<int> g_override{-1};
 
 Quality ReadConfiguredQuality() {
 #if defined(__SWITCH__)
-    constexpr const char* source = "sdmc:/switch/sm3dl/config/audio_interpolation";
+#ifndef STARBOARD_SWITCH_ROOT_DIR
+#define STARBOARD_SWITCH_ROOT_DIR "sdmc:/switch/sm3dl"
+#endif
+    constexpr const char* source = STARBOARD_SWITCH_ROOT_DIR "/config/audio_interpolation";
     std::ifstream file(source);
     if (!file) return Quality::Original;
     const std::string text((std::istreambuf_iterator<char>(file)),
