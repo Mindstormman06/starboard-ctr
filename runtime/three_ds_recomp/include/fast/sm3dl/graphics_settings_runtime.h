@@ -6,6 +6,7 @@
 #include "fast/sm3dl/presentation_settings_transaction.h"
 #include "fast/renderer3ds/pica_environment_lighting.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -71,6 +72,15 @@ class GraphicsSettingsRuntime final {
     [[nodiscard]] VersionedGraphicsSettings SnapshotWithRevision() const;
     // Rendering consumes the session override; editors/persistence consume Snapshot().
     [[nodiscard]] VersionedGraphicsSettings SnapshotForRendering() const;
+    [[nodiscard]] uint64_t CurrentRevision() const noexcept {
+        return mAtomicRevision.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool NativePresentationOverrideActiveFast() const noexcept {
+        return mAtomicNativeOverrideActive.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool PresentationTransactionActiveFast() const noexcept {
+        return mAtomicPresentationActive.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool NativePresentationOverrideActive() const;
     [[nodiscard]] bool NativePresentationOverrideRequired() const;
     void ToggleNativePresentationOverride();
@@ -132,6 +142,9 @@ class GraphicsSettingsRuntime final {
     std::string mLastPresentationRejection;
     std::shared_ptr<GraphicsSettingsPersistencePort> mPersistence;
     uint64_t mRevision = 1;
+    std::atomic<uint64_t> mAtomicRevision{1};
+    std::atomic<bool> mAtomicNativeOverrideActive{false};
+    std::atomic<bool> mAtomicPresentationActive{false};
     NativePresentationPolicy mNativePresentation;
     bool mPersistenceSuppressed = false;
     GraphicsSettingsSaveState mSaveState = GraphicsSettingsSaveState::Saved;

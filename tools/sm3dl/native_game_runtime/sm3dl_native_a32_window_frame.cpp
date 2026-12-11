@@ -1152,16 +1152,12 @@ bool NativeA32WindowSession::RunFrame() {
   // advance the guest: those begin synchronously, on this thread.
   // Otherwise the guest goes on while the renderer finishes the previous
   // frame.
-  const auto renderSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance()
-                                  .SnapshotWithRevision()
-                                  .Revision;
+  auto &graphicsSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance();
+  const auto renderSettings = graphicsSettings.CurrentRevision();
   const bool renderNativePresentation =
-      Fast::Sm3dl::GraphicsSettingsRuntime::Instance()
-          .NativePresentationOverrideActive();
+      graphicsSettings.NativePresentationOverrideActiveFast();
   const bool presentationTransactionActive =
-      Fast::Sm3dl::GraphicsSettingsRuntime::Instance()
-          .PresentationStatus()
-          .Phase != Fast::Sm3dl::PresentationTransactionPhase::Idle;
+      graphicsSettings.PresentationTransactionActiveFast();
   const bool previousRendererFrameInactive =
       rendererFrameWasInactive.exchange(false);
   const bool synchronousFrameBegin =
@@ -4291,6 +4287,16 @@ void NativeA32WindowSession::PresentVisualFrame(
 }
 
 void NativeA32WindowSession::PublishNativeSceneView() {
+#if !defined(SM3DL_DEVELOPER_TOOLS)
+  const uint64_t settingsRevision =
+      Fast::Sm3dl::GraphicsSettingsRuntime::Instance().CurrentRevision();
+  if (!sceneViewProbe.HasPerspective() &&
+      playerTimingProbe.Stats().LastPlayerAddress == 0U &&
+      publishedEmptySceneView &&
+      lastPublishedSceneViewSettingsRevision == settingsRevision) {
+    return;
+  }
+#endif
   auto &process = *processStorage;
   // Guest memory is read here; the scene environment, the duplicate check
   // and the publish belong to the renderer and run in its order.
@@ -4318,6 +4324,14 @@ void NativeA32WindowSession::PublishNativeSceneView() {
         player = placement;
     }
   }
+#if !defined(SM3DL_DEVELOPER_TOOLS)
+  if (!snapshot.has_value() && !player.has_value()) {
+    publishedEmptySceneView = true;
+    lastPublishedSceneViewSettingsRevision = settingsRevision;
+  } else {
+    publishedEmptySceneView = false;
+  }
+#endif
   const bool freeCamera = false;
   renderStream.Submit([&, snapshot, environmentTime, player, freeCamera] {
   Fast::GlPerf::SectionScope perfScene(Fast::GlPerf::Section::SceneEnv);

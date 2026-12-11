@@ -359,6 +359,8 @@ private:
   bool genericTitle = false;
   bool genericTitleWithoutHooks = false;
   Sm3dlNativeGame::NativeA32SceneViewProbe sceneViewProbe;
+  bool publishedEmptySceneView = false;
+  uint64_t lastPublishedSceneViewSettingsRevision = 0U;
   Sm3dlNativeGame::NativeA32PlayerTimingProbe playerTimingProbe;
   Sm3dlNativeGame::NativeTemporalEventLedger temporalEventLedger;
   NativeWidescreenProjectionState widescreenProjection;

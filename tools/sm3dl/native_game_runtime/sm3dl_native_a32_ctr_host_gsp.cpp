@@ -174,7 +174,8 @@ size_t NativeA32CtrHostServices::DeliverFinishedPicaJobs(
     if (mConfig.PicaAsync == nullptr || !mConfig.PicaAsync->FinishedPending()) {
         return 0U;
     }
-    std::vector<NativePicaGxFinishedJob> finishedJobs;
+    static thread_local std::vector<NativePicaGxFinishedJob> finishedJobs;
+    finishedJobs.clear();
     mConfig.PicaAsync->TakeFinished(finishedJobs);
     size_t delivered = 0U;
     for (const auto& finished : finishedJobs) {
@@ -183,6 +184,7 @@ size_t NativeA32CtrHostServices::DeliverFinishedPicaJobs(
             !FinishGspCommandPacket(memory, finished.Packet, finished.Result,
                                     &finished.Interrupts, &picaError,
                                     finished.CpuFillDone)) {
+            finishedJobs.clear();
             throw std::runtime_error(
                 "GX request " +
                 std::to_string(finished.Packet.Control & 0xFFU) +
@@ -190,6 +192,7 @@ size_t NativeA32CtrHostServices::DeliverFinishedPicaJobs(
         }
         ++delivered;
     }
+    finishedJobs.clear();
     return delivered;
 #endif
 }

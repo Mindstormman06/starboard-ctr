@@ -8015,7 +8015,8 @@ bool SampleVisualFrameViewWithMatching(const Sm3dlPicaVisualFrame& previous, con
                                        float alpha, const VisualDrawMatching& matching,
                                        Sm3dlPicaVisualFrameViewSample& output,
                                        const std::vector<VisualDrawDeltaFlags>& drawDeltas,
-                                       const VisualFactoredPaletteSet* preparedPalettes = nullptr) {
+                                       const VisualFactoredPaletteSet* preparedPalettes = nullptr,
+                                       VisualSampleMotionCache* motionCacheScratch = nullptr) {
     output.TopTransfer = current.TopTransfer;
     output.MemoryFills = current.MemoryFills;
     output.DisplayTransfers = current.DisplayTransfers;
@@ -8033,21 +8034,24 @@ bool SampleVisualFrameViewWithMatching(const Sm3dlPicaVisualFrame& previous, con
     // The factored palettes (prepared once per transition) apply strictly
     // between the endpoints only.
     static const VisualFactoredPaletteSet noPalettes;
-    VisualFactoredPaletteSet localPalettes;
+    std::optional<VisualFactoredPaletteSet> localPalettes;
     const VisualFactoredPaletteSet* palettesSource = &noPalettes;
-    VisualSampleMotionCache motionCache;
+    std::optional<VisualSampleMotionCache> localMotionCache;
     VisualSampleMotionCache* motionCachePtr = nullptr;
     if (alpha > 0.0F && alpha < 1.0F) {
         if (preparedPalettes != nullptr) {
             palettesSource = preparedPalettes;
         } else {
             VisualPaletteScratch paletteScratch;
-            ShareVisualPaletteMotions(previous, current, matching.PreviousByCurrent, localPalettes, paletteScratch);
-            palettesSource = &localPalettes;
+            localPalettes.emplace();
+            ShareVisualPaletteMotions(previous, current, matching.PreviousByCurrent, *localPalettes, paletteScratch);
+            palettesSource = &*localPalettes;
         }
         if (!palettesSource->Motions.empty()) {
-            motionCache.Init(*palettesSource, alpha);
-            motionCachePtr = &motionCache;
+            VisualSampleMotionCache* cache =
+                motionCacheScratch != nullptr ? motionCacheScratch : &localMotionCache.emplace();
+            cache->Init(*palettesSource, alpha);
+            motionCachePtr = cache;
         }
     }
     const auto& palettes = *palettesSource;
@@ -9354,6 +9358,7 @@ struct Sm3dlPicaPreparedVisualTransition::Impl {
     // the first sample strictly between the endpoints and shared by the rest.
     mutable VisualFactoredPaletteSet Palettes;
     mutable VisualPaletteScratch PaletteScratch;
+    mutable VisualSampleMotionCache MotionCache;
     mutable bool PalettesReady = false;
     Sm3dlPicaVisualTransitionOptions Options;
     VisualUnmatchedCarry Carry;
@@ -9792,7 +9797,7 @@ bool Sm3dlPicaPreparedVisualTransition::Sample(
     }
     const bool sampled = SampleVisualFrameViewWithMatching(
         previous, current, alpha, mImpl->Matching, output,
-        mImpl->DrawDeltas, &mImpl->Palettes);
+        mImpl->DrawDeltas, &mImpl->Palettes, &mImpl->MotionCache);
     if (sampled && mImpl->Options.CarryUnmatched) {
         ApplyVisualUnmatchedCarry(previous, current, mImpl->Carry, alpha, output);
     }

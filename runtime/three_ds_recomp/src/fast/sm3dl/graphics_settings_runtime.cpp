@@ -420,6 +420,12 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
     if (rewriteLoadedSettings && !mPersistenceSuppressed) {
         PersistCurrentLocked();
     }
+    mAtomicRevision.store(mRevision, std::memory_order_release);
+    mAtomicNativeOverrideActive.store(mNativePresentation.Active(), std::memory_order_release);
+    mAtomicPresentationActive.store(
+        mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+            PresentationTransactionPhase::Idle,
+        std::memory_order_release);
 }
 GraphicsSettingsRuntime& GraphicsSettingsRuntime::Instance() {
     static GraphicsSettingsRuntime runtime;
@@ -492,6 +498,8 @@ void GraphicsSettingsRuntime::ToggleNativePresentationOverride() {
     std::scoped_lock lock(mMutex);
     if (!mNativePresentation.Toggle()) return;
     ++mRevision;
+    mAtomicRevision.store(mRevision, std::memory_order_release);
+    mAtomicNativeOverrideActive.store(mNativePresentation.Active(), std::memory_order_release);
     SPDLOG_INFO("F2 native presentation override: {}", mNativePresentation.Active() ? "on" : "off");
 }
 GraphicsCapabilities GraphicsSettingsRuntime::Capabilities() const {
@@ -525,10 +533,15 @@ GraphicsSettingsValidation GraphicsSettingsRuntime::ApplyLocked(
     auto result = mService.Stage(std::move(candidate), capabilities);
     if (mService.ApplyPending()) {
         ++mRevision;
+        mAtomicRevision.store(mRevision, std::memory_order_release);
         const auto current =
             GetPresentationSettings(mService.Current());
         if (current != previous) {
             mPresentationTransaction.Begin(previous, current);
+            mAtomicPresentationActive.store(
+                mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+                    PresentationTransactionPhase::Idle,
+                std::memory_order_release);
         }
         mService.ConfirmCurrent();
         mSaveState = GraphicsSettingsSaveState::Pending;
@@ -597,6 +610,10 @@ bool GraphicsSettingsRuntime::AcknowledgePresentationApplied(
                  .Phase == PresentationTransactionPhase::Idle)) {
         PersistCurrentLocked();
     }
+    mAtomicPresentationActive.store(
+        mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+            PresentationTransactionPhase::Idle,
+        std::memory_order_release);
     return acknowledged;
 }
 bool GraphicsSettingsRuntime::RejectPresentationApply(
@@ -620,6 +637,10 @@ bool GraphicsSettingsRuntime::RejectPresentationApply(
         mPresentationTransaction.MarkApplied(
             status.LastKnownGood,
             PresentationClockMilliseconds());
+        mAtomicPresentationActive.store(
+            mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+                PresentationTransactionPhase::Idle,
+            std::memory_order_release);
         PersistCurrentLocked();
         return true;
     }
@@ -635,6 +656,10 @@ bool GraphicsSettingsRuntime::ConfirmPresentation() {
     if (!mPresentationTransaction.Confirm()) {
         return false;
     }
+    mAtomicPresentationActive.store(
+        mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+            PresentationTransactionPhase::Idle,
+        std::memory_order_release);
     PersistCurrentLocked();
     return true;
 }
@@ -647,7 +672,12 @@ bool GraphicsSettingsRuntime::RollbackPresentation() {
     if (!mPresentationTransaction.RequestRollback()) {
         return false;
     }
-    return RestoreLastKnownPresentationLocked();
+    const bool restored = RestoreLastKnownPresentationLocked();
+    mAtomicPresentationActive.store(
+        mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+            PresentationTransactionPhase::Idle,
+        std::memory_order_release);
+    return restored;
 }
 bool GraphicsSettingsRuntime::TickPresentation() {
     std::scoped_lock lock(mMutex);
@@ -655,7 +685,12 @@ bool GraphicsSettingsRuntime::TickPresentation() {
             PresentationClockMilliseconds())) {
         return false;
     }
-    return RestoreLastKnownPresentationLocked();
+    const bool restored = RestoreLastKnownPresentationLocked();
+    mAtomicPresentationActive.store(
+        mPresentationTransaction.Status(PresentationClockMilliseconds()).Phase !=
+            PresentationTransactionPhase::Idle,
+        std::memory_order_release);
+    return restored;
 }
 void GraphicsSettingsRuntime::SetCapability(GraphicsCapability capability, bool available,
                                              std::string reason) {
@@ -672,6 +707,7 @@ bool GraphicsSettingsRuntime::RestoreLastKnownPresentationLocked() {
         return false;
     }
     ++mRevision;
+    mAtomicRevision.store(mRevision, std::memory_order_release);
     mService.ConfirmCurrent();
     return true;
 }

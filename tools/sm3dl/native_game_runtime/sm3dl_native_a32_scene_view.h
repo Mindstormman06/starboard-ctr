@@ -49,6 +49,7 @@ public:
   Capture(sm3dl::recomp::a32::MemoryBus &memory);
   void Reset();
 
+  [[nodiscard]] bool HasPerspective() const noexcept { return mPerspective.has_value(); }
   const NativeA32SceneViewProbeStats &Stats() const;
   const std::string &LastError() const;
 
