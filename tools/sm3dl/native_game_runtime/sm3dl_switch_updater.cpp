@@ -141,7 +141,7 @@ int CompareSwitchSemver(const SwitchSemver& a, const SwitchSemver& b) noexcept {
 }
 
 bool ValidateSwitchReleaseUrl(std::string_view url) noexcept {
-    if (url.size() < 24U || url.size() > 1024U) {
+    if (url.size() < 24U || url.size() > kSwitchUpdaterMaxUrlChars) {
         return false;
     }
     constexpr std::string_view kAllowedPrefixes[] = {
@@ -655,6 +655,29 @@ std::string ResolveSwitchSelfNroPath(std::string_view argv0) {
     return defaultNroPath;
 }
 
+long SwitchUpdateDownloadTimeoutSeconds(uint64_t nroSize) noexcept {
+    constexpr uint64_t kBaseSeconds = 120U;
+    constexpr uint64_t kMinBytesPerSecond = 32U * 1024U;
+    constexpr uint64_t kMinSeconds = 180U;
+    const uint64_t bounded = std::min<uint64_t>(nroSize, kMaxNroSize);
+    const uint64_t seconds = kBaseSeconds + (bounded + kMinBytesPerSecond - 1U) / kMinBytesPerSecond;
+    return static_cast<long>(std::max<uint64_t>(seconds, kMinSeconds));
+}
+
+std::string DescribeSwitchHttpFailure(long httpStatus) {
+    const std::string code = "(HTTP " + std::to_string(httpStatus) + ")";
+    if (httpStatus == 403L || httpStatus == 429L) {
+        return "GitHub is limiting downloads - try again later " + code;
+    }
+    if (httpStatus == 404L || httpStatus == 410L) {
+        return "No release found at the update URL " + code;
+    }
+    if (httpStatus >= 500L && httpStatus <= 599L) {
+        return "GitHub is not responding - try again later " + code;
+    }
+    return "GitHub returned an unexpected answer " + code;
+}
+
 bool IsSwitchHttpsRedirectStatus(long httpStatus) noexcept {
     return httpStatus == 301L || httpStatus == 302L || httpStatus == 303L ||
            httpStatus == 307L || httpStatus == 308L;
@@ -1149,6 +1172,51 @@ struct ScopedSwitchSockets {
     }
 };
 
+// Player-facing text for a transfer that curl ended (at most 68 characters).
+std::string DescribeSwitchCurlFailure(CURLcode rc, std::string_view fallbackPrefix) {
+    switch (rc) {
+    case CURLE_COULDNT_RESOLVE_HOST:
+        return "No internet connection (github.com was not found)";
+    case CURLE_COULDNT_CONNECT:
+        return "Could not connect to GitHub - check the internet connection";
+    case CURLE_OPERATION_TIMEDOUT:
+        return "The connection timed out - check the internet connection";
+    case CURLE_PEER_FAILED_VERIFICATION:
+    case CURLE_SSL_CONNECT_ERROR:
+        // The console's ssl service checks certificate dates against its clock.
+        return "Secure connection failed - check the console's date and time";
+    case CURLE_PARTIAL_FILE:
+    case CURLE_RECV_ERROR:
+    case CURLE_SEND_ERROR:
+    case CURLE_GOT_NOTHING:
+        return "The connection was interrupted - try again";
+    default:
+        return std::string(fallbackPrefix) + curl_easy_strerror(rc);
+    }
+}
+
+// Host part of an https:// URL, for logs (the query of a signed GitHub
+// redirect holds access tokens and is never written).
+std::string_view UrlHostForLog(std::string_view url) noexcept {
+    const size_t scheme = url.find("://");
+    if (scheme == std::string_view::npos) {
+        return {};
+    }
+    url.remove_prefix(scheme + 3U);
+    const size_t end = url.find_first_of("/?#");
+    return end == std::string_view::npos ? url : url.substr(0U, end);
+}
+
+// One line per request in logs/stderr.log (config/stderr_log): on a console
+// the TLS and redirect path can only be checked from here.
+void LogSwitchUpdaterHop(const char* what, int hop, std::string_view url, CURLcode rc,
+                         long httpStatus, const char* curlDetail) noexcept {
+    const std::string_view host = UrlHostForLog(url);
+    std::fprintf(stderr, "SM3DL_UPDATER %s hop=%d host=%.*s curl=%d http=%ld detail=%s\n", what, hop,
+                 static_cast<int>(host.size()), host.data(), static_cast<int>(rc), httpStatus,
+                 curlDetail != nullptr && curlDetail[0] != '\0' ? curlDetail : "-");
+}
+
 bool InitSwitchCurlGlobal(std::string* error) {
     static std::once_flag curlInitOnce;
     static CURLcode curlInitResult = CURLE_FAILED_INIT;
@@ -1238,7 +1306,9 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         }
         CurlBufferState state{
             curl, &out, maxBytes, expectedTotal, progress, progressUser, cancelFlag, false, false};
+        char curlDetail[CURL_ERROR_SIZE] = {};
         ConfigureGitHubCurl(curl, currentUrl, 30L, cancelFlag);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curlDetail);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteBytesCallback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
 
@@ -1249,6 +1319,7 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirectUrl);
         const std::string redirectCopy = redirectUrl != nullptr ? std::string(redirectUrl) : std::string();
         curl_easy_cleanup(curl);
+        LogSwitchUpdaterHop("fetch", hop, currentUrl, rc, httpCode, curlDetail);
 
         if (state.Cancelled || rc == CURLE_ABORTED_BY_CALLBACK ||
             (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
@@ -1261,7 +1332,7 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         }
         if (rc != CURLE_OK) {
             out.clear();
-            return SetError(error, std::string("Update check failed: ") + curl_easy_strerror(rc));
+            return SetError(error, DescribeSwitchCurlFailure(rc, "Update check failed: "));
         }
         if (IsSwitchHttpsRedirectStatus(httpCode)) {
             if (hop == kMaxHttpsRedirects) {
@@ -1278,7 +1349,7 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         }
         if (httpCode != 200L) {
             out.clear();
-            return SetError(error, "HTTPS request returned status " + std::to_string(httpCode));
+            return SetError(error, DescribeSwitchHttpFailure(httpCode));
         }
         return true;
     }
@@ -1338,7 +1409,9 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
         state.ProgressUser = progressUser;
         state.CancelFlag = cancelFlag;
 
-        ConfigureGitHubCurl(curl, currentUrl, 180L, cancelFlag);
+        char curlDetail[CURL_ERROR_SIZE] = {};
+        ConfigureGitHubCurl(curl, currentUrl, SwitchUpdateDownloadTimeoutSeconds(expectedSize), cancelFlag);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curlDetail);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteFileCallback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
 
@@ -1349,6 +1422,7 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
         curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirectUrl);
         const std::string redirectCopy = redirectUrl != nullptr ? std::string(redirectUrl) : std::string();
         curl_easy_cleanup(curl);
+        LogSwitchUpdaterHop("download", hop, currentUrl, rc, httpCode, curlDetail);
 
         bool streamOk = true;
         if (state.Opened) {
@@ -1378,7 +1452,7 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
         }
         if (rc != CURLE_OK) {
             cleanupPart();
-            return SetError(error, std::string("Download failed: ") + curl_easy_strerror(rc));
+            return SetError(error, DescribeSwitchCurlFailure(rc, "Download failed: "));
         }
         if (IsSwitchHttpsRedirectStatus(httpCode)) {
             cleanupPart();
@@ -1394,7 +1468,7 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
         }
         if (httpCode != 200L) {
             cleanupPart();
-            return SetError(error, "HTTPS download returned status " + std::to_string(httpCode));
+            return SetError(error, DescribeSwitchHttpFailure(httpCode));
         }
         if (!state.Opened || state.WrittenBytes != expectedSize) {
             cleanupPart();

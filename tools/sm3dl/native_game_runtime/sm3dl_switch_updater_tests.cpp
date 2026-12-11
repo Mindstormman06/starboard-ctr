@@ -587,6 +587,66 @@ int main() {
                     "custom TitleHooks overrides PC setup tool hint: " + pcSnap.NoteText);
             StarboardCtr::SetTitleHooks(saved);
         }
+
+        // 10. Long signed GitHub redirects, download time limit, failure text.
+        {
+            // Shape of a release-assets.githubusercontent.com redirect (933
+            // characters measured 2026-12-11), padded past the old 1024 cap.
+            std::string signedUrl =
+                "https://release-assets.githubusercontent.com/github-production-release-asset/"
+                "987654321/b21f3efe-3172-47c6-8e84-cda936bf93c3?sp=r&sv=2018-11-09&sr=b&spr=https"
+                "&se=2026-12-11T20%3A45%3A48Z&rscd=attachment%3B+filename%3Dsm3dl-switch-release.json"
+                "&rsct=application%2Foctet-stream&skoid=96c2d410-5711-43a1-aedd-ab1947aa7ab0"
+                "&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skt=2026-12-11T19%3A48%3A11Z"
+                "&ske=2026-12-11T20%3A49%3A10Z&sks=b&skv=2018-11-09"
+                "&sig=1dVlWyZSGTbO8Bge8kSiy74Ap6ke8rWMRFiaGoQty%2FI%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.";
+            signedUrl.append(560U, 'A');
+            signedUrl += ".c2lnbmF0dXJl&response-content-disposition=attachment%3B%20filename%3D"
+                         "sm3dl-switch-release.json&response-content-type=application%2Foctet-stream";
+            Require(signedUrl.size() > 1024U && signedUrl.size() < kSwitchUpdaterMaxUrlChars,
+                    "test redirect is longer than the old cap: " + std::to_string(signedUrl.size()));
+            Require(ValidateSwitchReleaseUrl(signedUrl), "accept long signed release-assets redirect");
+            std::string next;
+            std::string redirectErr;
+            Require(ValidateSwitchRedirectTarget(302L, signedUrl, next, &redirectErr) && next == signedUrl,
+                    "follow long signed release-assets redirect: " + redirectErr);
+
+            std::string atCap = "https://github.com/starboard-nx/sm3dl-switch/releases/download/v1.0.0/";
+            atCap.append(kSwitchUpdaterMaxUrlChars - atCap.size(), 'x');
+            Require(ValidateSwitchReleaseUrl(atCap), "accept URL at the length cap");
+            Require(!ValidateSwitchReleaseUrl(atCap + "x"), "reject URL over the length cap");
+
+            constexpr uint64_t kMiB = 1024ULL * 1024ULL;
+            Require(SwitchUpdateDownloadTimeoutSeconds(0U) == 180L, "minimum download time limit");
+            Require(SwitchUpdateDownloadTimeoutSeconds(30U * kMiB) == 120L + 960L,
+                    "30 MiB allows 32 KiB/s");
+            Require(SwitchUpdateDownloadTimeoutSeconds(64U * kMiB) == 120L + 2048L,
+                    "64 MiB allows 32 KiB/s");
+            Require(SwitchUpdateDownloadTimeoutSeconds(std::numeric_limits<uint64_t>::max()) ==
+                        SwitchUpdateDownloadTimeoutSeconds(64U * kMiB),
+                    "time limit is bounded by the largest NRO");
+            long previous = 0L;
+            for (uint64_t size = 0U; size <= 64U * kMiB; size += 3U * kMiB + 12345U) {
+                const long seconds = SwitchUpdateDownloadTimeoutSeconds(size);
+                Require(seconds >= previous, "time limit grows with size");
+                previous = seconds;
+            }
+
+            for (long status : {301L, 400L, 401L, 403L, 404L, 410L, 418L, 429L, 500L, 502L, 503L}) {
+                const std::string text = DescribeSwitchHttpFailure(status);
+                Require(text.size() <= 68U, "HTTP failure text fits the menu: " + text);
+                Require(text.find("(HTTP " + std::to_string(status) + ")") != std::string::npos,
+                        "HTTP failure text names the status: " + text);
+            }
+            Require(DescribeSwitchHttpFailure(429L).find("try again later") != std::string::npos,
+                    "rate limit text");
+            Require(DescribeSwitchHttpFailure(403L).find("limiting") != std::string::npos,
+                    "403 is GitHub's rate limit answer");
+            Require(DescribeSwitchHttpFailure(404L).find("No release found") != std::string::npos,
+                    "404 text");
+            Require(DescribeSwitchHttpFailure(503L).find("not responding") != std::string::npos,
+                    "server error text");
+        }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

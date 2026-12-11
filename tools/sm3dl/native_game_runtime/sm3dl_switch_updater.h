@@ -135,8 +135,22 @@ class SwitchUpdaterUiController {
 // Returns <0 if a < b, 0 if equal, >0 if a > b (pre-release < stable).
 [[nodiscard]] int CompareSwitchSemver(const SwitchSemver& a, const SwitchSemver& b) noexcept;
 
+// Longest URL the updater follows. GitHub's signed release-asset redirects
+// (release-assets.githubusercontent.com with sig= and jwt= queries) measured
+// 933 characters on 2026-12-11, so the cap leaves room for longer tokens.
+inline constexpr size_t kSwitchUpdaterMaxUrlChars = 4096U;
+
 // Returns true iff url is an HTTPS GitHub Release asset URL with no whitespace or control bytes.
 [[nodiscard]] bool ValidateSwitchReleaseUrl(std::string_view url) noexcept;
+
+// Total time limit in seconds for downloading an NRO of nroSize bytes: 120 s
+// plus 32 KiB/s of transfer, at least 180 s. Stalled transfers end earlier
+// through the low-speed limit, and B cancels at any time.
+[[nodiscard]] long SwitchUpdateDownloadTimeoutSeconds(uint64_t nroSize) noexcept;
+
+// Short player-facing reason for an HTTP status that ended a request
+// (at most 68 characters, the width of the settings menu's error line).
+[[nodiscard]] std::string DescribeSwitchHttpFailure(long httpStatus);
 
 // Computes lowercase 64-character hex SHA-256 of bytes.
 [[nodiscard]] std::string ComputeSha256Hex(std::span<const uint8_t> bytes);
