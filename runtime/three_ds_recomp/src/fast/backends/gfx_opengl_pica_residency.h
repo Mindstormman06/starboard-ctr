@@ -37,6 +37,20 @@ struct Policy {
     uint64_t MaxEntries = std::numeric_limits<uint64_t>::max();
 };
 
+// Render targets (deko3d, config/deko3d_target_cap containing 0 turns it off):
+// a safety net far above what play uses (console runs reached 27 live
+// targets in 20 minutes): above 1 GiB or 64 targets, those no frame has used
+// for 30 s go, least recently used first. A target made again starts cleared,
+// as the game's own clear leaves it.
+[[nodiscard]] inline Policy RenderTargetPolicy() noexcept {
+    Policy policy;
+    policy.BudgetBytes = 1024ULL * 1024ULL * 1024ULL;
+    policy.MaxIdleFrames = std::numeric_limits<uint64_t>::max();
+    policy.MinIdleFrames = 1800U;
+    policy.MaxEntries = 64U;
+    return policy;
+}
+
 // config/gl_texture_budget_mb (Switch) or SM3DL_GL_TEXTURE_BUDGET_MB: a
 // whole number of megabytes between 16 and 2048; anything else keeps the
 // default.

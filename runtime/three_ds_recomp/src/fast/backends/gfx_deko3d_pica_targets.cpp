@@ -8,6 +8,7 @@
 #include "fast/backends/gl_pica_dynamic_scale.h"
 #include "fast/sm3dl/scene_presentation_policy.h"
 #include "fast/sm3dl/pica_texture_predecode.h"
+#include "gfx_opengl_pica_residency.h"
 #include "gfx_opengl_pica_scale.h"
 #include "sm3dl/renderer/pica_texture_decode.h"
 
@@ -76,6 +77,18 @@ bool PicaTargets::Init(Device& device, PicaResources& resources, float scale, fl
         const int first = std::fgetc(blitBar);
         std::fclose(blitBar);
         mBlitBarrier = first != '0';
+    }
+    if (std::FILE* cap = std::fopen(SwitchPath("config/deko3d_target_cap").c_str(), "rb")) {
+        mTargetCap = std::fgetc(cap) != '0';
+        std::fclose(cap);
+    }
+    {
+        const auto policy = PicaGlResidency::RenderTargetPolicy();
+        Log("targets: idle cap %s (above %llu MiB or %llu targets, idle %llu frames or more)",
+            mTargetCap ? "on" : "off (config/deko3d_target_cap)",
+            static_cast<unsigned long long>(policy.BudgetBytes >> 20),
+            static_cast<unsigned long long>(policy.MaxEntries),
+            static_cast<unsigned long long>(policy.MinIdleFrames));
     }
     mCompressionConfigured = (mRenderFlags & DkImageFlags_HwCompression) != 0U;
     mScale = std::max(scale, 1.0F);
@@ -263,6 +276,7 @@ void PicaTargets::BeginFrame(uint64_t frame) {
         }
     }
     mRetired.erase(keep, mRetired.end());
+    EvictIdleTargets();
     // Comparison cycle (pica_ab_cycle.h): colour compression turned for the
     // top-screen targets. They are made again (cleared) with the other flag
     // at their next use; every picture clears and redraws them anyway.
@@ -287,17 +301,50 @@ void PicaTargets::BeginFrame(uint64_t frame) {
     }
 }
 
+void PicaTargets::EvictIdleTargets() {
+    const auto policy = PicaGlResidency::RenderTargetPolicy();
+    if (!mTargetCap || (mStats.LiveTargetBytes <= policy.BudgetBytes && mTargets.size() <= policy.MaxEntries)) {
+        return;
+    }
+    PicaGlResidency::CollectEvictions(mTargets, mFrame, mStats.LiveTargetBytes, policy, mTargetEvictions);
+    if (mTargetEvictions.empty()) {
+        return;
+    }
+    InvalidateTargetL1();
+    uint64_t freedBytes = 0U;
+    for (const PicaTargetKey& key : mTargetEvictions) {
+        const auto found = mTargets.find(key);
+        if (found == mTargets.end()) {
+            continue;
+        }
+        // Released once the frames in flight that may read it are done.
+        if (found->second.Memory != nullptr) {
+            mRetired.push_back({{found->second.Memory, {}}, found->second.ColorSlot, mFrame});
+            found->second.Memory = nullptr;
+        }
+        freedBytes += found->second.Bytes;
+        mStats.LiveTargetBytes -= std::min(mStats.LiveTargetBytes, found->second.Bytes);
+        mTargets.erase(found);
+        ++mStats.TargetsEvicted;
+    }
+    Log("targets: idle cap released %zu targets (%llu MiB), %zu live (%llu MiB)", mTargetEvictions.size(),
+        static_cast<unsigned long long>(freedBytes >> 20), mTargets.size(),
+        static_cast<unsigned long long>(mStats.LiveTargetBytes >> 20));
+}
+
 PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     if (created != nullptr) {
         *created = false;
     }
     if (mLastTargetValid && mLastTargetKey == key) {
+        mLastTarget->LastUsedFrame = mFrame;
         return mLastTarget;
     }
     if (const auto found = mTargets.find(key); found != mTargets.end()) {
         mLastTargetKey = key;
         mLastTarget = &found->second;
         mLastTargetValid = true;
+        mLastTarget->LastUsedFrame = mFrame;
         return mLastTarget;
     }
     PicaTarget target;
@@ -325,6 +372,7 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
         key.Width == Sm3dl::NativeTopScreenTargetWidth() && key.Height == kTopScreenPhysicalHeight;
     target.Id = mNextId++;
     target.Bytes = bytes;
+    target.LastUsedFrame = mFrame;
     mStats.TargetBytes += bytes;
     mStats.LiveTargetBytes += bytes;
     mStats.PeakLiveTargetBytes = std::max(mStats.PeakLiveTargetBytes, mStats.LiveTargetBytes);
@@ -380,6 +428,9 @@ std::pair<const PicaTargetKey*, PicaTarget*> PicaTargets::FindColor(uint64_t tar
             bestKey = &key;
             best = &target;
         }
+    }
+    if (best != nullptr) {
+        best->LastUsedFrame = mFrame;
     }
     return {bestKey, best};
 }
@@ -548,6 +599,7 @@ bool PicaTargets::PlanRawCopy(const GfxNativePicaDisplayTransferView& transfer, 
     auto sourceEntry = iterators.at(plan.SourceTargetIndex);
     sourceKey = &sourceEntry->first;
     sourceTarget = &sourceEntry->second;
+    sourceEntry->second.LastUsedFrame = mFrame;
     return true;
 }
 

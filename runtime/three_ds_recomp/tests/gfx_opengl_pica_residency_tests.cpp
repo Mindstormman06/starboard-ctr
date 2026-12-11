@@ -280,6 +280,35 @@ TEST(PicaGlResidency, ReleasesEachNameOnceAndNeverAPinnedOne) {
     EXPECT_EQ(textureBytes, 0U);
 }
 
+TEST(PicaGlResidency, RenderTargetSafetyNet) {
+    const Policy policy = RenderTargetPolicy();
+    // What play reaches (27 targets, a few hundred MiB) is never touched,
+    // however long a target has been idle.
+    std::map<uint64_t, FakeTexture> targets;
+    for (uint64_t key = 0U; key < 27U; ++key)
+        targets[key] = {16U * kMb, key};
+    std::vector<uint64_t> evicted;
+    CollectEvictions(targets, 1000000U, 27U * 16U * kMb, policy, evicted);
+    EXPECT_TRUE(evicted.empty());
+    // Past 64 targets: only those idle for 30 s go, least recently used first.
+    for (uint64_t key = 27U; key < 70U; ++key)
+        targets[key] = {kMb, 100000U + key};
+    const uint64_t frame = 100000U + 70U;
+    CollectEvictions(targets, frame, 27U * 16U * kMb + 43U * kMb, policy, evicted);
+    EXPECT_EQ(evicted, (std::vector<uint64_t>{0U, 1U, 2U, 3U, 4U, 5U}));
+    // Targets used within the last 1800 frames stay even past both limits.
+    std::map<uint64_t, FakeTexture> busy;
+    for (uint64_t key = 0U; key < 80U; ++key)
+        busy[key] = {32U * kMb, 5000U};
+    CollectEvictions(busy, 5000U + 1799U, 80U * 32U * kMb, policy, evicted);
+    EXPECT_TRUE(evicted.empty());
+    // Over 1 GiB: idle ones go until the bytes fit.
+    for (uint64_t key = 0U; key < 40U; ++key)
+        busy[key].LastUsedFrame = 1000U + key;
+    CollectEvictions(busy, 5000U + 1799U, 80U * 32U * kMb, policy, evicted);
+    EXPECT_EQ(evicted.size(), 40U);
+}
+
 TEST(PicaGlStreamRing, ReservedRangesShareOneGenerationAndNeverOverlap) {
     StreamRing ring(1U << 20U);
     std::mt19937_64 random(99U);

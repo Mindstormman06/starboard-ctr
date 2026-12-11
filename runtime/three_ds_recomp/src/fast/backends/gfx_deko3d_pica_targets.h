@@ -49,6 +49,8 @@ struct PicaTarget {
     uint64_t WriteSerial = 0;
     // Size of Memory (colour + depth/stencil): the live-memory figure.
     uint64_t Bytes = 0;
+    // The last frame a draw, transfer or copy used it (RenderTargetPolicy).
+    uint64_t LastUsedFrame = 0;
     // Image descriptor of Color, so the scanout can sample the target itself
     // (kMaxImages: none); the Version the GPU was last told to sample.
     uint32_t ColorSlot = PicaResources::kMaxImages;
@@ -94,6 +96,7 @@ struct PicaTargetStats {
     uint64_t TargetBytes = 0;     // created since the last Reset
     uint64_t LiveTargetBytes = 0; // of the targets that exist now
     uint64_t PeakLiveTargetBytes = 0;
+    uint64_t TargetsEvicted = 0;  // RenderTargetPolicy
     uint64_t DisplaysCreated = 0;
     uint64_t RawCopiesCaptured = 0;
     uint64_t RawCopiesDerived = 0;
@@ -184,6 +187,7 @@ class PicaTargets {
         std::vector<uint64_t> ProducerIdentities;
     };
     void DestroyTarget(PicaTarget& target) noexcept;
+    void EvictIdleTargets();
     void RetireCopySurface(uint64_t identity);
     void InvalidateTargetL1() noexcept {
         mLastTargetValid = false;
@@ -196,6 +200,8 @@ class PicaTargets {
     bool mCompressionConfigured = false; // config/deko3d_fb_compression (the comparison cycle turns it)
     int mCompressionFile = -1;           // the file: 0 or 1; -1 without it (the mode decides)
     bool mBlitBarrier = false;
+    bool mTargetCap = true; // config/deko3d_target_cap containing 0: off
+    std::vector<PicaTargetKey> mTargetEvictions;
     float mScale = 1.0F;
     float mWidescreenFactor = 1.0F;
     std::unordered_map<uint64_t, float> mNamespaceScales;
