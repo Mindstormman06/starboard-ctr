@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
 #include <deque>
 #include <fstream>
 #include <mutex>
@@ -91,6 +92,15 @@ inline NativeOffloadOptions ReadNativeOffloadOptions() {
     return options;
 }
 
+// The name a log takes when it is set aside: NAME.txt -> NAME.old.txt (the
+// start-up rotation in sm3dl_native_game.cpp uses the same names).
+inline std::string RotatedLogPath(std::string_view path) {
+    if (path.size() >= 4U && path.substr(path.size() - 4U) == ".txt") {
+        return std::string(path.substr(0U, path.size() - 4U)) + ".old.txt";
+    }
+    return std::string(path) + ".old";
+}
+
 // Appends lines to one file from a service thread, in submission order.
 // Push never waits for the file: it takes a mutex the writer holds only to
 // pop (never during the write) and drops the line when the queue is full.
@@ -101,8 +111,15 @@ class AsyncLineWriter final {
     // opens the file, so a stream of single lines costs one open per
     // gatherMs instead of one per line (on the console's SD card an open,
     // write and close takes about 30 ms and keeps the card busy).
-    explicit AsyncLineWriter(std::string path, size_t maxQueued = 32U, uint32_t gatherMs = 0U)
-        : mPath(std::move(path)), mMaxQueued(maxQueued == 0U ? 1U : maxQueued), mGatherMs(gatherMs) {}
+    // rotateBytes (0: never): once the file is larger after a write, it is
+    // set aside as RotatedLogPath (replacing the previous one) and the next
+    // write starts a new file, so a session of many hours keeps the log at
+    // about twice that size on the card (the start-up rotation alone let
+    // perf.txt grow by 5-15 MB an hour).
+    explicit AsyncLineWriter(std::string path, size_t maxQueued = 32U, uint32_t gatherMs = 0U,
+                             uint64_t rotateBytes = 0U)
+        : mPath(std::move(path)), mMaxQueued(maxQueued == 0U ? 1U : maxQueued), mGatherMs(gatherMs),
+          mRotateBytes(rotateBytes) {}
     ~AsyncLineWriter() { Stop(); }
     AsyncLineWriter(const AsyncLineWriter&) = delete;
     AsyncLineWriter& operator=(const AsyncLineWriter&) = delete;
@@ -144,6 +161,9 @@ class AsyncLineWriter final {
     [[nodiscard]] uint64_t Opens() const noexcept {
         return mOpens.load(std::memory_order_relaxed);
     }
+    [[nodiscard]] uint64_t Rotations() const noexcept {
+        return mRotations.load(std::memory_order_relaxed);
+    }
     // Nanoseconds the writer thread spent opening/writing the file.
     [[nodiscard]] uint64_t WriteNanoseconds() const noexcept {
         return mWriteNanoseconds.load(std::memory_order_relaxed);
@@ -170,10 +190,23 @@ class AsyncLineWriter final {
             batch.swap(mQueue);
             lock.unlock();
             const auto started = std::chrono::steady_clock::now();
+            bool rotate = false;
             {
                 std::ofstream output(mPath, std::ios::app | std::ios::binary);
                 for (const std::string& text : batch) {
                     output.write(text.data(), static_cast<std::streamsize>(text.size()));
+                }
+                if (mRotateBytes != 0U && output) {
+                    const std::streamoff end = output.tellp();
+                    rotate = end > 0 && static_cast<uint64_t>(end) > mRotateBytes;
+                }
+            }
+            if (rotate) {
+                // Horizon's FS cannot rename over an existing file: the old one goes first.
+                const std::string old = RotatedLogPath(mPath);
+                std::remove(old.c_str());
+                if (std::rename(mPath.c_str(), old.c_str()) == 0) {
+                    mRotations.fetch_add(1U, std::memory_order_relaxed);
                 }
             }
             mWriteNanoseconds.fetch_add(
@@ -191,6 +224,7 @@ class AsyncLineWriter final {
     std::string mPath;
     size_t mMaxQueued;
     uint32_t mGatherMs = 0U;
+    uint64_t mRotateBytes = 0U;
     mutable std::mutex mMutex;
     std::condition_variable mReady;
     std::deque<std::string> mQueue;
@@ -200,6 +234,7 @@ class AsyncLineWriter final {
     uint64_t mDropped = 0U;
     std::atomic<uint64_t> mWritten{0};
     std::atomic<uint64_t> mOpens{0};
+    std::atomic<uint64_t> mRotations{0};
     std::atomic<uint64_t> mWriteNanoseconds{0};
 };
 

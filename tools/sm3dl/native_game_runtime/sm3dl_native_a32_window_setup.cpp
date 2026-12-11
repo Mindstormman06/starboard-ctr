@@ -940,9 +940,11 @@ void NativeA32WindowSession::Setup() {
   }
 #if defined(__SWITCH__)
   if (offload.Perf) {
-    perfWriter.emplace(titleHooks.Identity.SwitchLogPath("perf.txt"));
+    // 8 MiB per file during the run too (the start-up rotation's limit), then NAME.old.txt.
+    constexpr uint64_t kLogRotateBytes = 8ULL << 20U;
+    perfWriter.emplace(titleHooks.Identity.SwitchLogPath("perf.txt"), 32U, 0U, kLogRotateBytes);
     // One open of the file per second at most (a line per late picture came to 9 opens a second on the console).
-    hitchWriter.emplace(titleHooks.Identity.SwitchLogPath("hitches.txt"), 256U, 1000U);
+    hitchWriter.emplace(titleHooks.Identity.SwitchLogPath("hitches.txt"), 256U, 1000U, kLogRotateBytes);
     // Each run's first line names the program file that was started, so a console comparison with two programs
     // side by side in sdmc:/switch/sm3dl/ (the same version and logs folder) shows which run was which.
     std::string sessionStart = "session_start";
@@ -1405,7 +1407,7 @@ void NativeA32WindowSession::Setup() {
               static_cast<int64_t>(pacerVsyncOffsetMs * 1.0e6)));
     }
     if (frameSpikesEnabled) {
-      spikeWriter.emplace(titleHooks.Identity.SwitchLogPath("spikes.txt"), 256U, 1000U);
+      spikeWriter.emplace(titleHooks.Identity.SwitchLogPath("spikes.txt"), 256U, 1000U, 8ULL << 20U);
       char header[256];
       std::snprintf(header, sizeof(header),
                     "session_start vsync_clock=%d vsync_source=%s vsync_rc=0x%X "

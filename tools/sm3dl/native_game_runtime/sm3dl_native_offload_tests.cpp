@@ -35,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -910,6 +911,63 @@ void TestLineWriterGathers() {
     std::filesystem::remove(path);
 }
 
+// A size limit sets the file aside as NAME.old.txt and starts a new one;
+// together the two files keep every line of the last rotation, in order.
+void TestLineWriterRotates() {
+    Require(RotatedLogPath("sdmc:/switch/sm3dl/logs/perf.txt") == "sdmc:/switch/sm3dl/logs/perf.old.txt",
+            "rotated name of a .txt log");
+    Require(RotatedLogPath("log") == "log.old", "rotated name without .txt");
+    const auto path = (std::filesystem::temp_directory_path() /
+                       ("sm3dl_offload_rotate_" + std::to_string(::getpid()) + ".txt"))
+                          .string();
+    const std::string old = RotatedLogPath(path);
+    std::filesystem::remove(path);
+    std::filesystem::remove(old);
+    std::vector<std::string> lines;
+    {
+        AsyncLineWriter writer(path, 1U << 16U, 0U, 1000U);
+        for (int line = 0; line < 400; ++line) {
+            std::string text = "host_frames=" + std::to_string(line) + " pad=" + std::string(20, 'p') + '\n';
+            lines.push_back(text);
+            Require(writer.Push(std::move(text)), "rotating writer dropped a line");
+            if (line % 25 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        writer.Stop();
+        Require(writer.Written() == 400U, "rotating writer lost lines");
+        Require(writer.Rotations() >= 1U, "a file past the limit was not set aside");
+    }
+    const auto read = [](const std::string& file) {
+        std::ifstream input(file, std::ios::binary);
+        std::stringstream content;
+        content << input.rdbuf();
+        return content.str();
+    };
+    const std::string current = read(path);
+    const std::string previous = read(old);
+    Require(std::filesystem::exists(old), "no .old.txt after a rotation");
+    // Each file holds at most the limit plus one batch; the last lines are in the current file.
+    Require(current.size() <= 1000U + 400U * 40U && previous.size() > 1000U, "rotated file sizes");
+    Require(current.empty() || current.substr(current.size() - lines.back().size()) == lines.back() ||
+                previous.substr(previous.size() - lines.back().size()) == lines.back(),
+            "the last line is not at the end of the logs");
+    const std::string both = previous + current;
+    Require(both.size() <= std::accumulate(lines.begin(), lines.end(), size_t{0},
+                                           [](size_t sum, const std::string& l) { return sum + l.size(); }),
+            "rotation duplicated lines");
+    Require(both.find(lines.back()) != std::string::npos, "rotation lost the last line");
+    // Without a limit nothing is set aside.
+    std::filesystem::remove(path);
+    std::filesystem::remove(old);
+    {
+        AsyncLineWriter writer(path, 1U << 16U);
+        for (int line = 0; line < 400; ++line) (void)writer.Push(lines[static_cast<size_t>(line)]);
+        writer.Stop();
+        Require(writer.Rotations() == 0U && !std::filesystem::exists(old), "a writer without a limit rotated");
+    }
+    std::filesystem::remove(path);
+    std::printf("line writer rotation: ok\n");
+}
+
 void TestLineWriter() {
     const auto path = (std::filesystem::temp_directory_path() /
                        ("sm3dl_offload_writer_" + std::to_string(::getpid()) + ".txt"))
@@ -1059,6 +1117,7 @@ int main(int argc, char** argv) {
     for (uint64_t seed = 1U; seed <= 3U; ++seed) TestPlanPaths(seed, 200U);
     TestLineWriter();
     TestLineWriterGathers();
+    TestLineWriterRotates();
     std::cout << "sm3dl_native_offload_tests: ok\n";
     return 0;
 }
