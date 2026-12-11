@@ -61,6 +61,8 @@ void NoteButtonHintButtons(uint32_t heldKinds);
 // Overlay switches (rows "Show pictures per second", "Show GPU time").
 [[nodiscard]] bool FpsCounterOn();
 [[nodiscard]] bool GpuTimeOn();
+[[nodiscard]] bool ButtonHintsOn();
+[[nodiscard]] bool ButtonHintsAnimating();
 // gpu_ms_step of the last perf window (deko3d/OpenGL timer), for the GPU line.
 void SetGpuMsStep(double milliseconds);
 [[nodiscard]] double GpuMsStep();

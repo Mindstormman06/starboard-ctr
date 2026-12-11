@@ -69,6 +69,9 @@ class Gui {
      */
     void SaveConsoleVariablesNextFrame();
 
+    /** @brief Flushes CVars to disk if SaveConsoleVariablesNextFrame() was called. */
+    void CheckSaveCvars();
+
     /**
      * @brief Returns true if the ImGui multi-viewport / docking feature is supported
      * by the current backend.
@@ -214,9 +217,6 @@ class Gui {
      * @param data Draw data produced by ImGui::Render().
      */
     virtual void ImGuiRenderDrawData(ImDrawData* data);
-
-    /** @brief Flushes CVars to disk if SaveConsoleVariablesNextFrame() was called. */
-    void CheckSaveCvars();
 
     /** @brief Updates mouse capture state based on window focus and UI interaction. */
     void HandleMouseCapture();

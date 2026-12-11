@@ -921,13 +921,105 @@ bool NativeA32WindowSession::RunFrame() {
   Fast::Renderer3ds::SlowStepTrace hostStartSteps("host_frame_start");
   window.GetMouseStateManager()->StartFrame();
   hostStartSteps.Mark("mouse");
+  const bool fpsCounterOn =
+      Sm3dlNativeGame::SettingsMenuRuntime::FpsCounterOn();
+  const bool abCycleVisible =
+      Fast::PicaAbCycle::GetConfig().Enabled &&
+      Fast::PicaAbCycle::gState.Running.load(std::memory_order_relaxed);
+  const bool settingsMenuOpen =
+      Sm3dlNativeGame::SettingsMenuRuntime::IsOpen();
+  const bool gpuTimeOn =
+      Sm3dlNativeGame::SettingsMenuRuntime::GpuTimeOn();
+  std::vector<Sm3dlNativeGame::CtrButtonHint> buttonHints;
+  bool hasVisibleButtonHints = false;
+  float buttonHintWideFactor = 1.0F;
+  float buttonHintStrength = 0.0F;
+  if (singleScreenComposerStorage.has_value() && titleProfile.MapWorldTabShortcut &&
+      !singleScreenComposerStorage->CutsceneBarsShown() &&
+      singleScreenComposerStorage->PiecesPlaced() &&
+      Sm3dlNativeGame::SettingsMenuRuntime::ButtonHintsOn() &&
+      !settingsMenuOpen &&
+      singleScreenComposerStorage->HintStrength() > 0.01F) {
+    const auto &composer = *singleScreenComposerStorage;
+    buttonHintWideFactor = composer.WidescreenFactor();
+    buttonHintStrength = composer.HintStrength();
+    buttonHints = Sm3dlNativeGame::CtrSingleScreenButtonHints(
+        composer.MapFadeActive() ? Sm3dlNativeGame::CtrSingleScreenScene::Map : composer.Scene(),
+        composer.SelectedWorldTab(), composer.CharacterButtonShown(),
+        buttonHintWideFactor);
+    hasVisibleButtonHints = !buttonHints.empty();
+  }
+#if defined(__SWITCH__)
+  // Skip building/rendering ImGui on Switch gameplay frames that either draw
+  // no overlays at all or draw only unchanged static button hints (replaying
+  // the already-cloned gDeferredGuiReplay on the render thread instead).
+  static uint32_t lastGuiWidth = 0U;
+  static uint32_t lastGuiHeight = 0U;
+  struct CachedStaticButtonHints {
+    bool Valid = false;
+    uint32_t Width = 0U;
+    uint32_t Height = 0U;
+    float WideFactor = 0.0F;
+    float Strength = 0.0F;
+    std::vector<Sm3dlNativeGame::CtrButtonHint> Hints;
+  };
+  static CachedStaticButtonHints cachedStaticButtonHints;
+  const bool otherGuiNeeded =
+      !preparationScreen.Done() ||
+      width != lastGuiWidth || height != lastGuiHeight ||
+      fpsCounterOn || abCycleVisible || settingsMenuOpen || gpuTimeOn ||
+      Fast::Sm3dl::DebugMenuOpen() ||
+      gui->GetMenuOrMenubarVisible() ||
+      gui->GetAnyGuiWindowVisible();
+  const bool staticHintsCandidate =
+      !otherGuiNeeded && hasVisibleButtonHints &&
+      !Sm3dlNativeGame::SettingsMenuRuntime::ButtonHintsAnimating();
+  auto buttonHintsEqual = [](const std::vector<Sm3dlNativeGame::CtrButtonHint> &a,
+                             const std::vector<Sm3dlNativeGame::CtrButtonHint> &b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+      if (a[i].Kind != b[i].Kind || a[i].Center.X != b[i].Center.X ||
+          a[i].Center.Y != b[i].Center.Y || a[i].Height != b[i].Height) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const bool reuseDeferredButtonHints =
+      staticHintsCandidate && cachedStaticButtonHints.Valid &&
+      cachedStaticButtonHints.Width == width &&
+      cachedStaticButtonHints.Height == height &&
+      cachedStaticButtonHints.WideFactor == buttonHintWideFactor &&
+      cachedStaticButtonHints.Strength == buttonHintStrength &&
+      buttonHintsEqual(cachedStaticButtonHints.Hints, buttonHints);
+  const bool guiFrameActive =
+      otherGuiNeeded || (hasVisibleButtonHints && !reuseDeferredButtonHints);
+  if (staticHintsCandidate && !reuseDeferredButtonHints) {
+    cachedStaticButtonHints.Valid = true;
+    cachedStaticButtonHints.Width = width;
+    cachedStaticButtonHints.Height = height;
+    cachedStaticButtonHints.WideFactor = buttonHintWideFactor;
+    cachedStaticButtonHints.Strength = buttonHintStrength;
+    cachedStaticButtonHints.Hints = buttonHints;
+  } else if (!reuseDeferredButtonHints) {
+    cachedStaticButtonHints.Valid = false;
+  }
+  if (guiFrameActive) {
+    lastGuiWidth = width;
+    lastGuiHeight = height;
+    gui->StartDraw();
+  }
+#else
+  const bool reuseDeferredButtonHints = false;
+  const bool guiFrameActive = true;
   gui->StartDraw();
+#endif
   hostStartSteps.Mark("gui_start_draw");
   // config/fps_counter: FPS dos quadros apresentados (com os interpolados do
   // fps60) e o pior intervalo da última meia janela, no canto da tela.
   // The settings menu turns it on and off (its row "Show pictures per
   // second"); at start it is what the file says.
-  if (Sm3dlNativeGame::SettingsMenuRuntime::FpsCounterOn()) {
+  if (guiFrameActive && fpsCounterOn) {
     static Sm3dlNativeGame::FpsCounter fpsCounter;
     const double fpsCounterNow = std::chrono::duration<double>(
                                      std::chrono::steady_clock::now().time_since_epoch())
@@ -954,8 +1046,7 @@ bool NativeA32WindowSession::RunFrame() {
                       IM_COL32(255, 255, 80, 255), fpsCounter.Text());
   }
   // Comparison cycle: the active variant in the corner while it runs.
-  if (Fast::PicaAbCycle::GetConfig().Enabled &&
-      Fast::PicaAbCycle::gState.Running.load(std::memory_order_relaxed)) {
+  if (guiFrameActive && abCycleVisible) {
     const uint32_t abIndex = Fast::PicaAbCycle::gState.Index.load(std::memory_order_relaxed);
     char abLabel[48];
     std::snprintf(abLabel, sizeof(abLabel), "test %u %s", abIndex,
@@ -977,18 +1068,14 @@ bool NativeA32WindowSession::RunFrame() {
   // hint stood alone on the white screen when the map came back from a
   // level), at the strength the lower screen's fade leaves, and through the
   // map's fade at a world change.
-  if (singleScreenComposerStorage.has_value() && titleProfile.MapWorldTabShortcut &&
-      !singleScreenComposerStorage->CutsceneBarsShown() &&
-      singleScreenComposerStorage->PiecesPlaced()) {
+  if (guiFrameActive && hasVisibleButtonHints) {
     const auto &composer = *singleScreenComposerStorage;
-    const auto hints = Sm3dlNativeGame::CtrSingleScreenButtonHints(
-        composer.MapFadeActive() ? Sm3dlNativeGame::CtrSingleScreenScene::Map : composer.Scene(),
-        composer.SelectedWorldTab(), composer.CharacterButtonShown(),
-        composer.WidescreenFactor());
     Sm3dlNativeGame::SettingsMenuRuntime::DrawButtonHints(
-        width, height, 400.0F * composer.WidescreenFactor(), hints, composer.HintStrength());
+        width, height, 400.0F * composer.WidescreenFactor(), buttonHints, composer.HintStrength());
   }
-  Sm3dlNativeGame::SettingsMenuRuntime::Draw(width, height);
+  if (guiFrameActive) {
+    Sm3dlNativeGame::SettingsMenuRuntime::Draw(width, height);
+  }
   renderStream.Submit([&] {
     window.StartFrame();
     // The window's events are pumped here, on the render thread: an exit
@@ -1122,6 +1209,7 @@ bool NativeA32WindowSession::RunFrame() {
   const auto rendererFrameStart = std::chrono::steady_clock::now();
   CpuProbe::Scope cpuRendererStart(CpuProbe::Phase::RendererStart);
   const auto beginRendererFrame = [&, width, height,
+                                   reuseDeferredButtonHints,
                                    presentationSerial =
                                        presentationFrameCount] {
     api.UpdateFramebufferParameters(0, width, height, 1, false, true, true,
@@ -1138,7 +1226,9 @@ bool NativeA32WindowSession::RunFrame() {
       rendererFrameWasInactive.store(true);
       return;
     }
-    Fast::ResetDeferredGuiReplay();
+    if (!reuseDeferredButtonHints) {
+      Fast::ResetDeferredGuiReplay();
+    }
     picaPresentationScheduler.BeginPresentation(presentationSerial);
     api.StartDrawToFramebuffer(0, 1.0F);
     api.SetClearColor(0.0F, 0.0F, 0.0F, 1.0F);
@@ -1183,10 +1273,17 @@ bool NativeA32WindowSession::RunFrame() {
   if (!rendererFrameActive) {
     // A minimized or changing surface is not a guest/PICA failure. Keep events
     // and UI balanced, but do not consume guest time without an acquired frame.
+#if defined(__SWITCH__)
+    cachedStaticButtonHints.Valid = false;
+#endif
     if (!presentationScheduler.Restore(presentationStateBeforeFrame, &error)) {
       throw std::runtime_error("cannot restore suspended presentation clock: " + error);
     }
-    gui->EndDraw();
+    if (guiFrameActive) {
+      gui->EndDraw();
+    } else {
+      gui->CheckSaveCvars();
+    }
     renderStream.Submit([&] { window.EndFrame(); }, true);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     renderStream.Submit([&] { realtimePacer.ResetDeadline(); });
@@ -1203,8 +1300,12 @@ bool NativeA32WindowSession::RunFrame() {
     if (!presentationScheduler.Restore(presentationStateBeforeFrame, &error)) {
       throw std::runtime_error("cannot restore the presentation clock during preparation: " + error);
     }
-    preparationScreen.Draw(preparationStatus);
-    gui->EndDraw();
+    if (guiFrameActive) {
+      preparationScreen.Draw(preparationStatus);
+      gui->EndDraw();
+    } else {
+      gui->CheckSaveCvars();
+    }
     renderStream.Submit([&] { window.EndFrame(); }, true);
     std::this_thread::sleep_for(std::chrono::milliseconds(15));
     renderStream.Submit([&] { realtimePacer.ResetDeadline(); });
@@ -1348,8 +1449,15 @@ bool NativeA32WindowSession::RunFrame() {
   CpuProbe::Scope cpuPresent(CpuProbe::Phase::Present);
   Fast::Renderer3ds::SlowStepTrace presentSteps("present");
   // The first frames render under the preparation screen.
-  preparationScreen.Draw(preparationStatus);
-  gui->EndDraw();
+  if (guiFrameActive) {
+    preparationScreen.Draw(preparationStatus);
+    gui->EndDraw();
+  } else {
+    if (reuseDeferredButtonHints) {
+      renderStream.Submit([] { Fast::ReplayDeferredGui(); });
+    }
+    gui->CheckSaveCvars();
+  }
   presentSteps.Mark("gui_end_draw");
   // config/fps60_pair: a pass that ran a whole game step (both of its
   // refreshes, because the step takes longer than one display period)

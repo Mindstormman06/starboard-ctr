@@ -887,6 +887,9 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
                                  std::string* error);
     void InvalidateRawCopyOwnership(uint32_t physicalAddress,
                                     size_t byteCount);
+    void RefreshRawCopySpanCache();
+    [[nodiscard]] bool OverlapsAnyRawCopyProducer(uint32_t physicalAddress,
+                                                  size_t byteCount) const noexcept;
     void CollectCopyReferences(
         uint64_t drawSubmissionId, uint32_t physicalAddress, size_t byteCount,
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
@@ -952,6 +955,9 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     std::vector<Sm3dlPicaDisplayTransferSubmission>
         mRestoredDisplayTransfersAwaitingTarget;
     std::vector<RawCopyProducer> mRawCopyProducers;
+    std::vector<RawCopySpan> mRawCopyFlatSpans;
+    uint32_t mRawCopyMinPhys = std::numeric_limits<uint32_t>::max();
+    uint64_t mRawCopyMaxPhysEnd = 0U;
     GuestWriteRegistrar mGuestWriteRegistrar;
     bool mDeferGpuBackedDisplayTransfers = false;
     bool mSubRectDisplayTransfers = false;

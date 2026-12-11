@@ -1384,6 +1384,23 @@ void DrawButtonHints(uint32_t width, uint32_t height, float presentedWidth, std:
 
 bool FpsCounterOn() { return Get().FpsCounter; }
 bool GpuTimeOn() { return Get().GpuTime; }
+bool ButtonHintsOn() {
+    const State& state = Get();
+    return state.Initialised && state.ButtonHints;
+}
+bool ButtonHintsAnimating() {
+    const State& state = Get();
+    if (!state.Initialised) return false;
+    if (state.HintHeld != 0U) return true;
+    const auto now = std::chrono::steady_clock::now();
+    for (const auto& released : state.HintReleased) {
+        if (released.has_value() &&
+            std::chrono::duration<float>(now - *released).count() <= 0.25F) {
+            return true;
+        }
+    }
+    return false;
+}
 void SetGpuMsStep(double milliseconds) { Get().GpuMs = milliseconds; }
 double GpuMsStep() { return Get().GpuMs; }
 

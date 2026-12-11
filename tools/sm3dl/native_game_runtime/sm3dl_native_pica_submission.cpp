@@ -823,6 +823,7 @@ void Sm3dlNativePicaSubmissionQueue::NotifyGuestWrite(uint32_t guestAddress,
         // cover an owned subrange: ownership that cannot be certified is
         // dropped instead of being assumed.
         mRawCopyProducers.clear();
+        RefreshRawCopySpanCache();
         mHasRawCopyProducers.store(false, std::memory_order_release);
         ResetSnapshotObservation();
     }
@@ -920,8 +921,52 @@ void Sm3dlNativePicaSubmissionQueue::InvalidateRawCopyOwnership(
     std::erase_if(mRawCopyProducers, [](const RawCopyProducer& producer) {
         return producer.Owned.empty();
     });
+    RefreshRawCopySpanCache();
     mHasRawCopyProducers.store(!mRawCopyProducers.empty(),
                                std::memory_order_release);
+}
+
+void Sm3dlNativePicaSubmissionQueue::RefreshRawCopySpanCache() {
+    mRawCopyFlatSpans.clear();
+    uint32_t minPhys = std::numeric_limits<uint32_t>::max();
+    uint64_t maxPhysEnd = 0U;
+    for (const auto& producer : mRawCopyProducers) {
+        for (const auto& span : producer.Owned) {
+            if (span.ByteCount == 0U) {
+                continue;
+            }
+            mRawCopyFlatSpans.push_back(span);
+            if (span.Address < minPhys) {
+                minPhys = span.Address;
+            }
+            const uint64_t end = uint64_t{span.Address} + span.ByteCount;
+            if (end > maxPhysEnd) {
+                maxPhysEnd = end;
+            }
+        }
+    }
+    mRawCopyMinPhys = minPhys;
+    mRawCopyMaxPhysEnd = maxPhysEnd;
+}
+
+bool Sm3dlNativePicaSubmissionQueue::OverlapsAnyRawCopyProducer(
+    uint32_t physicalAddress, size_t byteCount) const noexcept {
+    if (mRawCopyFlatSpans.empty() || byteCount == 0U) {
+        return false;
+    }
+    const uint64_t low = physicalAddress;
+    const uint64_t high = low + byteCount;
+    if (high <= mRawCopyMinPhys || low >= mRawCopyMaxPhysEnd) {
+        return false;
+    }
+    for (const auto& span : mRawCopyFlatSpans) {
+        const uint64_t spanLow = span.Address;
+        const uint64_t spanHigh = spanLow + span.ByteCount;
+        if (low < spanHigh && spanLow < high) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Sm3dlNativePicaSubmissionQueue::RegisterRawCopyProducer(
@@ -971,6 +1016,7 @@ bool Sm3dlNativePicaSubmissionQueue::RegisterRawCopyProducer(
         return existing.Owned.empty();
     });
     mRawCopyProducers.push_back(std::move(producer));
+    RefreshRawCopySpanCache();
     mHasRawCopyProducers.store(true, std::memory_order_release);
     return true;
 }
@@ -980,7 +1026,8 @@ void Sm3dlNativePicaSubmissionQueue::CollectCopyReferences(
     std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const {
     out.clear();
     if (mRawCopyProducers.empty() || byteCount == 0U ||
-        byteCount > std::numeric_limits<uint32_t>::max()) {
+        byteCount > std::numeric_limits<uint32_t>::max() ||
+        !OverlapsAnyRawCopyProducer(physicalAddress, byteCount)) {
         return;
     }
     const uint32_t textureLow = physicalAddress;
@@ -1052,7 +1099,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
         const size_t l1Set = TextureSnapshotKeyHash{}(key) & l1SetMask;
         TextureSnapshotCacheMap::value_type* cachedNode = nullptr;
         bool lookedUpCache = false;
-        if (mRawCopyProducers.empty() && mMemory.HasNativeMemory()) {
+        if (mMemory.HasNativeMemory()) {
             cachedNode = mTextureSnapshotL1.Find(l1Set, key);
             if (cachedNode == nullptr) {
                 auto cached = mTextureSnapshotCache.find(key);
@@ -1067,7 +1114,9 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
                 cachedNode->second.ResolvedBytes != nullptr) {
                 const size_t cachedByteCount =
                     cachedNode->second.SourceBytes->size();
-                if (cachedByteCount > 0U) {
+                if (cachedByteCount > 0U &&
+                    !OverlapsAnyRawCopyProducer(texture.PhysicalAddress,
+                                                cachedByteCount)) {
                     const uint64_t certBefore = drawGlobalCert;
                     bool verified =
                         certBefore != 0U &&
@@ -1210,6 +1259,10 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration) {
             if (mRuntimeProfilingEnabled) {
                 ++mRuntimeProfile.TextureSnapshotCacheHits;
+            }
+            if (globalCertAfter != 0U &&
+                mMemory.GlobalWriteCertificateAcquire() == globalCertAfter) {
+                cachedNode->second.LastVerifiedGlobalCert = globalCertAfter;
             }
             resource.SharedBytes = cachedNode->second.ResolvedBytes;
             resource.ContentHash = cachedNode->second.ContentHash;
@@ -2744,6 +2797,7 @@ bool Sm3dlNativePicaSubmissionQueue::RestoreState(
         mNextCompletionId = nextCompletionId;
         mRuntimeProfile = {};
         mRawCopyProducers = std::move(rawCopyProducers);
+        RefreshRawCopySpanCache();
         mHasRawCopyProducers.store(!mRawCopyProducers.empty(),
                                    std::memory_order_release);
         return true;

@@ -3075,11 +3075,13 @@ void BuildVisualDrawMatching(
             &matching.AmbiguousCurrent, activeViews);
     }
 
+    bool haveStructuralIdentities = false;
     if (hasUnmatched(scratch.PreviousMatched) && hasUnmatched(scratch.CurrentMatched)) {
         const auto previousStructural =
             ResolveVisualIdentities(none, previous.Draws, ComputeStructuralDrawIdentity, scratch.PreviousStructural);
         const auto currentStructural =
             ResolveVisualIdentities(none, current.Draws, ComputeStructuralDrawIdentity, scratch.CurrentStructural);
+        haveStructuralIdentities = true;
 
         size_t unusedStructuralUniqueMatches = 0;
         MatchEqualCardinalityGroups(
@@ -3145,10 +3147,18 @@ void BuildVisualDrawMatching(
             openCurrent.clear();
             for (size_t p = 0; p < previous.Draws.size(); ++p)
                 if (previousTaken[p] == 0U)
-                    freePrevious.push_back({ComputeStructuralDrawIdentity(previous.Draws[p]), static_cast<uint32_t>(p)});
+                    freePrevious.push_back(
+                        {(haveStructuralIdentities && scratch.PreviousStructural.Ready[p] != 0U)
+                             ? scratch.PreviousStructural.Values[p]
+                             : ComputeStructuralDrawIdentity(previous.Draws[p]),
+                         static_cast<uint32_t>(p)});
             for (size_t c = 0; c < current.Draws.size(); ++c)
                 if (!matching.PreviousByCurrent[c].has_value())
-                    openCurrent.push_back({ComputeStructuralDrawIdentity(current.Draws[c]), static_cast<uint32_t>(c)});
+                    openCurrent.push_back(
+                        {(haveStructuralIdentities && scratch.CurrentStructural.Ready[c] != 0U)
+                             ? scratch.CurrentStructural.Values[c]
+                             : ComputeStructuralDrawIdentity(current.Draws[c]),
+                         static_cast<uint32_t>(c)});
             std::sort(freePrevious.begin(), freePrevious.end());
             struct FinalPair {
                 double Delta;
