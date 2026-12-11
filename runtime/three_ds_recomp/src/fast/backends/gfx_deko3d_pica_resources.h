@@ -152,6 +152,7 @@ struct PicaCachedGeometry {
     uint64_t ContentVersion = 0;
     uint64_t StructuralSignature = 0;
     uint64_t DkLayoutHash = 0;
+    mutable uint64_t LastTouchedFrame = ~0ULL;
     SlabAllocation Slab;
     DkMemBlock DedicatedMemory = nullptr;
     uint32_t DedicatedBytes = 0;
@@ -303,7 +304,7 @@ class PicaResources {
         DkResHandle Handle = 0;
         Texture* Entry = nullptr;
     };
-    static constexpr size_t kTextureL1Slots = 128U;
+    static constexpr size_t kTextureL1Slots = 512U;
     static constexpr size_t kTextureL1LegacySlots = 16U;
     static size_t TextureL1Index(uint64_t contentHash, const PicaTextureKey& key) noexcept {
         uint64_t h = contentHash ^ (contentHash >> 16U) ^
@@ -311,7 +312,7 @@ class PicaResources {
                      (static_cast<uint64_t>(key.WrapS) << 2U) ^ key.WrapT;
         h = (h ^ (h >> 29U)) * 0x9E3779B97F4A7C15ULL;
         const size_t mask = PicaAbCycle::UseNewCaches() ? (kTextureL1Slots - 1U) : (kTextureL1LegacySlots - 1U);
-        return static_cast<size_t>((h >> 56U) & mask);
+        return static_cast<size_t>((h >> 54U) & mask);
     }
 
     struct LutL1Entry {
@@ -331,7 +332,7 @@ class PicaResources {
         uint64_t Identity = 0U;
         const GeometryGpuEntry* Entry = nullptr;
     };
-    static constexpr size_t kGeometryL1Slots = 256U;
+    static constexpr size_t kGeometryL1Slots = 512U;
     static constexpr size_t kGeometryL1LegacySlots = 64U;
     static size_t GeometryL1RawHash(uint64_t identity) noexcept {
         return static_cast<size_t>(identity ^ (identity >> 16U) ^ (identity >> 32U));

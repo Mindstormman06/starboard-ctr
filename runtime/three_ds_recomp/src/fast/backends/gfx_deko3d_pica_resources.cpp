@@ -878,8 +878,11 @@ bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& dr
                                cached.SourceAttributeCount)) {
         return false;
     }
-    if (!mGeometryRegistry.TouchHit(draw.GeometryIdentity, draw.GeometryContentVersion, mFrame)) {
-        return false;
+    if (cached.LastTouchedFrame != mFrame) {
+        if (!mGeometryRegistry.TouchHit(draw.GeometryIdentity, draw.GeometryContentVersion, mFrame)) {
+            return false;
+        }
+        cached.LastTouchedFrame = mFrame;
     }
     out.CachedGeometry = &cached;
     out.VertexStream = cached.BaseGpu;
@@ -945,6 +948,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     if (resolved.CacheHit && gpuIt != mGeometryGpu.end() && gpuIt->second.ContentVersion == prepared.ContentVersion &&
         gpuIt->second.StructuralSignature == prepared.StructuralSignature &&
         gpuIt->second.BaseGpu != DK_GPU_ADDR_INVALID) {
+        gpuIt->second.LastTouchedFrame = mFrame;
         const auto& cached = gpuIt->second;
         mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &cached};
         out.CachedGeometry = &cached;
@@ -969,6 +973,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     entry.CacheRevision = mNextGeometryRevision++;
     entry.ContentVersion = prepared.ContentVersion;
     entry.StructuralSignature = prepared.StructuralSignature;
+    entry.LastTouchedFrame = mFrame;
     entry.Vertices = out.Vertices;
     entry.Indexed = draw.Indexed;
     entry.IndicesAre16Bit = draw.IndicesAre16Bit;

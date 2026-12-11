@@ -128,7 +128,7 @@ template <typename T> class PicaStageCache {
     }
 
   private:
-    static constexpr size_t kL1Size = 64;
+    static constexpr size_t kL1Size = 256;
     static constexpr size_t kL1LegacySize = 32;
 
     struct L1Entry {
@@ -139,7 +139,7 @@ template <typename T> class PicaStageCache {
 
     [[nodiscard]] static size_t L1Slot(const Renderer3ds::PicaShaderSourceIdentity& identity) noexcept {
         const size_t mask = PicaAbCycle::UseNewCaches() ? (kL1Size - 1U) : (kL1LegacySize - 1U);
-        return static_cast<size_t>(identity.Id ^ (identity.Id >> 16U)) & mask;
+        return static_cast<size_t>((identity.Id ^ (identity.Id >> 16U) ^ (identity.SecondaryHash >> 8U)) & mask);
     }
 
     std::unique_ptr<std::array<L1Entry, kL1Size>> mL1;

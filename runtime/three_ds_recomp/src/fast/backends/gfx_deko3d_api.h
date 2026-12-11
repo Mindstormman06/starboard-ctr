@@ -210,7 +210,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // Barriers before the next draw: uploads/descriptors/shader code.
     void FlushPicaInvalidations();
     bool RecordPicaDraw(const GfxNativePicaDrawView& draw, const PicaProgram& program,
-                        const Deko3d::PicaTargetKey& key, Deko3d::PicaTarget& target);
+                        const Deko3d::PicaTargetKey& key, Deko3d::PicaTarget& target, bool anyCopyReference);
     void DrawPicaScanout(const GfxNativePicaDisplayTransferView& transfer, const Deko3d::PicaDisplay& display,
                          const Deko3d::PicaTransferPlan& plan, float allocScale);
     // Opens the device frame (if needed) and starts the resources' frame
@@ -327,9 +327,46 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
 
         void Reset() noexcept { *this = Deko3dDrawStateCache{}; }
     };
+    bool mWidescreenMenus = true;
     bool mLastProjectionValid = false;
     std::array<uint8_t, 64> mLastProjectionBytes{};
     Sm3dl::GlProjectionScales mLastProjectionScales{};
+    struct WideViewportCache {
+        bool Valid = false;
+        bool UniformsAvailable = false;
+        bool HasProj = false;
+        bool AnyCopyReference = false;
+        bool TexturesEmpty = false;
+        uint8_t WidescreenPlacement = 0;
+        uint8_t CompositionDomain = 0;
+        uint8_t CompositionLayer = 0;
+        uint8_t ScissorMode = 0;
+        float WidescreenCanvasShift = 0.0F;
+        float ViewportX = 0.0F;
+        float ViewportY = 0.0F;
+        float ViewportWidth = 0.0F;
+        float ViewportHeight = 0.0F;
+        uint32_t ScissorX1 = 0;
+        uint32_t ScissorY1 = 0;
+        uint32_t ScissorX2 = 0;
+        uint32_t ScissorY2 = 0;
+        uint32_t FramebufferWidth = 0;
+        uint32_t FramebufferHeight = 0;
+        uint32_t TargetWidth = 0;
+        uint32_t TargetHeight = 0;
+        float Scale = 0.0F;
+        float ScaleY = 0.0F;
+        std::array<uint8_t, 64> ProjBytes{};
+        Deko3d::PicaRect Viewport{};
+        Deko3d::PicaRect Scissor{};
+    } mWideViewportCache;
+    struct LastProgramCache {
+        bool Valid = false;
+        bool DepthOnly = false;
+        Renderer3ds::PicaShaderSourceIdentity VertexId{};
+        Renderer3ds::PicaShaderSourceIdentity FragmentId{};
+        PicaProgram Program{};
+    } mLastProgramCache;
     Deko3dDrawStateCache mDrawState;
     // GPU marks: the draws recorded since the last mark tested stencil
     // (Deko3d::Device::GpuMark::Stencil). MarkDrawRun closes the run.

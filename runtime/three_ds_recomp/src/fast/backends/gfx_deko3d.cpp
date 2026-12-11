@@ -123,6 +123,9 @@ void GfxRenderingAPIDeko3d::Shutdown() {
         ShutdownUi();
         mVertexStages.Clear();
         mFragmentStages.Clear();
+        mLastProgramCache.Valid = false;
+        mWideViewportCache.Valid = false;
+        mLastProjectionValid = false;
         mTargets.Shutdown();
         mPendingFills.clear();
         mBoundTarget = nullptr;
