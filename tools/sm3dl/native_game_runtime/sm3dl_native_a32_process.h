@@ -255,6 +255,10 @@ class NativeA32Process {
     const std::atomic<bool>* mHostAttention = nullptr;
     const sm3dl::recomp::a32::Registry& mRegistry;
     NativeA32HostServices& mHostServices;
+    // Place mMemory at offset +64 mod 128 so mMemory.mRangeGeneration (+56..63)
+    // and mMemory.mRangeVersionsValid (+72) sit on distinct cache lines on both
+    // 64-byte (Switch Cortex-A57) and 128-byte (Apple Silicon) CPUs.
+    alignas(128) uint8_t mMemoryCacheLineOffset[64]{};
     NativeA32Memory mMemory;
     sm3dl::recomp::a32::GuestState mPrimaryThreadState;
     NativeA32ThreadStatus mPrimaryThreadStatus = NativeA32ThreadStatus::Empty;

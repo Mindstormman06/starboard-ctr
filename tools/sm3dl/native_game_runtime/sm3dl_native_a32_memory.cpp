@@ -69,10 +69,10 @@ void GuestMemoryBeforeTableChange() noexcept {
 }
 
 NativeA32Memory::NativeA32Memory(const NativeA32Memory& other)
-    : mRegions((other.MaterializeDeferredWrites()
+    : mRangeGeneration(other.WriteGeneration()),
+      mRegions((other.MaterializeDeferredWrites()
                     ? other.mRegions
                     : throw std::runtime_error("cannot copy deferred guest memory"))),
-      mRangeGeneration(other.WriteGeneration()),
       mWriteTraceFingerprint(other.mWriteTraceFingerprint),
       mTraceWriteFingerprint(other.mTraceWriteFingerprint),
       mFastReadMismatchCount(other.mFastReadMismatchCount),

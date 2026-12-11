@@ -142,7 +142,7 @@ struct NativeA32MemoryRegionConfig {
     std::span<const uint8_t> InitialBytes;
 };
 
-class NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
+class alignas(64) NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
   public:
     NativeA32Memory() = default;
     NativeA32Memory(const NativeA32Memory& other);
@@ -653,7 +653,6 @@ class NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
         }
     }
 
-    mutable std::vector<Region> mRegions;
     static constexpr uint32_t PageShift = 12U;
     static constexpr size_t PageSize = size_t{1} << PageShift;
     static constexpr size_t PageMask = PageSize - 1U;
@@ -665,7 +664,11 @@ class NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
         size_t{1} << (FastGroupShift - PageShift);
     static constexpr size_t FastGroupPageMask = FastGroupPageCount - 1U;
     static constexpr uint16_t AmbiguousPage = 0xFFFFU;
-    std::vector<uint16_t> mPageRegions;
+    // Keep mRangeGeneration at ABI offset 56 (end of cache line 0) while moving
+    // read-mostly mRegions/mPageRegions past mFastPageGroups so concurrent GX
+    // worker RangeWriteGeneration()/SynchronousReadView() calls never share a
+    // cache line with the game thread's per-store mRangeGeneration writes.
+    uint8_t mCacheLinePadBeforeGen[48]{};
     // Certificate generation: the architectural write/exclusive generation
     // (WriteGeneration()) plus mRangeGenerationBias, kept as one counter so a
     // fast write advances and stamps it with a single load/add/store. Declared
@@ -711,6 +714,8 @@ class NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
         }
     }
     std::array<std::unique_ptr<FastPage[]>, FastGroupCount> mFastPageGroups;
+    mutable std::vector<Region> mRegions;
+    std::vector<uint16_t> mPageRegions;
     uint64_t mWriteTraceFingerprint = 14695981039346656037ULL;
     bool mTraceWriteFingerprint = false;
     mutable uint64_t mFastReadMismatchCount = 0;

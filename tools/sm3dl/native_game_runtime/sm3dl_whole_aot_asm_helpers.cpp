@@ -61,7 +61,7 @@ static_assert(offsetof(a32::GuestState, exclusive_size) == 216U);
 static_assert(offsetof(a32::GuestState, exclusive_valid) == 217U);
 static_assert(NativeA32Memory::WriteObservationAbiVersion() == 3U);
 #if !defined(_GLIBCXX_DEBUG)
-static_assert(sizeof(NativeA32Memory) == 33248U);
+static_assert(sizeof(NativeA32Memory) == 33344U);
 #endif
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
