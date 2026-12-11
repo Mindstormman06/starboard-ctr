@@ -13,6 +13,45 @@ Time 3D title-specific modules have been removed from this fork.
 
 ---
 
+# What the Switch build contains
+
+The Switch program a port ships (for example `sm3dl.nro`) is this repository's
+runtime linked with the libraries below. A release that distributes it must
+include `LICENSES/GPL-3.0.txt`, this file and every file named here.
+
+| Component | License | Text |
+| --- | --- | --- |
+| This runtime (TriAevum descendant) | GPL-3.0-or-later | `LICENSES/GPL-3.0.txt` |
+| Azahar PICA and audio subsets | GPL-2.0-or-later | `tools/sm3dl/third_party/azahar_audio/LICENSE.txt` |
+| nihstro subset | BSD-3-Clause | `tools/sm3dl/third_party/azahar_pica/NIHSTRO_LICENSE.txt` |
+| libultraship | MIT | `runtime/three_ds_recomp/LICENSE` |
+| Dear ImGui | MIT | `LICENSES/third_party/imgui-LICENSE.txt` |
+| nlohmann/json | MIT | `LICENSES/nlohmann-json-MIT.txt` |
+| spdlog | MIT | `LICENSES/third_party/spdlog-LICENSE` |
+| fmt (bundled in spdlog) | MIT | not yet in this folder |
+| tinyxml2 | zlib | `LICENSES/third_party/tinyxml2-LICENSE.txt` |
+| libzip | BSD-3-Clause | `LICENSES/third_party/libzip-LICENSE` |
+| Zstandard | BSD-3-Clause | `LICENSES/zstd-BSD-3-Clause.txt` |
+| Monocypher | BSD-2-Clause or CC0 | `LICENSES/third_party/monocypher-LICENCE.md` |
+| prism | MIT | `LICENSES/third_party/prism-LICENSE` |
+| thread-pool | MIT | `LICENSES/third_party/threadpool-LICENSE.txt` |
+| stb_image | MIT or public domain | `LICENSES/third_party/stb-LICENSE.txt` |
+| SDL2 | zlib | `LICENSES/SDL2-zlib.txt` |
+| zlib | zlib | `LICENSES/third_party/zlib-LICENSE` |
+| UAM (deko3d's shader compiler, with Mesa code) | zlib and Mesa's MIT license | `LICENSES/third_party/uam-LICENSE` |
+| Mesa EGL and glapi (devkitPro switch-mesa) | Mesa's MIT license | Mesa's license text in `LICENSES/third_party/uam-LICENSE` |
+| libnx | ISC | not yet in this folder |
+| deko3d | zlib | not yet in this folder |
+| libcurl (devkitPro switch-curl, libnx TLS backend) | curl license (MIT/X style) | not yet in this folder |
+| libdrm_nouveau (devkitPro switch-libdrm_nouveau) | MIT | not yet in this folder |
+| glad (OpenGL loader) | MIT and Apache-2.0 (Khronos headers) | not yet in this folder |
+| newlib and the GCC runtime libraries | newlib's BSD-style notices; GPL-3.0 with the GCC Runtime Library Exception | supplied with devkitA64 |
+
+The texts marked "not yet in this folder" must be added from the upstream
+projects before a release that distributes the Switch program.
+
+---
+
 # License inventory
 
 This directory is the release-facing index for third-party licenses. Until
