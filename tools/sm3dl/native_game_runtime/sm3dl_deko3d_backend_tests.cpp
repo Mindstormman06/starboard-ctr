@@ -78,6 +78,37 @@ void TestCompileOrder() {
   Require(!ShouldDrainShaderDiskWrite(0, 64, 1, false, false), "disk drain: blocking waiter suppresses disk I/O");
   Require(!ShouldDrainShaderDiskWrite(1, 64, 0, true, false), "disk drain: queued blocking job suppresses disk I/O");
   Require(ShouldDrainShaderDiskWrite(5, 3, 1, true, true), "disk drain: shutdown flushes all remaining writes");
+
+  // B50: config/shader_compile_vertex policy and the per-frame wait budget.
+  using Fast::Deko3d::ParseVertexCompilePolicy;
+  using Fast::Deko3d::VertexCompileMode;
+  using Fast::Deko3d::VertexWaitAllowanceNs;
+  Require(ParseVertexCompilePolicy("").Mode == VertexCompileMode::Block, "vertex policy: empty = the picture waits");
+  Require(ParseVertexCompilePolicy("block").Mode == VertexCompileMode::Block, "vertex policy: unknown word = waits");
+  Require(ParseVertexCompilePolicy("skip").Mode == VertexCompileMode::Skip, "vertex policy: skip");
+  Require(ParseVertexCompilePolicy(" skip\r\n").Mode == VertexCompileMode::Skip, "vertex policy: skip with blanks");
+  Require(ParseVertexCompilePolicy("skipper").Mode == VertexCompileMode::Block, "vertex policy: skip must be whole");
+  const auto waitDefault = ParseVertexCompilePolicy("wait");
+  Require(waitDefault.Mode == VertexCompileMode::Wait &&
+              waitDefault.WaitBudgetMs == Fast::Deko3d::kDefaultVertexWaitBudgetMs,
+          "vertex policy: wait with the default budget");
+  Require(ParseVertexCompilePolicy("wait 12").WaitBudgetMs == 12U, "vertex policy: wait 12");
+  Require(ParseVertexCompilePolicy("wait=5\r").WaitBudgetMs == 5U, "vertex policy: wait=5");
+  Require(ParseVertexCompilePolicy("wait:30").WaitBudgetMs == 30U, "vertex policy: wait:30");
+  Require(ParseVertexCompilePolicy("wait 0").WaitBudgetMs == 1U, "vertex policy: at least 1 ms");
+  Require(ParseVertexCompilePolicy("wait 99999999999").WaitBudgetMs == Fast::Deko3d::kMaxVertexWaitBudgetMs,
+          "vertex policy: budget capped");
+  Require(ParseVertexCompilePolicy("wait ms").WaitBudgetMs == Fast::Deko3d::kDefaultVertexWaitBudgetMs,
+          "vertex policy: unreadable number = default budget");
+
+  Require(VertexWaitAllowanceNs({}, 123456789ULL) == Fast::Deko3d::kUnlimitedWaitNs,
+          "vertex allowance: block mode has no limit");
+  Require(VertexWaitAllowanceNs({VertexCompileMode::Skip, 0U}, 0U) == 0U, "vertex allowance: skip never waits");
+  const Fast::Deko3d::VertexCompilePolicy wait8{VertexCompileMode::Wait, 8U};
+  Require(VertexWaitAllowanceNs(wait8, 0U) == 8000000ULL, "vertex allowance: full budget at frame start");
+  Require(VertexWaitAllowanceNs(wait8, 3000000ULL) == 5000000ULL, "vertex allowance: what is left");
+  Require(VertexWaitAllowanceNs(wait8, 8000000ULL) == 0U, "vertex allowance: used up");
+  Require(VertexWaitAllowanceNs(wait8, 9000000ULL) == 0U, "vertex allowance: overspent");
 }
 
 void TestRendererConfigSelection() {

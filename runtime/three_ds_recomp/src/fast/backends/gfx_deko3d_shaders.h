@@ -19,6 +19,7 @@
 // console fails), outside logs/ because testers share logs/ publicly.
 
 #if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d_compile_order.h"
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "gfx_deko3d_device.h"
 
@@ -49,6 +50,7 @@ struct ShaderStoreStats {
     uint64_t BlockingCompiles = 0;
     uint64_t BlockingWaitNanoseconds = 0;
     uint64_t BlockingWaitMaxNanoseconds = 0;
+    uint64_t BlockingTimeouts = 0; // a limited wait ended before the compile (config/shader_compile_vertex wait)
     uint64_t CachedLoads = 0;    // read from shadercache/compiled
 };
 
@@ -62,19 +64,22 @@ class ShaderStore {
     // The shader of a stage text, or nullptr when no pack has it (then
     // compiled: at once when `block`, else queued with *pending set; without
     // the compiler recorded once for offline compilation). *keyOut gets the
-    // text's key.
+    // text's key. A blocking lookup waits at most waitLimitNs; when that
+    // passes first it returns nullptr with *pending set, and the compile stays
+    // first in line (TakeCompiled/WaitCompiled return it later).
     const DkShader* Find(ShaderStage stage, std::string_view text, bool block = true, bool* pending = nullptr,
-                         uint64_t* keyOut = nullptr);
+                         uint64_t* keyOut = nullptr, uint64_t waitLimitNs = kUnlimitedWaitNs);
     // An already computed key (internal shaders embedded in the binary).
     const DkShader* FindKey(ShaderStage stage, uint64_t key, std::string_view textForRecord, bool block = true,
-                            bool* pending = nullptr);
+                            bool* pending = nullptr, uint64_t waitLimitNs = kUnlimitedWaitNs);
     // A stage queued by a non-blocking lookup: loaded and returned once the
     // worker compiled it; nullptr while it is compiling, and *failed set
     // when it could not be compiled.
     const DkShader* TakeCompiled(uint64_t key, bool* failed);
     // Like TakeCompiled, but promotes the stage to Blocking, boosts the worker
-    // priority while waiting, and blocks until the stage finishes compiling.
-    const DkShader* WaitCompiled(uint64_t key, bool* failed);
+    // priority while waiting, and blocks until the stage finishes compiling
+    // or waitLimitNs passes (then nullptr with *failed false: still compiling).
+    const DkShader* WaitCompiled(uint64_t key, bool* failed, uint64_t waitLimitNs = kUnlimitedWaitNs);
     [[nodiscard]] bool PendingUsesUber() const noexcept { return mPendingUsesUber; }
     [[nodiscard]] bool CompileAlwaysBlocks() const noexcept { return mCompileAlwaysBlocks; }
 
@@ -103,7 +108,10 @@ class ShaderStore {
     const DkShader* Load(uint64_t key, std::span<const uint8_t> dksh);
     void RecordMissing(ShaderStage stage, uint64_t key, std::string_view text);
     const DkShader* CompileOrQueue(ShaderStage stage, uint64_t key, std::string_view text, bool block,
-                                   bool* pending);
+                                   bool* pending, uint64_t waitLimitNs);
+    // Waits on mJobFinished (lock held) until key is compiled or failed, the
+    // worker stops, or waitLimitNs passes. False only when the limit passed.
+    bool WaitForJobLocked(std::unique_lock<std::mutex>& lock, uint64_t key, uint64_t waitLimitNs);
     bool CompileNow(ShaderStage stage, uint64_t key, std::string_view text, std::vector<uint8_t>& dksh);
     void CompileWorker();
 

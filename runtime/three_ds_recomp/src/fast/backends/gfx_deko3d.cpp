@@ -217,6 +217,7 @@ void GfxRenderingAPIDeko3d::EnsureFrame() {
     if (mResourcesFrame != mDevice.Frame()) {
         // Right after the slot's fence wait: evictions are safe here.
         mResourcesFrame = mDevice.Frame();
+        mVertexWaitSpentNs = 0;
         mResources.BeginFrame(mResourcesFrame);
         mTargets.BeginFrame(mResourcesFrame);
         CollectUiRetired();
@@ -504,7 +505,7 @@ void GfxRenderingAPIDeko3d::PrepareNativePicaPrograms(std::span<const Renderer3d
 
 Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
     Deko3d::ShaderStage stage, std::string_view canonical, Renderer3ds::PicaShaderSourceIdentity identity,
-    bool block) {
+    bool block, uint64_t waitLimitNs) {
     if (canonical.empty()) {
         return {};
     }
@@ -521,7 +522,7 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
             const DkShader* shader = nullptr;
             if (block) {
                 const auto waitStart = std::chrono::steady_clock::now();
-                shader = mShaders.WaitCompiled(pending->second.Key, &failed);
+                shader = mShaders.WaitCompiled(pending->second.Key, &failed, waitLimitNs);
                 mCounters.ProgramLoadNanoseconds += static_cast<uint64_t>(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now() - waitStart)
@@ -562,7 +563,7 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
         }
         bool pending = false;
         uint64_t key = 0;
-        const DkShader* shader = mShaders.Find(stage, translated, block, &pending, &key);
+        const DkShader* shader = mShaders.Find(stage, translated, block, &pending, &key, waitLimitNs);
         const size_t usedBytes = stage == Deko3d::ShaderStage::Vertex
                                      ? PicaGlUniformTrim::VertexUsedBytes(translated)
                                      : PicaGlUniformTrim::FragmentUsedBytes(translated);
@@ -574,11 +575,26 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
     });
 }
 
+Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaVertexStage(const GfxNativePicaDrawView& draw) {
+    const uint64_t allowanceNs = Deko3d::VertexWaitAllowanceNs(mVertexCompile, mVertexWaitSpentNs);
+    if (mVertexCompile.Mode != Deko3d::VertexCompileMode::Wait) {
+        return ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource, draw.VertexShaderSourceIdentity,
+                                allowanceNs != 0U, allowanceNs);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const auto entry = ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
+                                        draw.VertexShaderSourceIdentity, allowanceNs != 0U, allowanceNs);
+    if (allowanceNs != 0U) {
+        mVertexWaitSpentNs += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
+    }
+    return entry;
+}
+
 GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(const GfxNativePicaDrawView& draw) {
     PicaProgram program;
     if (draw.DepthOnly) {
-        const auto vertex = ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
-                                             draw.VertexShaderSourceIdentity, !mVertexCompileSkips);
+        const auto vertex = ResolvePicaVertexStage(draw);
         if (vertex.Pending) {
             ++mCounters.PicaDrawsSkippedCompiling;
         }
@@ -594,7 +610,7 @@ GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(con
 
     Deko3d::PicaStageEntry<DkShader> specialized;
     bool specializedResolved = false;
-    bool blockVertex = !mVertexCompileSkips;
+    bool blockVertex = mVertexCompile.Mode != Deko3d::VertexCompileMode::Skip;
     // B50: When pending fragment shaders skip the draw (default, not "uber"/"block"),
     // check the fragment stage non-blocking first: if it is still compiling, blocking
     // on the vertex stage would stall the frame only to skip the draw anyway. Queue
@@ -608,8 +624,9 @@ GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(con
         }
     }
 
-    const auto vertex = ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
-                                         draw.VertexShaderSourceIdentity, blockVertex);
+    const auto vertex = blockVertex ? ResolvePicaVertexStage(draw)
+                                    : ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
+                                                       draw.VertexShaderSourceIdentity, false);
     if (vertex.Pending) {
         if (!specializedResolved) {
             // config/shader_compile_vertex: the vertex stage is compiling; the draw is skipped, and its
@@ -666,13 +683,14 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(shaders.Loaded), static_cast<unsigned long long>(shaders.Missing),
                 static_cast<unsigned long long>(shaders.CodeBytes >> 10));
     if (shaders.Compiled != 0U || shaders.CachedLoads != 0U || shaders.CompileFailures != 0U) {
-        Deko3d::Log("programs (%s): compiled on the console %llu (%.0f ms in all, %llu blocking / %.1f ms wait / max %.1f ms, %llu failed), "
-                    "read from the card %llu, draws skipped while compiling %llu",
+        Deko3d::Log("programs (%s): compiled on the console %llu (%.0f ms in all, %llu blocking / %.1f ms wait / max %.1f ms, "
+                    "%llu waits cut short, %llu failed), read from the card %llu, draws skipped while compiling %llu",
                     when, static_cast<unsigned long long>(shaders.Compiled),
                     static_cast<double>(shaders.CompileNanoseconds) / 1.0e6,
                     static_cast<unsigned long long>(shaders.BlockingCompiles),
                     static_cast<double>(shaders.BlockingWaitNanoseconds) / 1.0e6,
                     static_cast<double>(shaders.BlockingWaitMaxNanoseconds) / 1.0e6,
+                    static_cast<unsigned long long>(shaders.BlockingTimeouts),
                     static_cast<unsigned long long>(shaders.CompileFailures),
                     static_cast<unsigned long long>(shaders.CachedLoads),
                     static_cast<unsigned long long>(mCounters.PicaDrawsSkippedCompiling));

@@ -241,14 +241,14 @@ void ShaderStore::Shutdown() noexcept {
 }
 
 const DkShader* ShaderStore::Find(ShaderStage stage, std::string_view text, bool block, bool* pending,
-                                  uint64_t* keyOut) {
+                                  uint64_t* keyOut, uint64_t waitLimitNs) {
     const uint64_t key = ShaderTextKey(stage, text);
     if (keyOut != nullptr) *keyOut = key;
-    return FindKey(stage, key, text, block, pending);
+    return FindKey(stage, key, text, block, pending, waitLimitNs);
 }
 
 const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::string_view textForRecord, bool block,
-                                     bool* pending) {
+                                     bool* pending, uint64_t waitLimitNs) {
     if (pending != nullptr) *pending = false;
     if (const auto found = mLoaded.find(key); found != mLoaded.end()) {
         return found->second.get();
@@ -270,7 +270,7 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
     }
     if (dksh.empty() || packedStage != stage) {
         if (mCompileEnabled && !textForRecord.empty()) {
-            return CompileOrQueue(stage, key, textForRecord, block, pending);
+            return CompileOrQueue(stage, key, textForRecord, block, pending, waitLimitNs);
         }
         RecordMissing(stage, key, textForRecord);
         return nullptr;
@@ -280,9 +280,23 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
 
 // A stage no pack holds: from shadercache/compiled when an earlier run
 // compiled it; else compiled now (block) or queued for the worker.
+bool ShaderStore::WaitForJobLocked(std::unique_lock<std::mutex>& lock, uint64_t key, uint64_t waitLimitNs) {
+    const auto ready = [&] {
+        return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
+    };
+    if (waitLimitNs == kUnlimitedWaitNs) {
+        mJobFinished.wait(lock, ready);
+        return true;
+    }
+    return mJobFinished.wait_for(lock, std::chrono::nanoseconds(static_cast<int64_t>(waitLimitNs)), ready);
+}
+
 const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std::string_view text, bool block,
-                                            bool* pending) {
-    block = block || mCompileAlwaysBlocks;
+                                            bool* pending, uint64_t waitLimitNs) {
+    if (mCompileAlwaysBlocks) {
+        block = true;
+        waitLimitNs = kUnlimitedWaitNs;
+    }
     if (mCachedKeys.count(key) != 0U) {
         const std::vector<uint8_t> cached = ReadWholeFile(CompiledPath(key));
         if (const DkShader* shader = cached.empty() ? nullptr : Load(key, cached); shader != nullptr) {
@@ -296,6 +310,7 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
         // waits for it with worker priority boosted (B50).
         std::vector<uint8_t> dksh;
         bool waited = false;
+        bool timedOut = false;
         const auto waitStart = std::chrono::steady_clock::now();
         {
             std::unique_lock lock(mJobMutex);
@@ -320,14 +335,14 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
                 }
                 mJobReady.notify_one();
                 waited = true;
-                mJobFinished.wait(lock, [&] {
-                    return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
-                });
+                // A limit that passes leaves the job queued, first in line
+                // (Blocking), for TakeCompiled/WaitCompiled to collect.
+                timedOut = !WaitForJobLocked(lock, key, waitLimitNs);
                 if (--mBlockingWaiters == 0U) {
                     BoostWorkerForWaitLocked(false);
                 }
             }
-            if (const auto done = mCompiledDone.find(key); done != mCompiledDone.end()) {
+            if (const auto done = mCompiledDone.find(key); !timedOut && done != mCompiledDone.end()) {
                 dksh = std::move(done->second);
                 mCompiledDone.erase(done);
                 mQueued.erase(key);
@@ -341,6 +356,11 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
             if (waitedNs > mStats.BlockingWaitMaxNanoseconds) {
                 mStats.BlockingWaitMaxNanoseconds = waitedNs;
             }
+        }
+        if (timedOut) {
+            ++mStats.BlockingTimeouts;
+            if (pending != nullptr) *pending = true;
+            return nullptr;
         }
         if (dksh.empty()) {
             RecordMissing(stage, key, text);
@@ -397,7 +417,7 @@ const DkShader* ShaderStore::TakeCompiled(uint64_t key, bool* failed) {
     return shader;
 }
 
-const DkShader* ShaderStore::WaitCompiled(uint64_t key, bool* failed) {
+const DkShader* ShaderStore::WaitCompiled(uint64_t key, bool* failed, uint64_t waitLimitNs) {
     if (failed != nullptr) *failed = false;
     if (const auto found = mLoaded.find(key); found != mLoaded.end()) return found->second.get();
     std::vector<uint8_t> dksh;
@@ -420,11 +440,21 @@ const DkShader* ShaderStore::WaitCompiled(uint64_t key, bool* failed) {
             }
             mJobReady.notify_one();
             waited = true;
-            mJobFinished.wait(lock, [&] {
-                return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
-            });
+            const bool finished = WaitForJobLocked(lock, key, waitLimitNs);
             if (--mBlockingWaiters == 0U) {
                 BoostWorkerForWaitLocked(false);
+            }
+            if (!finished) {
+                // Still compiling: stays first in line; the caller skips the draw.
+                const auto waitedNs = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - waitStart)
+                        .count());
+                mStats.BlockingWaitNanoseconds += waitedNs;
+                if (waitedNs > mStats.BlockingWaitMaxNanoseconds) {
+                    mStats.BlockingWaitMaxNanoseconds = waitedNs;
+                }
+                ++mStats.BlockingTimeouts;
+                return nullptr;
             }
         }
         if (mCompileFailed.count(key) != 0U) {

@@ -4,9 +4,70 @@
 // the host tests check it (sm3dl_deko3d_backend_tests).
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <string_view>
 #include <unordered_map>
 
 namespace Fast::Deko3d {
+
+// config/shader_compile_vertex: what a draw does while its vertex stage is
+// compiled on the console (B50).
+//   Block (no file, the default): the picture waits for the compile.
+//   Skip ("skip"): the draw is skipped until the stage is ready.
+//   Wait ("wait" or "wait N"): the picture waits at most N ms per frame for
+//     vertex compiles in all (default 8); a draw whose stage is still
+//     compiling after that is skipped, and its compile stays first in line.
+enum class VertexCompileMode : uint8_t { Block, Skip, Wait };
+
+struct VertexCompilePolicy {
+    VertexCompileMode Mode = VertexCompileMode::Block;
+    uint32_t WaitBudgetMs = 0; // Wait only
+};
+
+inline constexpr uint32_t kDefaultVertexWaitBudgetMs = 8U;
+inline constexpr uint32_t kMaxVertexWaitBudgetMs = 100U;
+// No time limit on a blocking lookup.
+inline constexpr uint64_t kUnlimitedWaitNs = std::numeric_limits<uint64_t>::max();
+
+[[nodiscard]] constexpr VertexCompilePolicy ParseVertexCompilePolicy(std::string_view line) noexcept {
+    const auto isBlank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!line.empty() && isBlank(line.front())) line.remove_prefix(1U);
+    while (!line.empty() && isBlank(line.back())) line.remove_suffix(1U);
+    if (line == "skip") return {VertexCompileMode::Skip, 0U};
+    if (line.substr(0U, 4U) != "wait") return {};
+    line.remove_prefix(4U);
+    while (!line.empty() && (isBlank(line.front()) || line.front() == '=' || line.front() == ':')) {
+        line.remove_prefix(1U);
+    }
+    if (line.empty()) return {VertexCompileMode::Wait, kDefaultVertexWaitBudgetMs};
+    uint32_t ms = 0U;
+    for (const char c : line) {
+        if (c < '0' || c > '9') return {VertexCompileMode::Wait, kDefaultVertexWaitBudgetMs};
+        ms = ms * 10U + static_cast<uint32_t>(c - '0');
+        if (ms > kMaxVertexWaitBudgetMs) {
+            ms = kMaxVertexWaitBudgetMs;
+            break;
+        }
+    }
+    return {VertexCompileMode::Wait, ms == 0U ? 1U : ms};
+}
+
+// How a vertex lookup of this frame may wait: Block -> without limit; Skip ->
+// not at all (0); Wait -> what is left of the frame's budget after
+// spentThisFrameNs (0 when it is used up).
+[[nodiscard]] constexpr uint64_t VertexWaitAllowanceNs(const VertexCompilePolicy& policy,
+                                                      uint64_t spentThisFrameNs) noexcept {
+    switch (policy.Mode) {
+    case VertexCompileMode::Block:
+        return kUnlimitedWaitNs;
+    case VertexCompileMode::Skip:
+        return 0U;
+    case VertexCompileMode::Wait:
+        break;
+    }
+    const uint64_t budgetNs = static_cast<uint64_t>(policy.WaitBudgetMs) * 1000000ULL;
+    return spentThisFrameNs >= budgetNs ? 0U : budgetNs - spentThisFrameNs;
+}
 
 namespace Detail {
 template <typename Job>

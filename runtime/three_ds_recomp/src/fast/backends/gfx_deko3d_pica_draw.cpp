@@ -243,11 +243,22 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto barrier = ReadFirstLine(SwitchPath("config/deko3d_scanout_barrier"))) {
         mScanoutBarrier = barrier->find("fragments") != std::string::npos ? DkBarrier_Fragments : DkBarrier_Full;
     }
-    if (const auto vertexSkip = ReadFirstLine(SwitchPath("config/shader_compile_vertex"))) {
-        mVertexCompileSkips = *vertexSkip == "skip";
+    if (const auto vertexMode = ReadFirstLine(SwitchPath("config/shader_compile_vertex"))) {
+        mVertexCompile = Deko3d::ParseVertexCompilePolicy(*vertexMode);
     }
-    Deko3d::Log("programs: vertex stages the console compiles: %s",
-                mVertexCompileSkips ? "in the background, draws skipped meanwhile" : "the picture waits");
+    switch (mVertexCompile.Mode) {
+    case Deko3d::VertexCompileMode::Skip:
+        Deko3d::Log("programs: vertex stages the console compiles: in the background, draws skipped meanwhile");
+        break;
+    case Deko3d::VertexCompileMode::Wait:
+        Deko3d::Log("programs: vertex stages the console compiles: the picture waits at most %u ms per frame, "
+                    "then draws are skipped until they are ready",
+                    mVertexCompile.WaitBudgetMs);
+        break;
+    case Deko3d::VertexCompileMode::Block:
+        Deko3d::Log("programs: vertex stages the console compiles: the picture waits");
+        break;
+    }
     if (const auto drop = ReadFirstLine(SwitchPath("config/deko3d_alpha_zero_drop"))) {
         mAlphaZeroDrop = drop->empty() || (*drop)[0] != '0';
     }

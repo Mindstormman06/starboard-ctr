@@ -198,7 +198,8 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // The shaders of a draw (package 3); no draw ever compiles.
     PicaProgram ResolvePicaProgram(const GfxNativePicaDrawView& draw);
     Deko3d::PicaStageEntry<DkShader> ResolvePicaStage(Deko3d::ShaderStage stage, std::string_view canonical,
-                                                      Renderer3ds::PicaShaderSourceIdentity identity, bool block = true);
+                                                      Renderer3ds::PicaShaderSourceIdentity identity, bool block = true,
+                                                      uint64_t waitLimitNs = Deko3d::kUnlimitedWaitNs);
     void LogPicaProgramCounters(const char* when);
     // Package 5 (gfx_deko3d_pica_draw.cpp).
     void InitPica();
@@ -419,11 +420,16 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     };
     std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PendingStage, Deko3d::PicaShaderIdentityHash>
         mPendingFragmentStages;
-    // config/shader_compile_vertex = "skip" (opt-in, B50, 2026-12-08 20:21): a vertex stage the console compiles
-    // goes to the worker like a fragment stage and its draws are skipped until it is ready (the draw's fragment
-    // stage is queued at the same time), instead of the picture waiting for the compile (one stop of 4.6 s in the
-    // emulator's first start). Off until a first-start run compares it.
-    bool mVertexCompileSkips = false;
+    // config/shader_compile_vertex (B50, Deko3d::ParseVertexCompilePolicy): without the file the picture waits
+    // for a vertex stage the console compiles (one stop of 4.6 s in the emulator's first start); "skip" (opt-in,
+    // 2026-12-08 20:21) sends it to the worker like a fragment stage and skips its draws until it is ready (the
+    // draw's fragment stage is queued at the same time); "wait [N]" (opt-in) waits at most N ms per frame for
+    // vertex compiles in all and skips the draw after that, the compile staying first in line.
+    Deko3d::VertexCompilePolicy mVertexCompile{};
+    // Time this frame's vertex lookups waited in "wait" mode (reset in EnsureFrame for a new frame).
+    uint64_t mVertexWaitSpentNs = 0;
+    // A vertex lookup of this frame: how long it may wait, and the wait added to mVertexWaitSpentNs.
+    Deko3d::PicaStageEntry<DkShader> ResolvePicaVertexStage(const GfxNativePicaDrawView& draw);
     std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PendingStage, Deko3d::PicaShaderIdentityHash>
         mPendingVertexStages;
     uint64_t mTranslationFailures = 0;
