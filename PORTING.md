@@ -1,0 +1,163 @@
+# Porting a 3DS Game with Starboard NX
+
+Bring a new Nintendo 3DS title to native Nintendo Switch in **4 steps** — zero duplicated compiler or runtime code.
+
+---
+
+## Architecture
+
+| Layer | Repository | Responsibility |
+| --- | --- | --- |
+| **Game Repo** | `starboard-nx/<game>-switch` | `kit/starboard-game.json`, `src/<game>_title_hooks.h`, 25-line `CMakeLists.txt`, icon |
+| **3DS Runtime** | `starboard-nx/starboard-ctr` | CTR HLE (`APT`, `FS`, `GSP`, `DSP`, `HID`, `CFG`, `NDM`, `Y2R`), PICA200→`deko3d`, `uam`, plugin loader, OTA updater |
+| **AOT Compiler** | `starboard-nx/starboard-recomp` | `std`-only Rust ARM32→AArch64 static compiler, `ET_DYN` `.so` linker, zero-dep `<game>-switch-setup` CLI |
+
+---
+
+## Step 1 — Scaffold the Game Repository
+
+```bash
+mkdir <slug>-switch && cd <slug>-switch && git init
+git submodule add https://github.com/starboard-nx/starboard-ctr.git deps/starboard-ctr
+git submodule add https://github.com/starboard-nx/starboard-recomp.git deps/starboard-recomp
+```
+
+Required files:
+
+```text
+<slug>-switch/
+├── CMakeLists.txt             # Pins title identity + add_subdirectory(deps/starboard-ctr)
+├── kit/
+│   ├── starboard-game.json    # Supported dump SHA-256s, SD paths, default config
+│   ├── build.sh               # Thin wrapper calling deps/starboard-ctr/kit/build.sh
+│   └── send.sh                # Thin wrapper calling deps/starboard-ctr/kit/send.sh
+├── src/<slug>_title_hooks.h   # StarboardCtr::TitleHooks + CtrTitleProfile overrides
+└── res/switch/icon.jpg        # 256×256 JPEG icon (no game assets)
+```
+
+---
+
+## Step 2 — Configure `kit/starboard-game.json`
+
+```json
+{
+  "schema_version": 1,
+  "slug": "albw",
+  "display_name": "A Link Between Worlds",
+  "sd_dir": "switch/albw",
+  "nro_name": "albw.nro",
+  "plugin_name": "albw_title_aot.so",
+  "process_manifest_name": "albw_native_process_manifest.json",
+  "updater_manifest_url": "https://github.com/starboard-nx/albw-switch/releases/latest/download/albw-switch-release.json",
+  "supported_versions": [
+    {
+      "name": "Region / Version",
+      "code_sha256": "<sha256 of exefs code.bin>",
+      "exheader_sha256": "<sha256 of exheader.bin>"
+    }
+  ],
+  "external_access": [],
+  "excluded_literal_ranges": [],
+  "default_config": {
+    "deko3d_swapchain_images": "4\n",
+    "fps60": "1\n",
+    "gpu_raw_copies": "1\n",
+    "gx_worker": "1\n",
+    "renderer": "deko3d\n",
+    "resolution_scale": "3\n",
+    "resolution_scale_docked": "4.5\n",
+    "shader_fast": "1\n"
+  }
+}
+```
+
+---
+
+## Step 3 — Wire `TitleHooks` & `CMakeLists.txt`
+
+Start Day 1 with `SingleScreen = false` (`BottomScreenPictureInPicture = true`) and `EnableRightEyeSkip = false` so the title boots immediately with the full lower screen visible:
+
+```cpp
+// src/albw_title_hooks.h
+#pragma once
+#include "ctr_title_profile.h"
+#include "starboard_title_hooks.h"
+
+namespace StarboardTitle {
+inline Sm3dlNativeGame::CtrTitleProfile SelectProfile(std::optional<uint64_t> titleId) {
+    auto p = Sm3dlNativeGame::GenericTitleProfile(titleId);
+    p.Name = "albw";
+    p.SingleScreen = false;                 // Start in PiP; add HUD rules once playable
+    p.BottomScreenPictureInPicture = true;
+    p.ReserveItemShortcut = {};
+    p.MapCharacterShortcut = {};
+    p.MapWorldTabShortcut = false;
+    p.RightStickTurnsCamera = false;
+    p.CrouchJumpBuffer = false;
+    return p;
+}
+
+inline void RegisterTitleHooks() noexcept {
+    StarboardCtr::TitleHooks h{};
+    h.Identity.Slug = "albw";
+    h.Identity.DisplayName = "A Link Between Worlds";
+    h.Identity.SwitchRootDir = "sdmc:/switch/albw";
+    h.Identity.NroFilename = "albw.nro";
+    h.Identity.PluginFilename = "albw_title_aot.so";
+    h.Identity.ProcessManifestFilename = "albw_native_process_manifest.json";
+    h.Identity.DefaultUpdaterManifestUrl =
+        "https://github.com/starboard-nx/albw-switch/releases/latest/download/albw-switch-release.json";
+    h.Identity.PcSetupToolName = "albw-switch-setup";
+    h.SelectProfile = &SelectProfile;
+    h.EnableRightEyeSkip = false;
+    StarboardCtr::SetTitleHooks(h);
+}
+} // namespace StarboardTitle
+```
+
+In `CMakeLists.txt`:
+
+```cmake
+add_subdirectory(deps/starboard-ctr "${CMAKE_BINARY_DIR}/starboard-ctr")
+starboard_ctr_add_title_sources(
+    INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    HOOKS_HEADER "albw_title_hooks.h"
+    HOOKS_REGISTER "StarboardTitle::RegisterTitleHooks"
+)
+```
+
+---
+
+## Step 4 — Build & Bring-Up Checklist
+
+```bash
+# 1. Build dump-free Switch runtime NRO (once per runtime change)
+cmake -S . -B build-switch -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake ...
+ninja -C build-switch sm3dl_native_game_nro
+
+# 2. Build zero-dependency end-user setup CLI (~0.6s compile per user dump)
+STARBOARD_GAME_CONFIG=$PWD/kit/starboard-game.json \
+  cargo build --release --manifest-path deps/starboard-recomp/Cargo.toml --bin sm3dl-switch-setup
+
+# 3. Generate SD card tree from a decrypted user dump
+./deps/starboard-recomp/target/release/sm3dl-switch-setup /path/to/game.cci --nro ./albw.nro --out ./sd
+```
+
+| Bring-Up Milestone | What to Check |
+| --- | --- |
+| **1. Static Discovery** | Run `starboard-ctr-discover` on `code.bin` + `exheader.bin`; verify ARM32 vs Thumb entry coverage |
+| **2. First Boot** | Check `stderr.log` for `[ctr-host] srv:GetServiceHandle(...)` stub logs (`StubUnknownServices = true`) |
+| **3. Graphics & Audio** | Verify PICA draws in `deko3d.txt`, `0` shader failures, `48 kHz` DSP output |
+| **4. 60 fps & HUD** | Tune single-screen layout (`ctr_single_screen_layout.cpp`), controller shortcuts, and camera/interpolation hooks |
+| **5. Profile & Optimize** | Run `--aot-sample-profile` to identify top ARM32 functions; upstream generic wins into `starboard-recomp` |
+
+---
+
+## Known Readiness Notes (Next Titles, e.g. ALBW)
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| **ARM32 + VFPv2 AOT** | Ready | Full whole-function translator, `ABI 2/3` plugin loader, `0` residual A32 on SM3DL |
+| **Thumb-16 / Thumb-2** | Gap to check per title | `starboard_arm32` currently decodes ARM32; inspect `starboard-ctr-discover` for `BLX` / odd-bit targets before porting Thumb-heavy games |
+| **CTR Services** | Core ready | `APT:U/A/S`, `fs:USER`, `gsp::Gpu`, `dsp::DSP`, `cfg:u`, `hid:USER`, `ndm:u`, `y2r:u` implemented; unknown services (`cecd:u`, `ptm:u`, `boss:U`, `frd:u`, `ac:u`) auto-stub with full IPC logging |
+| **60 fps Native Games** | Ready | Titles running natively at 60 Hz (like ALBW) can disable frame interpolation (`config/fps60` = `0`) and run 1:1 native 60 fps |
