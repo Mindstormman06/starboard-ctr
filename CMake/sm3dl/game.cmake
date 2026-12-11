@@ -586,7 +586,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         "Enable opt-in in-console GitHub Releases updater in the Switch Settings menu (requires SM3DL_DIRECT_AOT_PLUGIN=ON)"
         OFF)
     set(SM3DL_SWITCH_UPDATE_MANIFEST_URL
-        "https://github.com/sap6/sm3dl-switch/releases/latest/download/sm3dl-switch-release.json"
+        "https://github.com/starboard-nx/sm3dl-switch/releases/latest/download/sm3dl-switch-release.json"
         CACHE STRING
         "Default GitHub Releases manifest URL for the opt-in Switch updater (overrideable via config/update_url)")
     option(SM3DL_SWITCH_UPDATER_LOCAL_TEST
