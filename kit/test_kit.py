@@ -157,6 +157,82 @@ def _wrap_cia(ncch: bytes, *, encrypted: bool = False) -> bytes:
     return bytes(out)
 
 
+class TitleIdentityBoundaryTests(unittest.TestCase):
+    """Shared runtime code takes a title's SD folder, file names and name from
+    StarboardCtr::TitleHooks, so a second port (ALBW) never writes into the
+    sm3dl folder or shows SM3DL's name. Only the files below may spell them."""
+
+    # The title hook defaults, SM3DL's own hooks, the SD root of code that runs
+    # before main() registers the hooks (#ifndef STARBOARD_SWITCH_ROOT_DIR
+    # fallbacks and the deko3d default root), and SM3DL's save-folder guard.
+    ALLOWED = {
+        "tools/sm3dl/native_game_runtime/starboard_title_hooks.h",
+        "tools/sm3dl/native_game_runtime/sm3dl_title_hooks.h",
+        "tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_save_safety.h",
+        "tools/sm3dl/native_game_runtime/sm3dl_switch_guard_alloc.cpp",
+        "tools/sm3dl/native_game_runtime/sm3dl_whole_aot_gcov.h",
+        "tools/sm3dl/native_pica_frontend/sm3dl_native_pica_tev_expressions.h",
+        "runtime/three_ds_recomp/include/fast/backends/gfx_deko3d.h",
+    }
+    TITLE_LITERALS = re.compile(
+        r'"[^"\n]*(?:switch/sm3dl\b|Super Mario 3D Land|sm3dl_native_game\.json|sm3dl_controls\.json|'
+        r'\bsm3dl\.nro\b|sm3dl_title_aot\.so)[^"\n]*"'
+    )
+
+    @staticmethod
+    def _code_part(line: str) -> str:
+        # Drop a // comment outside string literals (enough for these files).
+        in_string = False
+        escaped = False
+        for index, char in enumerate(line):
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = not in_string
+            elif not in_string and line.startswith("//", index):
+                return line[:index]
+        return line
+
+    def test_shared_code_takes_title_identity_from_hooks(self) -> None:
+        listed = subprocess.run(
+            ["git", "-C", str(REPO_DIR), "ls-files", "runtime", "tools"],
+            capture_output=True, text=True, check=False,
+        )
+        if listed.returncode != 0:
+            self.skipTest("not a git checkout")
+        offenders = []
+        for rel in listed.stdout.splitlines():
+            if not rel.endswith((".cpp", ".h", ".hpp")) or "third_party" in rel or rel in self.ALLOWED:
+                continue
+            name = rel.rsplit("/", 1)[-1]
+            if "_tests" in name or name.startswith("test_") or "/tests/" in rel:
+                continue
+            path = REPO_DIR / rel
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for number, line in enumerate(text.splitlines(), 1):
+                stripped = line.lstrip()
+                if stripped.startswith(("//", "*", "/*")):
+                    continue
+                if self.TITLE_LITERALS.search(self._code_part(line)):
+                    offenders.append(f"{rel}:{number}: {stripped[:120]}")
+        self.assertEqual(
+            offenders, [],
+            "title identity spelled in shared code; take it from StarboardCtr::GetTitleHooks().Identity:\n"
+            + "\n".join(offenders),
+        )
+
+    def test_boundary_scan_sees_a_planted_literal(self) -> None:
+        self.assertTrue(self.TITLE_LITERALS.search('std::ofstream f("sdmc:/switch/sm3dl/boot-status.txt");'))
+        self.assertTrue(self.TITLE_LITERALS.search('name = "Super Mario 3D Land";'))
+        self.assertFalse(self.TITLE_LITERALS.search(self._code_part('x = 1; // "sdmc:/switch/sm3dl/logs"')))
+        self.assertFalse(self.TITLE_LITERALS.search('"sdmc:/switch/sm3dl_extra"'))
+
+
 class ExtractDumpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
