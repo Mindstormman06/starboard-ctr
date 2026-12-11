@@ -14,6 +14,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+RECOMP_WS=${STARBOARD_RECOMP_DIR:-$REPO/../starboard-recomp}
 OUT=${1:?usage: kit/build-prebuilt-runtime.sh OUT_DIR [TAG]}
 TAG=${2:-$(git -c safe.directory='*' -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo dev)}
 JOBS=${JOBS:-$(nproc)}
@@ -68,8 +69,8 @@ KIT_TOOLS_BIN=""
 for _cand in \
   "${SM3DL_KIT_TOOLS_BIN:-}" \
   /opt/sm3dl-aot/starboard-kit-tools \
-  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-kit-tools" \
-  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"; do
+  "$RECOMP_WS/target/x86_64-unknown-linux-musl/release/starboard-kit-tools" \
+  "$RECOMP_WS/target/release/starboard-kit-tools"; do
   if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
     KIT_TOOLS_BIN="$_cand"
     break
@@ -135,8 +136,8 @@ AOT_BIN_DIR=""
 for _cand in \
   "${SM3DL_AOT_GEN_BIN:-}" \
   /opt/sm3dl-aot/sm3dl-aot-gen \
-  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
-  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"; do
+  "$RECOMP_WS/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
+  "$RECOMP_WS/target/release/sm3dl-aot-gen"; do
   if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
     mkdir -p "$STAGE/bin"
     install -m 0755 "$_cand" "$STAGE/bin/sm3dl-aot-gen"

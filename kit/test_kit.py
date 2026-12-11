@@ -1008,16 +1008,8 @@ class WindowsKitStaticTests(unittest.TestCase):
 class SwitchReleaseManifestTests(unittest.TestCase):
     @staticmethod
     def _kit_tools_bin() -> Path | None:
-        cand = (
-            REPO_DIR
-            / "tools"
-            / "sm3dl"
-            / "native_a32_runtime"
-            / "rust_aot"
-            / "target"
-            / "release"
-            / "starboard-kit-tools"
-        )
+        recomp = Path(os.environ.get("STARBOARD_RECOMP_DIR") or REPO_DIR.parent / "starboard-recomp")
+        cand = recomp / "target" / "release" / "starboard-kit-tools"
         if not (cand.is_file() and os.access(cand, os.X_OK)):
             return None
         try:

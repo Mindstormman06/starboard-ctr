@@ -7,7 +7,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
 ASM_MODE_ENV=${WHOLE_AOT_ASM_MODE:-}
-# The default is the fastest build that keeps the full build's game speed (the owner's rule, 2026-12-08): all game
+# The default is the fastest build that keeps the full build's game speed: all game
 # code compiled directly to AArch64 ELF64 object files by the Rust translator (sm3dl-aot-gen), no profile download.
 # WHOLE_AOT_ASM_MODE=none emits portable C++ shards via sm3dl-aot-gen --emit-cpp.
 KIT_DEFAULT_ASM_MODE="all"
@@ -92,9 +92,7 @@ find_kit_tools() {
   for _cand in \
     "${STARBOARD_KIT_TOOLS:-}" \
     /opt/sm3dl-aot/starboard-kit-tools \
-    "${PREBUILT:+$PREBUILT/bin/starboard-kit-tools}" \
-    "$A32/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-kit-tools" \
-    "$A32/rust_aot/target/release/starboard-kit-tools"; do
+    "${PREBUILT:+$PREBUILT/bin/starboard-kit-tools}"; do
     if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
       KIT_TOOLS="$_cand"
       return 0
@@ -136,8 +134,8 @@ if [ "${PLUGIN_MODE:-0}" != "1" ] && [ -f "$REPO/kit/fetch-release-files.sh" ] &
   [ -n "$KIT_TOOLS" ] || find_kit_tools
 fi
 
-# Check whether the host (e.g., Apple Silicon Mac mini M4 Pro running native arm64 Rust)
-# already compiled direct ELF64 .o shards into $W/cpp for this exact code.bin.
+# Check whether the host (kit/build.sh's host-native step, e.g. native arm64 Rust on
+# Apple Silicon) already compiled direct ELF64 .o shards into $W/cpp for this exact code.bin.
 _want_sample_profile=0
 case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
   1|true|TRUE|yes|YES|on|ON) _want_sample_profile=1 ;;
@@ -158,10 +156,7 @@ if [ "$HOST_AOT_VALID" = "0" ]; then
   for _cand in \
     "${SM3DL_AOT_GEN:-}" \
     /opt/sm3dl-aot/sm3dl-aot-gen \
-    "${PREBUILT:+$PREBUILT/bin/sm3dl-aot-gen}" \
-    "$A32/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
-    "$A32/rust_aot/target/aarch64-unknown-linux-musl/release/sm3dl-aot-gen" \
-    "$A32/rust_aot/target/release/sm3dl-aot-gen"; do
+    "${PREBUILT:+$PREBUILT/bin/sm3dl-aot-gen}"; do
     if [ -n "$_cand" ] && [ -x "$_cand" ] && _cand_help=$("$_cand" --help 2>&1); then
       if [ "$_want_sample_profile" = "1" ] && ! printf '%s\n' "$_cand_help" | grep -Fq -- '--aot-sample-profile'; then
         continue
@@ -175,9 +170,10 @@ if [ "$HOST_AOT_VALID" = "0" ]; then
   done
   if [ -z "$RUST_AOT_GEN" ]; then
     if [ "$_want_sample_profile" = "1" ]; then
-      echo "error: no sm3dl-aot-gen supporting --aot-sample-profile found; rebuild via 'bash kit/build-rust-aot.sh'" >&2
+      echo "error: no sm3dl-aot-gen supporting --aot-sample-profile found; rebuild it with 'bash kit/build-rust-aot.sh'" >&2
     else
-      echo "error: sm3dl-aot-gen Rust translator not found; run 'bash kit/build-rust-aot.sh' or pass PREBUILT_DIR=..." >&2
+      echo "error: the sm3dl-aot-gen translator was not found. Install Rust (https://rustup.rs) so kit/build.sh" >&2
+      echo "       builds it from starboard-recomp, run 'bash kit/build-rust-aot.sh', or pass PREBUILT_DIR=..." >&2
     fi
     exit 1
   fi
@@ -565,7 +561,7 @@ for f in "$CONFIG_DEFAULTS_DIR/"*; do
 done
 OUT_DISPLAY=${HOST_OUT_DISPLAY:-$OUT}
 if type sb_ok >/dev/null 2>&1; then
-  sb_ok "Done in $(fmt_elapsed)" "Copy $OUT_DISPLAY/sd/switch to your SD card's switch folder"
+  sb_ok "Done in $(fmt_elapsed)" "Copy the folder $OUT_DISPLAY/sd/$STARBOARD_SD_DIR to $STARBOARD_SD_DIR on your SD card"
 else
-  step "Done in $(fmt_elapsed): copy $OUT_DISPLAY/sd/switch to your SD card's switch folder"
+  step "Done in $(fmt_elapsed): copy the folder $OUT_DISPLAY/sd/$STARBOARD_SD_DIR to $STARBOARD_SD_DIR on your SD card"
 fi

@@ -9,7 +9,15 @@ set -euo pipefail
 
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(dirname "$KIT")
-MANIFEST="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml"
+# The translator and kit tools live in starboard-recomp: STARBOARD_RECOMP_DIR, or
+# the checkout beside this one (deps/starboard-recomp in a game repo).
+RECOMP_WS=${STARBOARD_RECOMP_DIR:-$REPO/../starboard-recomp}
+if [ ! -f "$RECOMP_WS/Cargo.toml" ]; then
+  echo "error: starboard-recomp not found at $RECOMP_WS (set STARBOARD_RECOMP_DIR)" >&2
+  exit 1
+fi
+RECOMP_WS=$(cd "$RECOMP_WS" && pwd -P)
+MANIFEST="$RECOMP_WS/Cargo.toml"
 
 MUSL=0
 STRIP=0
@@ -64,7 +72,7 @@ if [ -n "${CARGO_HOME:-}" ]; then
 elif [ -n "${HOME:-}" ]; then
   REMAP_ARGS+=("--remap-path-prefix=${HOME}/.cargo=/cargo")
 fi
-REMAP_ARGS+=("--remap-path-prefix=${REPO}=/src")
+REMAP_ARGS+=("--remap-path-prefix=${RECOMP_WS}=/src")
 
 if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
   SEP=$'\x1f'
@@ -90,7 +98,7 @@ fi
 echo "Building zero-dependency Rust AOT & kit toolchain (${TARGET_SUBDIR})..."
 cargo build "${BUILD_ARGS[@]}"
 
-BIN_DIR="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/$TARGET_SUBDIR"
+BIN_DIR="$RECOMP_WS/target/$TARGET_SUBDIR"
 BINS=(sm3dl-aot-gen starboard-kit-tools sm3dl-switch-setup starboard-ctr-discover starboard-a64-as)
 if [ "$STRIP" -eq 1 ] && command -v strip >/dev/null 2>&1; then
   for b in "${BINS[@]}"; do

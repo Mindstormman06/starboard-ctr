@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import struct
 import sys
@@ -162,7 +163,9 @@ def release_regions(out: Path) -> str:
 
 
 def _verify_supported_hashes(code_hash: str, exheader_hash: str, regions: str = "") -> dict:
-    supported = json.loads((HERE / "supported.json").read_text())["versions"]
+    # A game repo's own list (kit/build.sh passes STARBOARD_SUPPORTED_JSON); this kit's otherwise.
+    supported_path = Path(os.environ.get("STARBOARD_SUPPORTED_JSON") or HERE / "supported.json")
+    supported = json.loads(supported_path.read_text())["versions"]
     match = [v for v in supported if v["code_sha256"] == code_hash and v["exheader_sha256"] == exheader_hash]
     if not match:
         which = f"the release for {regions}" if regions else "this release"

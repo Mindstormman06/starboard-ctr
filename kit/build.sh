@@ -2,11 +2,19 @@
 # kit/build.sh DUMP [OUT_DIR]: builds the Switch port from your own decrypted dump.
 #   DUMP     a decrypted .3ds, .cci, .cia or .cxi of the game (see kit/README.md), or a folder
 #            with code.bin, exheader.bin, romfs.bin and exefs/
-#   OUT_DIR  where the SD card folder goes (default: ./out); copy OUT_DIR/sd/switch to your card
+#   OUT_DIR  where the SD card folder goes (default: ./out); copy the folder OUT_DIR/sd/switch/<game>
+#            to the switch folder of your SD card
 # Needs podman or docker. Everything happens on your computer; nothing is uploaded.
 set -euo pipefail
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(dirname "$KIT")
+# starboard-recomp (the Rust translator sm3dl-aot-gen and starboard-kit-tools):
+# STARBOARD_RECOMP_DIR, or the checkout beside this one (deps/starboard-recomp
+# next to deps/starboard-ctr in a game repo).
+RECOMP_WS=${STARBOARD_RECOMP_DIR:-}
+if [ -z "$RECOMP_WS" ] && [ -f "$REPO/../starboard-recomp/Cargo.toml" ]; then
+  RECOMP_WS=$(cd "$REPO/../starboard-recomp" && pwd -P)
+fi
 STARBOARD_TITLE_NAME=${STARBOARD_TITLE_NAME:-Super Mario 3D Land}
 STARBOARD_TITLE_SLUG=${STARBOARD_TITLE_SLUG:-sm3dl}
 STARBOARD_SD_DIR=${STARBOARD_SD_DIR:-switch/$STARBOARD_TITLE_SLUG}
@@ -92,7 +100,7 @@ if [ "${SKIP_PREFLIGHT:-0}" != "1" ]; then
   if [ "${KIT_RUST_TOOLS:-1}" != "0" ]; then
     for _cand in \
       "${HOST_STARBOARD_KIT_TOOLS:-}" \
-      "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"; do
+      "${RECOMP_WS:+$RECOMP_WS/target/release/starboard-kit-tools}"; do
       if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
         _host_kit_tools="$_cand"
         break
@@ -100,7 +108,7 @@ if [ "${SKIP_PREFLIGHT:-0}" != "1" ]; then
     done
   fi
   if [ -n "$_host_kit_tools" ]; then
-    "$_host_kit_tools" extract-dump --check-only --supported "$KIT/supported.json" "$DUMP" || exit 2
+    "$_host_kit_tools" extract-dump --check-only --supported "${STARBOARD_SUPPORTED_JSON:-$KIT/supported.json}" "$DUMP" || exit 2
   elif command -v python3 > /dev/null 2>&1 && \
      python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' > /dev/null 2>&1; then
     python3 -I "$KIT/extract_dump.py" --check-only "$DUMP" || exit 2
@@ -190,11 +198,10 @@ case "$(uname -m 2>/dev/null || echo x86_64)" in
   x86_64|amd64) ;;
   *)
     if [ "${KIT_NATIVE_ARM64:-1}" = "1" ]; then
-      # The default on ARM hosts since 2026-12-08 20:05 (the owner: native is quicker): devkitPro's ARM64 image of
-      # the same pinned tag (devkita64 20260219), so the compilers run without emulation; its own image name.
-      # KIT_NATIVE_ARM64=0 runs the AMD64 image emulated (the way before). First compared with the AMD64 build
-      # on the Mac mini (docs/handoff/MAC_MINI_PLAN.md). The prebuilt runtime's x86-64 tools do not run in it:
-      # the host-native translator step or the Python fallbacks are used. build-info.txt names the container.
+      # The default on ARM hosts (native is quicker): devkitPro's ARM64 image of the same pinned tag
+      # (devkita64 20260219), so the compilers run without emulation; its own image name.
+      # KIT_NATIVE_ARM64=0 runs the AMD64 image emulated. The prebuilt runtime's x86-64 tools do not run in
+      # it: the host-native translator step or the Python fallbacks are used. build-info.txt names the container.
       IMAGE_BUILD_ARGS=(--build-arg "BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:645416b7ca52cbeccec64423d8a536e7f856521eceb964d4e7feeff54c5001f4")
       IMAGE="$IMAGE-arm64"
     else
@@ -280,10 +287,10 @@ fi
 if [ "$STARBOARD_MANIFEST_NAME" != "sm3dl_native_process_manifest.json" ]; then
   EXTRA_ARGS+=(-e "STARBOARD_MANIFEST_NAME=$STARBOARD_MANIFEST_NAME")
 fi
-# Host-native Rust AOT acceleration (Mac mini M4 Pro arm64 / native Linux):
-# When a runnable native sm3dl-aot-gen binary is present on the host (or cargo is installed
-# to build it once in ~12 s), compile directly on all native host cores (zero Rosetta 2
-# emulation on Apple Silicon!) into $OUT/.work/cpp before invoking the container.
+# Host-native Rust translation (Apple Silicon or x86-64 Linux/macOS):
+# when a runnable native sm3dl-aot-gen is on the host (or cargo is installed to
+# build it once from starboard-recomp), the game code is translated on the host's
+# own cores (no emulation on Apple Silicon) into $OUT/.work/cpp before the container runs.
 # Set HOST_RUST_AOT=0 to disable.
 HOST_AOT_CODE_SHA256=""
 HOST_AOT_GEN_SHA256=""
@@ -294,7 +301,7 @@ esac
 if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
    { [ -z "${WHOLE_AOT_ASM_MODE:-}" ] || [ "${WHOLE_AOT_ASM_MODE}" = "all" ]; }; then
   _host_aot_bin=""
-  _rust_ws="$REPO/tools/sm3dl/native_a32_runtime/rust_aot"
+  _rust_ws="$RECOMP_WS"
   for _cand in \
     "${HOST_SM3DL_AOT_GEN:-}" \
     "$_rust_ws/target/release/sm3dl-aot-gen"; do
@@ -306,7 +313,7 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
       break
     fi
   done
-  if [ -z "$_host_aot_bin" ] && [ -f "$_rust_ws/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+  if [ -z "$_host_aot_bin" ] && [ -n "$_rust_ws" ] && [ -f "$_rust_ws/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
     sb_info "Building native Rust AOT compiler once on host (cargo build --release)..."
     if cargo build --release --quiet --manifest-path "$_rust_ws/Cargo.toml" \
          --bin sm3dl-aot-gen --bin starboard-kit-tools; then
