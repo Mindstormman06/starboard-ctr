@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -30,6 +31,10 @@ struct Policy {
     uint64_t MaxIdleFrames = 1800U;
     // Never evict what the current or the previous frame used.
     uint64_t MinIdleFrames = 2U;
+    // At most this many entries stay (least recently used go first), whatever
+    // their bytes: each one holds an image descriptor slot, and small textures
+    // can run out of slots far below the byte budget.
+    uint64_t MaxEntries = std::numeric_limits<uint64_t>::max();
 };
 
 // config/gl_texture_budget_mb (Switch) or SM3DL_GL_TEXTURE_BUDGET_MB: a
@@ -71,15 +76,17 @@ void CollectEvictions(const Map& entries, uint64_t frame, uint64_t totalBytes,
             candidates.emplace_back(entry.second.LastUsedFrame, &entry);
         }
     }
-    if (remaining <= policy.BudgetBytes) return;
+    uint64_t kept = static_cast<uint64_t>(entries.size()) - static_cast<uint64_t>(out.size());
+    if (remaining <= policy.BudgetBytes && kept <= policy.MaxEntries) return;
     std::sort(candidates.begin(), candidates.end(),
               [](const auto& left, const auto& right) {
                   return left.first < right.first;
               });
     for (const auto& [lastUsed, entry] : candidates) {
-        if (remaining <= policy.BudgetBytes) break;
+        if (remaining <= policy.BudgetBytes && kept <= policy.MaxEntries) break;
         out.push_back(entry->first);
         remaining -= std::min(remaining, entry->second.Bytes);
+        --kept;
     }
 }
 

@@ -83,6 +83,32 @@ TEST(PicaGlResidency, KeepsWhatTheLastFramesUsed) {
     EXPECT_EQ(evicted, (std::vector<uint64_t>{1U, 2U, 3U}));
 }
 
+TEST(PicaGlResidency, CapsTheNumberOfEntries) {
+    // Small textures far below the byte budget: the entry cap still trims
+    // the least recently used, never what the last two frames used.
+    std::map<uint64_t, FakeTexture> textures;
+    for (uint64_t key = 0U; key < 10U; ++key)
+        textures[key] = {1024U, 90U + key};
+    Policy policy;
+    policy.MaxEntries = 6U;
+    std::vector<uint64_t> evicted;
+    CollectEvictions(textures, 100U, 10U * 1024U, policy, evicted);
+    EXPECT_EQ(evicted, (std::vector<uint64_t>{0U, 1U, 2U, 3U}));
+    // Entries the last frames used are kept even past the cap.
+    policy.MaxEntries = 0U;
+    CollectEvictions(textures, 100U, 10U * 1024U, policy, evicted);
+    EXPECT_EQ(evicted.size(), 9U);
+    // Idle-limit evictions count toward the cap.
+    policy.MaxEntries = 8U;
+    policy.MaxIdleFrames = 9U;
+    CollectEvictions(textures, 100U, 10U * 1024U, policy, evicted);
+    std::sort(evicted.begin(), evicted.end());
+    EXPECT_EQ(evicted, (std::vector<uint64_t>{0U, 1U}));
+    // Without a cap (the default) nothing changes below the budget.
+    CollectEvictions(textures, 100U, 10U * 1024U, Policy{}, evicted);
+    EXPECT_TRUE(evicted.empty());
+}
+
 TEST(PicaGlResidency, EvictsLeastRecentlyUsedFirst) {
     std::map<uint64_t, FakeTexture> textures;
     for (uint64_t key = 0U; key < 10U; ++key)
