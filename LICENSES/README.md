@@ -40,15 +40,16 @@ include `LICENSES/GPL-3.0.txt`, this file and every file named here.
 | zlib | zlib | `LICENSES/third_party/zlib-LICENSE` |
 | UAM (deko3d's shader compiler, with Mesa code) | zlib and Mesa's MIT license | `LICENSES/third_party/uam-LICENSE` |
 | Mesa EGL and glapi (devkitPro switch-mesa) | Mesa's MIT license | Mesa's license text in `LICENSES/third_party/uam-LICENSE` |
-| libnx | ISC | not yet in this folder |
+| libnx | ISC | `LICENSES/third_party/libnx-LICENSE.md` |
 | deko3d | zlib | `LICENSES/third_party/deko3d-LICENSE` |
-| libcurl (devkitPro switch-curl, libnx TLS backend) | curl license (MIT/X style) | not yet in this folder |
-| libdrm_nouveau (devkitPro switch-libdrm_nouveau) | MIT | not yet in this folder |
-| glad (OpenGL loader) | MIT and Apache-2.0 (Khronos headers) | not yet in this folder |
-| newlib and the GCC runtime libraries | newlib's BSD-style notices; GPL-3.0 with the GCC Runtime Library Exception | supplied with devkitA64 |
+| libcurl (devkitPro switch-curl, libnx TLS backend) | curl license (MIT/X style) | `LICENSES/third_party/curl-COPYING` |
+| libdrm_nouveau (devkitPro switch-libdrm_nouveau) | MIT | `LICENSES/third_party/libdrm_nouveau-NOTICES.txt` |
+| glad (OpenGL loader) | MIT; Khronos MIT-style notice for `khrplatform.h` | `LICENSES/third_party/glad-LICENSE`, `LICENSES/third_party/glad-khrplatform-NOTICE.txt` |
+| newlib and the GCC runtime libraries (devkitA64) | newlib's BSD-style notices; GPL-3.0 with the GCC Runtime Library Exception | `LICENSES/third_party/newlib-COPYING.NEWLIB`, `LICENSES/third_party/gcc-COPYING.RUNTIME`, `LICENSES/GPL-3.0.txt` |
 
-The texts marked "not yet in this folder" must be added from the upstream
-projects before a release that distributes the Switch program.
+The devkitPro texts are those of the package versions in the kit image:
+libnx 4.12.0, deko3d 0.5.0, switch-curl 7.69.1, switch-libdrm_nouveau 1.0.1,
+switch-glad 0.1.27, newlib 4.6.0 and GCC 16.1.0 (devkitA64 r30).
 
 ---
 
