@@ -8,9 +8,13 @@
 #include "fast/sm3dl/scene_presentation_policy.h"
 #include "fast/backends/gfx_deko3d_programs.h"
 #include "fast/backends/gfx_deko3d_shader_pack.h"
+#include "fast/backends/gfx_deko3d_shader_cache_stamp.h"
 #include "fast/backends/gfx_deko3d_ui_plan.h"
 
 #include <array>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <deque>
 #include <unordered_map>
 #include <cstring>
@@ -184,6 +188,38 @@ void TestShaderPack() {
 
 // p6f no console: shaders de iluminação com 4096 bytes de scratch e a fila com o
 // padrão de 2048 derrubavam a GPU ao sair da casa do Link.
+void TestCompiledCacheStamp() {
+  // Stages compiled on the console by another shader compiler are removed once.
+  namespace fs = std::filesystem;
+  using Fast::Deko3d::ResetCompiledCacheForCompiler;
+  const fs::path dir = fs::temp_directory_path() / "sm3dl_deko3d_cache_stamp_test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const auto touch = [&](const char *name) { std::ofstream(dir / name) << "x"; };
+  touch("0123456789abcdef.dksh");
+  touch("fedcba9876543210.dksh");
+  touch("0123456789abcdef.dksh.tmp");
+  touch("deko3d.pack");
+  Require(!ResetCompiledCacheForCompiler(dir, "").Changed, "a build without UAM changes nothing");
+  Require(fs::exists(dir / "0123456789abcdef.dksh"), "a build without UAM keeps the stages");
+  auto reset = ResetCompiledCacheForCompiler(dir, "aaaaaaaaaaaaaaaa");
+  Require(reset.Changed && reset.Removed == 2U, "no stamp: the stages of an unknown compiler go");
+  Require(!fs::exists(dir / "0123456789abcdef.dksh") && !fs::exists(dir / "fedcba9876543210.dksh"),
+          "compiled stages removed");
+  Require(fs::exists(dir / "0123456789abcdef.dksh.tmp") && fs::exists(dir / "deko3d.pack"),
+          "other files stay");
+  touch("1111111111111111.dksh");
+  reset = ResetCompiledCacheForCompiler(dir, "aaaaaaaaaaaaaaaa");
+  Require(!reset.Changed && fs::exists(dir / "1111111111111111.dksh"), "same compiler keeps its stages");
+  reset = ResetCompiledCacheForCompiler(dir, "bbbbbbbbbbbbbbbb");
+  Require(reset.Changed && reset.Removed == 1U && !fs::exists(dir / "1111111111111111.dksh"),
+          "another compiler removes them");
+  std::string stamp;
+  std::getline(std::ifstream(dir / ".compiler"), stamp);
+  Require(stamp == "bbbbbbbbbbbbbbbb", "stamp names the new compiler");
+  fs::remove_all(dir);
+}
+
 void TestDkshScratch() {
   using namespace Fast::Deko3d;
   std::vector<uint8_t> dksh(0x80, 0);
@@ -1096,6 +1132,7 @@ int main() {
   TestRendererConfigSelection();
   TestShaderPack();
   TestDkshScratch();
+  TestCompiledCacheStamp();
   TestCommandGuard();
   TestProgramPick();
   TestStageCacheResolvesOnce();

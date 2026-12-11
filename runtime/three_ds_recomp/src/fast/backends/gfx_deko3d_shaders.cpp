@@ -3,6 +3,7 @@
 #include "gfx_deko3d_shaders.h"
 #include "fast/backends/gfx_deko3d.h"
 #include "fast/backends/gfx_deko3d_compile_order.h"
+#include "fast/backends/gfx_deko3d_shader_cache_stamp.h"
 #include "fast/backends/pica_ab_cycle.h"
 
 #include <algorithm>
@@ -180,6 +181,11 @@ bool ShaderStore::Init(Device& device) {
         const std::string compiledDir = CompiledDirectory();
         std::error_code error;
         std::filesystem::create_directories(compiledDir, error);
+#if defined(SM3DL_UAM_IDENTITY)
+        if (const auto reset = ResetCompiledCacheForCompiler(compiledDir, SM3DL_UAM_IDENTITY); reset.Changed) {
+            Log("shaders: compiler %s: removed %zu stages another compiler made", SM3DL_UAM_IDENTITY, reset.Removed);
+        }
+#endif
         std::vector<std::filesystem::path> leftovers;
         for (const auto& entry : std::filesystem::directory_iterator(compiledDir, error)) {
             const std::string name = entry.path().filename().string();

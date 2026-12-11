@@ -142,6 +142,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         target_include_directories(three_ds_recomp_runtime PRIVATE "${UAM_INCLUDE_DIR}")
         target_compile_definitions(three_ds_recomp_runtime PRIVATE SM3DL_HAVE_UAM=1)
         target_link_libraries(three_ds_recomp_runtime PRIVATE ${UAM_LIBRARY})
+        # The compiler's identity (its library's hash): stages compiled on the
+        # console by another UAM are removed from shadercache/compiled.
+        file(SHA256 "${UAM_LIBRARY}" SM3DL_UAM_LIBRARY_SHA256)
+        string(SUBSTRING "${SM3DL_UAM_LIBRARY_SHA256}" 0 16 SM3DL_UAM_IDENTITY)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${UAM_LIBRARY}")
+        set_property(SOURCE fast/backends/gfx_deko3d_shaders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+            "SM3DL_UAM_IDENTITY=\"${SM3DL_UAM_IDENTITY}\"")
     endif()
 endif()
 
