@@ -267,6 +267,19 @@ int main(int argc, char** argv) {
                 }
             }
         }
+#if defined(STARBOARD_SWITCH_ROOT_DIR)
+        // Code that runs before main (guard_alloc, gcov, the shader_fast read)
+        // uses the build's SD root (CMake STARBOARD_SWITCH_ROOT_DIR); the rest
+        // uses the title hooks'. A port whose CMake does not pin its slug
+        // (PORTING.md, step 3) writes into another game's folder: say so.
+        if (titleId.SwitchRootDir != std::string_view(STARBOARD_SWITCH_ROOT_DIR)) {
+            std::fprintf(stderr,
+                         "STARBOARD_TITLE_IDENTITY mismatch: CMake STARBOARD_SWITCH_ROOT_DIR=%s, "
+                         "TitleHooks SwitchRootDir=%.*s\n",
+                         STARBOARD_SWITCH_ROOT_DIR, static_cast<int>(titleId.SwitchRootDir.size()),
+                         titleId.SwitchRootDir.data());
+        }
+#endif
         // Refuse low-memory Album applet mode with an on-screen explanation
         // instead of crashing out of memory mid-boot. Title override (hold R
         // while launching any game) and emulators report Application mode.
