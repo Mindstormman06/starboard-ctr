@@ -419,6 +419,12 @@ void PicaResources::Evict() {
     if (mTextures.size() + mLuts.size() < (kMaxImages / 4U) * 3U) {
         policy.MaxIdleFrames = std::numeric_limits<uint64_t>::max();
     }
+    // Whatever the bytes and idle times: keep 1/8 of the image descriptors
+    // free for targets, displays and copies (textures changing every frame
+    // could otherwise take all 4096 and every new one would draw white).
+    // Console runs peaked at 1198 textures, so this only acts on runaway growth.
+    constexpr uint64_t kTextureSlotCap = (kMaxImages / 8U) * 7U;
+    policy.MaxEntries = kTextureSlotCap > mLuts.size() ? kTextureSlotCap - mLuts.size() : 0U;
     PicaGlResidency::CollectEvictions(mTextures, mFrame, mTextureBytes, policy, mTextureEvictions);
     if (!mTextureEvictions.empty()) {
         InvalidateTextureL1();
