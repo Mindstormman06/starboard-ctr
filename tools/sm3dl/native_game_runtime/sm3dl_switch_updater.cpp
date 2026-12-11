@@ -923,19 +923,19 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
         break;
     case SwitchUpdaterUiPhase::UpToDate:
         snap.ChipText = "current";
-        snap.NoteText = "Already up to date (" + mInstalled.Version + ") - press A to check again";
+        snap.NoteText = "Already up to date: " + mInstalled.Version + " - press A to check again";
         break;
     case SwitchUpdaterUiPhase::UpdateAvailable:
         snap.ChipText = "install";
-        snap.NoteText = "Version " + mPendingManifest.Version + " (" +
-                        FormatSizeMiB(mPendingManifest.NroSize) + ") - press A to install";
+        snap.NoteText = "Version " + mPendingManifest.Version + " - " +
+                        FormatSizeMiB(mPendingManifest.NroSize) + " - press A to install";
         break;
     case SwitchUpdaterUiPhase::RequiresPcRebuild:
         snap.ChipText = "PC setup";
         snap.NoteText =
             "Version " + mPendingManifest.Version + " needs " +
             std::string(StarboardCtr::GetTitleHooks().Identity.PcSetupToolName) +
-            " on PC (~1s)";
+            " on PC";
         break;
     case SwitchUpdaterUiPhase::Downloading:
         if (mProgressPercent >= 100U) {
@@ -944,12 +944,12 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
         } else {
             snap.ChipText = std::to_string(mProgressPercent) + "%";
             if (mTotalBytes > 0U) {
-                snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
+                snap.NoteText = "Downloading " + mPendingManifest.Version + " - " +
                                 FormatSizeMiB(mDownloadedBytes) + " / " +
-                                FormatSizeMiB(mTotalBytes) + ") - B to cancel";
+                                FormatSizeMiB(mTotalBytes) + " - B to cancel";
             } else {
-                snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
-                                std::to_string(mProgressPercent) + "%) - B to cancel";
+                snap.NoteText = "Downloading " + mPendingManifest.Version + " - " +
+                                std::to_string(mProgressPercent) + "% - B to cancel";
             }
         }
         break;
@@ -1234,7 +1234,7 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         }
         if (rc != CURLE_OK) {
             out.clear();
-            return SetError(error, std::string("HTTPS request failed: ") + curl_easy_strerror(rc));
+            return SetError(error, std::string("Update check failed: ") + curl_easy_strerror(rc));
         }
         if (IsSwitchHttpsRedirectStatus(httpCode)) {
             if (hop == kMaxHttpsRedirects) {
@@ -1351,7 +1351,7 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
         }
         if (rc != CURLE_OK) {
             cleanupPart();
-            return SetError(error, std::string("HTTPS download failed: ") + curl_easy_strerror(rc));
+            return SetError(error, std::string("Download failed: ") + curl_easy_strerror(rc));
         }
         if (IsSwitchHttpsRedirectStatus(httpCode)) {
             cleanupPart();
