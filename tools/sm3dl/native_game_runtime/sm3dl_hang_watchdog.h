@@ -256,6 +256,18 @@ inline void SetTitlePluginRange(uintptr_t begin, uintptr_t end) noexcept {
     gTitlePluginEnd.store(end, std::memory_order_relaxed);
     gTitlePluginBegin.store(begin, std::memory_order_release);
 }
+// Appends "base=0x... size=0x..." of the title plugin; false (nothing
+// appended) before it loads. boot-status.txt writes it at every stage, so a
+// crash in the middle of a run still names where the plugin was mapped.
+inline bool AppendTitlePluginRange(Text& text) noexcept {
+    const uintptr_t begin = gTitlePluginBegin.load(std::memory_order_acquire);
+    const uintptr_t end = gTitlePluginEnd.load(std::memory_order_relaxed);
+    if (begin == 0U || end <= begin) {
+        return false;
+    }
+    text.Str("base=").Hex(begin).Str(" size=").Hex(end - begin);
+    return true;
+}
 
 // Liga o watchdog (uma thread) se config/no_hang_watchdog não existir.
 void Start(ExtraReporter extra, void* user) noexcept;

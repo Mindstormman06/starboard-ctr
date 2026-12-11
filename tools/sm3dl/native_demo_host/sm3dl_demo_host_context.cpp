@@ -22,6 +22,7 @@
 #include "ship/config/ConsoleVariable.h"
 #include "ship/controller/physicaldevice/ConnectedPhysicalDeviceManager.h"
 #include "ship/resource/ResourceLoader.h"
+#include "sm3dl_hang_watchdog.h"
 #include "sm3dl_switch_loading_screen.h"
 #include "starboard_title_hooks.h"
 
@@ -61,8 +62,13 @@ void RecordSwitchHostInitStage(const char* stage) {
     if (!version.empty()) {
         stream << "version=" << version << '\n';
     }
-    stream << "stage=" << stage << '\n'
-           << "whole_aot_functions=12419\n"
+    stream << "stage=" << stage << '\n';
+    char plugin[64];
+    Sm3dlNativeGame::HangWatch::Text pluginText(plugin, sizeof(plugin));
+    if (Sm3dlNativeGame::HangWatch::AppendTitlePluginRange(pluginText)) {
+        stream << "plugin=" << pluginText.Data() << '\n';
+    }
+    stream << "whole_aot_functions=12419\n"
            << "host_boundaries=3\n"
            << "residual_a32=0\n";
 }

@@ -68,8 +68,13 @@ void WriteSwitchBootStage(const char* stage) {
   if (!version.empty()) {
     stream << "version=" << version << '\n';
   }
-  stream << "stage=" << stage << '\n'
-         << "timeline_ms=" << gSwitchBootTimeline << '\n'
+  stream << "stage=" << stage << '\n';
+  char plugin[64];
+  Sm3dlNativeGame::HangWatch::Text pluginText(plugin, sizeof(plugin));
+  if (Sm3dlNativeGame::HangWatch::AppendTitlePluginRange(pluginText)) {
+    stream << "plugin=" << pluginText.Data() << '\n';
+  }
+  stream << "timeline_ms=" << gSwitchBootTimeline << '\n'
          << "whole_aot_functions=12419\n"
          << "host_boundaries=3\n"
          << "residual_a32=0\n"

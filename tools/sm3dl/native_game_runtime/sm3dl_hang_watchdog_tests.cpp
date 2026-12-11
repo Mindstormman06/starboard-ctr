@@ -120,6 +120,18 @@ void TestText() {
     Require(small.Size() == 7 && std::strlen(tiny) == 7, "text must truncate in place");
 }
 
+void TestTitlePluginRange() {
+    char buffer[64];
+    HangWatch::Text before(buffer, sizeof(buffer));
+    Require(!HangWatch::AppendTitlePluginRange(before) && before.Size() == 0U,
+            "no plugin range before the plugin loads");
+    HangWatch::SetTitlePluginRange(0x7100000000ULL, 0x7101A40000ULL);
+    HangWatch::Text after(buffer, sizeof(buffer));
+    Require(HangWatch::AppendTitlePluginRange(after), "plugin range after load");
+    Require(std::string(after.Data()) == "base=0x7100000000 size=0x1a40000", "plugin range text");
+    HangWatch::SetTitlePluginRange(0U, 0U);
+}
+
 void TestStageScope() {
     HangWatch::Bind(Thread::Game, 7U);
     HangWatch::Mark(HangWatch::Stage::GuestRefresh);
@@ -298,6 +310,7 @@ int main() {
     TestTrackerReportsOnceAndRecovers();
     TestTrackerIgnoresFocusLossAndSuspend();
     TestText();
+    TestTitlePluginRange();
     TestStageScope();
     TestHeapWalkMatchesMallinfo();
     TestHeapWalkStopsOnCorruption();
