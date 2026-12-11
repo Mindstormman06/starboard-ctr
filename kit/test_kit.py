@@ -1047,6 +1047,19 @@ class BuildShTests(unittest.TestCase):
 
 
 class WindowsKitStaticTests(unittest.TestCase):
+    def test_windows_kit_translates_on_the_host_like_build_sh(self) -> None:
+        # The kit image has no translator: both entry points translate on the host and
+        # hand the container the same verified-shard variables.
+        ps1 = (KIT_DIR / "build.ps1").read_text(encoding="ascii")
+        sh = (KIT_DIR / "build.sh").read_text(encoding="utf-8")
+        for name in ("HOST_RUST_AOT", "HOST_SM3DL_AOT_GEN", "STARBOARD_RECOMP_DIR",
+                     "SM3DL_HOST_AOT_CODE_SHA256", "SM3DL_HOST_AOT_GEN_SHA256"):
+            self.assertIn(name, sh, name)
+            self.assertIn(name, ps1, name)
+        for flag in ("--profile", "--write-program-dir", "--shards", "--out-dir", "extract-dump"):
+            self.assertIn(f'"{flag}"' if flag.startswith("--") else flag, ps1, flag)
+        self.assertIn("--bin sm3dl-aot-gen --bin starboard-kit-tools", ps1)
+
     def test_windows_scripts_ascii_crlf_and_ps51_compatible(self) -> None:
         import re
 

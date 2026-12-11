@@ -39,7 +39,10 @@ Menu using title override (hold **R** while starting a game).
   - **Linux / macOS:** **Podman** or **Docker**, and **Rust** (`cargo`, from https://rustup.rs): the
     kit builds the port's translator from `starboard-recomp` once, in under a minute.
   - **Windows:** **Docker Desktop** (with the default WSL2 backend) from PowerShell/Command Prompt,
-    or `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman.
+    or `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman. With **Rust** installed,
+    `kit\build.cmd` also builds the translator once and translates the game code on Windows; without
+    it, the build uses the translator in the downloaded prebuilt runtime, which only matches
+    unchanged runtime sources.
   - On macOS (and with Docker Desktop on Windows) the build runs in Podman's or Docker's virtual
     machine: give it at least 8 GB of memory and all CPU cores in its settings (Podman:
     `podman machine set --memory 8192 --cpus N`). The kit uses one parallel job per 1.5 GB of

@@ -456,6 +456,107 @@ if ($NeedBuild) {
     }
 }
 
+# Host-native Rust translation, as kit/build.sh does: when a runnable
+# sm3dl-aot-gen is on this computer (or cargo is installed to build it once from
+# starboard-recomp), the game code is translated here into OUT\.work\cpp before
+# the container runs, and the container uses those shards after checking the
+# code.bin hash. The kit image has no translator of its own: without this step
+# it needs the one in the downloaded prebuilt runtime. HOST_RUST_AOT=0 skips it.
+$HostAotCodeSha256 = ""
+$HostAotGenSha256 = ""
+$OnWindowsHost = ($null -eq $IsWindows) -or $IsWindows
+$ExeSuffix = if ($OnWindowsHost) { ".exe" } else { "" }
+$RecompWs = $env:STARBOARD_RECOMP_DIR
+if ([string]::IsNullOrWhiteSpace($RecompWs)) {
+    $SiblingWs = Join-Path (Split-Path -Parent $RepoDir) "starboard-recomp"
+    if (Test-Path -LiteralPath (Join-Path $SiblingWs "Cargo.toml") -PathType Leaf) {
+        $RecompWs = $SiblingWs
+    }
+}
+$ReleaseDir = if ([string]::IsNullOrWhiteSpace($RecompWs)) { "" } else { Join-Path (Join-Path $RecompWs "target") "release" }
+$WantSampleProfile = $env:SM3DL_AOT_SAMPLE_PROFILE -in @("1", "true", "TRUE", "yes", "YES", "on", "ON")
+if ($env:HOST_RUST_AOT -ne "0" -and ([string]::IsNullOrEmpty($env:WHOLE_AOT_ASM_MODE) -or $env:WHOLE_AOT_ASM_MODE -eq "all")) {
+    $HostAotGen = $null
+    $AotCandidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:HOST_SM3DL_AOT_GEN)) { $AotCandidates += $env:HOST_SM3DL_AOT_GEN }
+    if ($ReleaseDir) { $AotCandidates += (Join-Path $ReleaseDir "sm3dl-aot-gen$ExeSuffix") }
+    foreach ($Cand in $AotCandidates) {
+        if (-not (Test-Path -LiteralPath $Cand -PathType Leaf)) { continue }
+        $CandHelp = (& $Cand --help 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0) { continue }
+        if ($WantSampleProfile -and -not $CandHelp.Contains("--aot-sample-profile")) { continue }
+        $HostAotGen = $Cand
+        break
+    }
+    if ($null -eq $HostAotGen -and $ReleaseDir -and (Test-Path -LiteralPath (Join-Path $RecompWs "Cargo.toml") -PathType Leaf) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        Write-Host "Building the Rust translator once on this computer (cargo build --release)..."
+        & cargo build --release --quiet --manifest-path (Join-Path $RecompWs "Cargo.toml") --bin sm3dl-aot-gen --bin starboard-kit-tools
+        $BuiltAotGen = Join-Path $ReleaseDir "sm3dl-aot-gen$ExeSuffix"
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $BuiltAotGen -PathType Leaf)) {
+            $HostAotGen = $BuiltAotGen
+        }
+    }
+    $HostKitTools = $null
+    $KitToolsCandidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:HOST_STARBOARD_KIT_TOOLS)) { $KitToolsCandidates += $env:HOST_STARBOARD_KIT_TOOLS }
+    if ($ReleaseDir) { $KitToolsCandidates += (Join-Path $ReleaseDir "starboard-kit-tools$ExeSuffix") }
+    foreach ($Cand in $KitToolsCandidates) {
+        if (Test-Path -LiteralPath $Cand -PathType Leaf) {
+            $HostKitTools = $Cand
+            break
+        }
+    }
+    $WorkDir = Join-Path $OutFull ".work"
+    $WorkGame = Join-Path $WorkDir "game"
+    $HostCode = $null
+    $HostExh = $null
+    if ($null -ne $HostAotGen) {
+        if ($IsDumpDir) {
+            $HostCode = Join-Path $DumpPath "code.bin"
+            $HostExh = Join-Path $DumpPath "exheader.bin"
+        } elseif ((Test-Path -LiteralPath (Join-Path $WorkGame "code.bin") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $WorkGame "exheader.bin") -PathType Leaf)) {
+            $HostCode = Join-Path $WorkGame "code.bin"
+            $HostExh = Join-Path $WorkGame "exheader.bin"
+        } elseif ($null -ne $HostKitTools) {
+            $SupportedJson = Join-Path $KitDir "supported.json"
+            if ($env:STARBOARD_SUPPORTED_JSON -and (Test-Path -LiteralPath $env:STARBOARD_SUPPORTED_JSON -PathType Leaf)) {
+                $SupportedJson = (Resolve-Path -LiteralPath $env:STARBOARD_SUPPORTED_JSON).ProviderPath
+            }
+            [void][System.IO.Directory]::CreateDirectory($WorkGame)
+            Write-Host "Extracting the dump on this computer (starboard-kit-tools)..."
+            & $HostKitTools extract-dump --supported $SupportedJson $DumpPath $WorkGame
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $WorkGame "code.bin") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $WorkGame "exheader.bin") -PathType Leaf)) {
+                $HostCode = Join-Path $WorkGame "code.bin"
+                $HostExh = Join-Path $WorkGame "exheader.bin"
+            }
+        }
+    }
+    if ($null -ne $HostAotGen -and $null -ne $HostCode) {
+        $CppDir = Join-Path $WorkDir "cpp"
+        [void][System.IO.Directory]::CreateDirectory($CppDir)
+        $HostThreads = [string][Environment]::ProcessorCount
+        $Shards = if ($env:WHOLE_AOT_SHARDS -match '^\d+$') { $env:WHOLE_AOT_SHARDS } else { "16" }
+        $AotArgs = @("--code", $HostCode, "--exheader", $HostExh, "--profile", "title", "--write-program-dir", $WorkDir, "--shards", $Shards, "--jobs", $HostThreads)
+        if ($WantSampleProfile) { $AotArgs += "--aot-sample-profile" }
+        if ($env:STARBOARD_GAME_CONFIG -and (Test-Path -LiteralPath $env:STARBOARD_GAME_CONFIG -PathType Leaf)) {
+            $AotArgs += @("--game-config", (Resolve-Path -LiteralPath $env:STARBOARD_GAME_CONFIG).ProviderPath)
+        }
+        $AotArgs += @("--out-dir", $CppDir)
+        Write-Host "Running the Rust translator on this computer ($HostThreads threads)..."
+        & $HostAotGen @AotArgs
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $CppDir "sm3dl_whole_aot_generated.cpp") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $CppDir "sm3dl_whole_aot_shard_00.o") -PathType Leaf)) {
+            $HostAotCodeSha256 = (Get-FileHash -LiteralPath $HostCode -Algorithm SHA256).Hash.ToLowerInvariant()
+            # which translator binary made these shards, for logs/build-info.txt
+            $HostAotGenSha256 = (Get-FileHash -LiteralPath $HostAotGen -Algorithm SHA256).Hash.ToLowerInvariant()
+        } else {
+            [Console]::Error.WriteLine("The translator on this computer failed; the container's step runs instead.")
+        }
+    } elseif ($null -eq $HostAotGen) {
+        Write-Host "No Rust translator on this computer: the build uses the one in the prebuilt runtime download."
+        Write-Host "To translate here (needed after changing the runtime sources), install Rust from https://rustup.rs."
+    }
+}
+
 $RunArgs = @("run", "--rm") + $PlatArgs + @(
     "-v", "${RepoDir}:/repo:ro",
     "-v", "${OutFull}:/out",
@@ -496,6 +597,8 @@ foreach ($VarName in @(
     "WHOLE_AOT_ASM_MODE",
     "WHOLE_AOT_HOT_SHARDS",
     "WHOLE_AOT_MAX_HOT_FUNCTIONS",
+    "WHOLE_AOT_SHARDS",
+    "SM3DL_AOT_SAMPLE_PROFILE",
     "PLUGIN_MODE",
     "SWITCH_RELEASE_MANIFEST_URL",
     "SWITCH_NRO_SHA256",
@@ -582,6 +685,10 @@ if ($env:STARBOARD_CONFIG_DEFAULTS_DIR) {
     }
     $CfgDefaultsFull = Trim-NonRootTrailingSlash ((Resolve-Path -LiteralPath $env:STARBOARD_CONFIG_DEFAULTS_DIR).ProviderPath)
     $RunArgs += @("-v", "${CfgDefaultsFull}:/config-defaults:ro", "-e", "STARBOARD_CONFIG_DEFAULTS_DIR=/config-defaults")
+}
+
+if ($HostAotCodeSha256) {
+    $RunArgs += @("-e", "SM3DL_HOST_AOT_CODE_SHA256=$HostAotCodeSha256", "-e", "SM3DL_HOST_AOT_GEN_SHA256=$HostAotGenSha256")
 }
 
 $RunArgs += @($Image, "bash", "/repo/kit/inside.sh", $ContainerDump, "/out")

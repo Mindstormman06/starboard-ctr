@@ -172,7 +172,7 @@ if [ "$HOST_AOT_VALID" = "0" ]; then
     if [ "$_want_sample_profile" = "1" ]; then
       echo "error: no sm3dl-aot-gen supporting --aot-sample-profile found; rebuild it with 'bash kit/build-rust-aot.sh'" >&2
     else
-      echo "error: the sm3dl-aot-gen translator was not found. Install Rust (https://rustup.rs) so kit/build.sh" >&2
+      echo "error: the sm3dl-aot-gen translator was not found. Install Rust (https://rustup.rs) so kit/build.sh or kit\\build.cmd" >&2
       echo "       builds it from starboard-recomp, run 'bash kit/build-rust-aot.sh', or pass PREBUILT_DIR=..." >&2
     fi
     exit 1
