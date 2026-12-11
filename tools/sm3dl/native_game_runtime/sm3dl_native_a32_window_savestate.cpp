@@ -404,6 +404,8 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
           : &submissionQueue);
   nativeCandidateDispatch.StartButtonLatch = {};
   sceneViewProbe.Reset();
+  publishedEmptySceneView = false;
+  hasSubmittedSceneViewState = false;
   sceneEnvironment->ObserveScene(std::nullopt);
   Fast::Sm3dl::GrassInteractionBridge::Instance().Reset();
   temporalEventLedger.Reset();

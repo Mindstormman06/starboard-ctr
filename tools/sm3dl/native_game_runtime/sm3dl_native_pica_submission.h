@@ -892,10 +892,11 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
 
     bool CaptureIndexAndVertexResources(Sm3dlPicaDrawSubmission &submission,
+                                        uint64_t drawGlobalCert,
                                         std::string *error);
     bool CaptureGeometryResource(
         Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
-        uint32_t firstElement, size_t byteCount,
+        uint32_t firstElement, size_t byteCount, uint64_t drawGlobalCert,
         Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
         std::string *error, GeometrySnapshotCacheEntry **entry = nullptr);
     bool SubmitDrawLocked(
@@ -906,6 +907,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     void FlushStagedDrawsLocked();
     void UpdatePendingFlagLocked() noexcept;
     bool CaptureTextureResources(Sm3dlPicaDrawSubmission &submission,
+                                 uint64_t drawGlobalCert,
                                  std::string *error);
 
     static constexpr uint8_t kOverrideViewport = 1U << 0U;

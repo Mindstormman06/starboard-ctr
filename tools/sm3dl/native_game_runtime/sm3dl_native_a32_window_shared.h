@@ -369,6 +369,16 @@ struct NativeControlPollingState {
   std::array<float, 2> DevPadRightStick{};
   bool DevPadLeftShoulder = false;
   bool DevPadRightShoulder = false;
+  uint64_t CachedConfigRevision = 0U;
+  Sm3dlNativeGame::NativeControlConfig CachedBaseConfig{};
+  Sm3dlNativeGame::NativeControlConfig CachedEffectiveConfig{};
+  bool CachedSdlValid = false;
+  uint64_t CachedSdlDeviceRevision = 0U;
+  SDL_GameController *CachedSdlController = nullptr;
+  int32_t CachedSdlInstanceId = -1;
+  int32_t CachedSdlTouchpadCount = 0;
+  bool CachedSdlHasSelectedDevice = false;
+  Sm3dlNativeGame::NativeControlDeviceDescriptor CachedSdlSelectedDevice{};
 };
 
 bool ExecuteNativeCandidate(uint32_t pc, sm3dl::recomp::a32::GuestState &state,

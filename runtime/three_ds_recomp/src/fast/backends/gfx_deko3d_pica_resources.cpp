@@ -1154,8 +1154,9 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         const size_t send = PicaGlUniformTrim::SendBytes(mUniformTrim, usedBytes, bytes.size());
         const uint32_t maxBind = PicaUniformBindBytes(bytes.size());
         size = std::min<uint32_t>(maxBind, PicaUniformBindBytes(std::max<size_t>(send, 1U)));
+        typename PicaUniformDedupCache<Slots, MaxBytes, OverflowMaxBytes>::ProbeWords probes{};
         if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size, multiSlot,
-                                        /*allowPrefixScan=*/false);
+                                        /*allowPrefixScan=*/false, &probes);
             hit.Found) {
             address = hit.Address;
             size = hit.BoundSize;
@@ -1172,7 +1173,8 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
             std::memcpy(stream.Cpu, bytes.data(), copy);
         }
         address = stream.Gpu;
-        cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy, multiSlot);
+        cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy, multiSlot,
+                       copy == send ? &probes : nullptr);
         ++mStats.UniformUploads;
         mStats.UniformBytes += copy;
         return true;

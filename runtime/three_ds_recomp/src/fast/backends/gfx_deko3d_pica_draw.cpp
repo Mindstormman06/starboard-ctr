@@ -23,6 +23,10 @@
 #include "gfx_opengl_pica_scale.h"
 #include "fast/backends/gl_pica_dynamic_scale.h"
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #include <switch.h>
 
 #include <algorithm>
@@ -576,15 +580,34 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
     const bool syncCheck = mDevice.SyncCheck();
     const uint64_t shadersLoadedBefore = syncCheck ? mShaders.Stats().Loaded : 0U;
     PicaProgram program;
-    const bool canReuseLastProgram =
-        mLastProgramCache.Valid && mPendingVertexStages.empty() && mPendingFragmentStages.empty() &&
-        mLastProgramCache.DepthOnly == draw.DepthOnly &&
-        !draw.VertexShaderSource.empty() && draw.VertexShaderSourceIdentity.Available() &&
-        mLastProgramCache.VertexId == draw.VertexShaderSourceIdentity &&
-        (draw.DepthOnly || (!draw.FragmentShaderSource.empty() && draw.FragmentShaderSourceIdentity.Available() &&
-                            mLastProgramCache.FragmentId == draw.FragmentShaderSourceIdentity));
-    if (canReuseLastProgram) {
-        program = mLastProgramCache.Program;
+    const bool stagesSteady = mPendingVertexStages.empty() && mPendingFragmentStages.empty();
+    const bool hasIds = stagesSteady && !draw.VertexShaderSource.empty() &&
+                        draw.VertexShaderSourceIdentity.Available() &&
+                        (draw.DepthOnly ||
+                         (!draw.FragmentShaderSource.empty() && draw.FragmentShaderSourceIdentity.Available()));
+    const auto matchesProgramEntry = [&](const LastProgramCache& entry) noexcept {
+        return entry.Valid && entry.DepthOnly == draw.DepthOnly &&
+               entry.VertexId == draw.VertexShaderSourceIdentity &&
+               (draw.DepthOnly || entry.FragmentId == draw.FragmentShaderSourceIdentity);
+    };
+    bool programCached = false;
+    if (hasIds) {
+        if (matchesProgramEntry(mLastProgramCache)) {
+            program = mLastProgramCache.Program;
+            programCached = true;
+        } else {
+            const size_t l1Idx = ProgramL1Index(
+                draw.VertexShaderSourceIdentity.Id,
+                draw.DepthOnly ? 0ULL : draw.FragmentShaderSourceIdentity.Id, draw.DepthOnly);
+            const auto& slot = mProgramL1[l1Idx];
+            if (matchesProgramEntry(slot)) {
+                program = slot.Program;
+                mLastProgramCache = slot;
+                programCached = true;
+            }
+        }
+    }
+    if (programCached) {
         if (draw.DepthOnly) {
             ++mCounters.PicaDepthOnlyDraws;
         } else {
@@ -592,15 +615,16 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         }
     } else {
         program = ResolvePicaProgram(draw);
-        if (program.Vertex != nullptr && program.Fragment != nullptr &&
-            mPendingVertexStages.empty() && mPendingFragmentStages.empty() &&
-            draw.VertexShaderSourceIdentity.Available() &&
-            (draw.DepthOnly || (draw.FragmentShaderSourceIdentity.Available() &&
-                                program.Pick == Deko3d::PicaProgramPick::Specialized))) {
-            mLastProgramCache = {true, draw.DepthOnly, draw.VertexShaderSourceIdentity,
-                                 draw.DepthOnly ? Renderer3ds::PicaShaderSourceIdentity{}
-                                                : draw.FragmentShaderSourceIdentity,
-                                 program};
+        if (program.Vertex != nullptr && program.Fragment != nullptr && hasIds &&
+            (draw.DepthOnly || program.Pick == Deko3d::PicaProgramPick::Specialized)) {
+            const LastProgramCache entry{true, draw.DepthOnly, draw.VertexShaderSourceIdentity,
+                                         draw.DepthOnly ? Renderer3ds::PicaShaderSourceIdentity{}
+                                                        : draw.FragmentShaderSourceIdentity,
+                                         program};
+            mLastProgramCache = entry;
+            const size_t l1Idx = ProgramL1Index(
+                entry.VertexId.Id, draw.DepthOnly ? 0ULL : entry.FragmentId.Id, draw.DepthOnly);
+            mProgramL1[l1Idx] = entry;
         }
     }
     if (program.Vertex == nullptr || program.Fragment == nullptr) {
@@ -702,7 +726,23 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
             mWideViewportCache.TargetWidth == target.Extent.Width &&
             mWideViewportCache.TargetHeight == target.Extent.Height &&
             mWideViewportCache.Scale == scale && mWideViewportCache.ScaleY == target.Extent.ScaleY &&
-            (!hasProj || std::memcmp(mWideViewportCache.ProjBytes.data(), rawProj, 64U) == 0);
+            (!hasProj || [&]() noexcept {
+                const uint8_t* a = mWideViewportCache.ProjBytes.data();
+                const uint8_t* b = rawProj;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+                const uint32x4_t d0 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a)),
+                                                vld1q_u32(reinterpret_cast<const uint32_t*>(b)));
+                const uint32x4_t d1 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + 16U)),
+                                                vld1q_u32(reinterpret_cast<const uint32_t*>(b + 16U)));
+                const uint32x4_t d2 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + 32U)),
+                                                vld1q_u32(reinterpret_cast<const uint32_t*>(b + 32U)));
+                const uint32x4_t d3 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + 48U)),
+                                                vld1q_u32(reinterpret_cast<const uint32_t*>(b + 48U)));
+                return vmaxvq_u32(vorrq_u32(vorrq_u32(d0, d1), vorrq_u32(d2, d3))) == 0U;
+#else
+                return std::memcmp(a, b, 64U) == 0;
+#endif
+            }());
         if (wideHit) {
             viewport = mWideViewportCache.Viewport;
             scissor = mWideViewportCache.Scissor;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -86,8 +88,13 @@ class ConnectedPhysicalDeviceManager {
     /** @brief Re-scans gamepads while retaining handles for still-connected devices. */
     void RefreshConnectedSDLGamepads();
 
+    [[nodiscard]] uint64_t GetDeviceRevision() const noexcept {
+        return mDeviceRevision.load(std::memory_order_acquire);
+    }
+
   private:
     bool mInitialized = false;
+    std::atomic<uint64_t> mDeviceRevision{1};
     std::unordered_map<int32_t, SDL_GameController*> mConnectedSDLGamepads;
     std::unordered_map<int32_t, std::string> mConnectedSDLGamepadNames;
     std::unordered_map<uint8_t, std::unordered_set<int32_t>> mIgnoredInstanceIds;

@@ -163,39 +163,105 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
 #endif
   }();
   if (directPoll) SDL_GameControllerUpdate();
-  auto config = controls.Snapshot().Config;
+  const uint64_t configRev = controls.RevisionFast();
+  const bool configChanged = pollingState.CachedConfigRevision != configRev;
+  if (configChanged) {
+    const auto snapshot = controls.Snapshot();
+    pollingState.CachedBaseConfig = snapshot.Config;
+    pollingState.CachedConfigRevision = snapshot.Revision;
+  }
   NativeControlHostInputState host;
   if (hostGuiVisible) pollingState.PendingInputSeconds = 0.0;
   host.SamplePeriodSeconds = ThreeDsRecomp::Input::ConsumeInputPeriod(
       samplePeriodSeconds, guestRefreshWillConsume || hostGuiVisible, pollingState.PendingInputSeconds);
-  ThreeDsRecomp::Input::SdlControllerSelection selectedController;
+  SDL_GameController *selectedPad = nullptr;
+  int32_t selectedInstanceId = -1;
   auto *context = Ship::Context::GetRawInstance();
   auto controlDeck = context != nullptr ? context->GetControlDeck() : nullptr;
-  if (controlDeck != nullptr) {
-    auto devices = controlDeck->GetConnectedPhysicalDeviceManager();
+  auto devices = controlDeck != nullptr ? controlDeck->GetConnectedPhysicalDeviceManager() : nullptr;
+  const uint64_t sdlDeviceRev = devices != nullptr ? devices->GetDeviceRevision() : 0U;
+  bool devicesChanged =
+      !pollingState.CachedSdlValid || configChanged ||
+      pollingState.CachedSdlDeviceRevision != sdlDeviceRev ||
+      (pollingState.CachedSdlController != nullptr &&
+       SDL_GameControllerGetAttached(pollingState.CachedSdlController) != SDL_TRUE);
+  if (devicesChanged) {
+    ThreeDsRecomp::Input::SdlControllerSelection selectedController;
     if (devices != nullptr) {
+      const auto connected = devices->GetConnectedSDLGamepadsForPort(0);
       selectedController = ThreeDsRecomp::Input::ResolveSdlController(
-          devices->GetConnectedSDLGamepadsForPort(0), config.PreferredControllerGuid,
-          config.PreferredControllerSerial, pollingState.ControllerInstance);
+          connected, pollingState.CachedBaseConfig.PreferredControllerGuid,
+          pollingState.CachedBaseConfig.PreferredControllerSerial,
+          pollingState.ControllerInstance);
     }
+    selectedPad = selectedController.Controller;
+    selectedInstanceId = selectedController.InstanceId;
+    pollingState.CachedSdlController = selectedPad;
+    pollingState.CachedSdlInstanceId = selectedInstanceId;
+    pollingState.CachedSdlDeviceRevision = sdlDeviceRev;
+    const auto selectedDevice = std::find_if(
+        selectedController.Devices.begin(), selectedController.Devices.end(),
+        [](const auto &device) { return device.Selected; });
+    if (selectedDevice != selectedController.Devices.end()) {
+      pollingState.CachedSdlHasSelectedDevice = true;
+      pollingState.CachedSdlSelectedDevice = *selectedDevice;
+      pollingState.CachedSdlTouchpadCount = selectedDevice->TouchpadCount;
+    } else {
+      pollingState.CachedSdlHasSelectedDevice = false;
+      pollingState.CachedSdlSelectedDevice = {};
+      pollingState.CachedSdlTouchpadCount = 0;
+    }
+    pollingState.CachedEffectiveConfig = ControlsForDevice(
+        pollingState.CachedBaseConfig,
+        pollingState.CachedSdlHasSelectedDevice ? &pollingState.CachedSdlSelectedDevice : nullptr);
+    controls.ObserveDevices(std::move(selectedController.Devices));
+    pollingState.CachedSdlValid = true;
+  } else {
+    selectedPad = pollingState.CachedSdlController;
+    selectedInstanceId = pollingState.CachedSdlInstanceId;
   }
-  if (pollingState.ControllerInstance != selectedController.InstanceId) {
+  const auto &config = pollingState.CachedEffectiveConfig;
+  if (pollingState.ControllerInstance != selectedInstanceId) {
     pollingState.RightStickProfile = {};
     pollingState.VirtualMotion.ResetController();
     pollingState.PreviousControllerButtons = pollingState.PendingControllerButtons = 0;
   }
-  pollingState.ControllerInstance = selectedController.InstanceId;
+  pollingState.ControllerInstance = selectedInstanceId;
+  const int16_t triggerThreshold = static_cast<int16_t>(
+      32767 * std::clamp(config.TriggerDeadZonePercent, 0, 95) / 100);
+  // Read all SDL controller buttons and stick axes once per poll instead of
+  // re-entering SDL's joystick lock across menu, bindings, sample, and dev pad.
+  const bool padAttached =
+      selectedPad != nullptr && SDL_GameControllerGetAttached(selectedPad) == SDL_TRUE;
+  uint32_t rawPadButtons = 0U;
+  int16_t rawLeftX = 0, rawLeftY = 0, rawRightX = 0, rawRightY = 0;
+  if (padAttached) {
+    for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 32; ++i) {
+      if (SDL_GameControllerGetButton(selectedPad, static_cast<SDL_GameControllerButton>(i)) != 0) {
+        rawPadButtons |= uint32_t{1U} << i;
+      }
+    }
+    if (SDL_GameControllerGetAxis(selectedPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > triggerThreshold) {
+      rawPadButtons |= uint32_t{1U} << 30;
+    }
+    if (SDL_GameControllerGetAxis(selectedPad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > triggerThreshold) {
+      rawPadButtons |= uint32_t{1U} << 31;
+    }
+    rawLeftX = SDL_GameControllerGetAxis(selectedPad, SDL_CONTROLLER_AXIS_LEFTX);
+    rawLeftY = SDL_GameControllerGetAxis(selectedPad, SDL_CONTROLLER_AXIS_LEFTY);
+    rawRightX = SDL_GameControllerGetAxis(selectedPad, SDL_CONTROLLER_AXIS_RIGHTX);
+    rawRightY = SDL_GameControllerGetAxis(selectedPad, SDL_CONTROLLER_AXIS_RIGHTY);
+  }
   // In-game settings menu (sm3dl_native_settings_menu_runtime.h): both
   // stick buttons held for half a second open and close it (F3 on the
   // desktop). It takes the place of the upstream debug-menu toggle, which
   // drew nothing on this port. While it is open the game sees host UI (no
   // buttons, sticks or touch) and the pad drives the menu.
   {
-    SDL_GameController *pad = selectedController.Controller;
     Sm3dlNativeGame::SettingsMenu::Buttons menuButtons;
-    if (pad != nullptr) {
-      const auto held = [pad](SDL_GameControllerButton button) {
-        return SDL_GameControllerGetButton(pad, button) != 0;
+    if (padAttached) {
+      const auto held = [rawPadButtons](SDL_GameControllerButton button) noexcept {
+        return (rawPadButtons & (uint32_t{1U} << static_cast<int>(button))) != 0U;
       };
       menuButtons.L3 = held(SDL_CONTROLLER_BUTTON_LEFTSTICK);
       menuButtons.R3 = held(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
@@ -206,7 +272,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
       // The left stick moves the selection too (the owner's report of
       // 2026-12-01): past half of its travel, released under 30%.
       static int stickDirection = 0;
-      const int axis = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+      const int axis = rawLeftY;
       const int engage = 32767 / 2;
       const int release = 32767 * 3 / 10;
       if (axis <= -engage) stickDirection = -1;
@@ -237,25 +303,18 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   const bool keyboardCaptured = hostGuiVisible || io.WantCaptureKeyboard;
   const bool mouseCaptured = hostGuiVisible;
 
-  const auto selectedDevice = std::find_if(selectedController.Devices.begin(), selectedController.Devices.end(),
-      [](const auto& device) { return device.Selected; });
-  config = ControlsForDevice(config, selectedDevice != selectedController.Devices.end() ? &*selectedDevice : nullptr);
-  controls.ObserveDevices(std::move(selectedController.Devices));
-
-  const int16_t triggerThreshold = static_cast<int16_t>(
-      32767 * std::clamp(config.TriggerDeadZonePercent, 0, 95) / 100);
   class LusHostButtonSource final
       : public ThreeDsRecomp::Input::HostButtonSource {
    public:
     LusHostButtonSource(Fast::Fast3dWindow &window,
                         bool keyboardCaptured,
                         bool mouseCaptured,
-                        SDL_GameController *controller,
-                        int16_t triggerThreshold,
+                        bool padActive,
+                        uint32_t rawButtons,
                         uint32_t tapMask = 0U)
         : mWindow(window), mKeyboardCaptured(keyboardCaptured),
-          mMouseCaptured(mouseCaptured), mController(controller),
-          mTriggerThreshold(triggerThreshold), mTapMask(tapMask) {}
+          mMouseCaptured(mouseCaptured), mPadActive(padActive),
+          mRawButtons(rawButtons), mTapMask(tapMask) {}
 
     bool IsKeyboardKeyHeld(
         NativeKeyboardKey key) const noexcept override {
@@ -271,29 +330,36 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
 
     bool IsGamepadButtonHeld(
         NativeGamepadButton binding) const noexcept override {
+      if (!mPadActive) return false;
+      bool held = false;
+      if (binding == NativeGamepadButton::LeftTrigger) {
+        held = (mRawButtons & (uint32_t{1U} << 30)) != 0U;
+      } else if (binding == NativeGamepadButton::RightTrigger) {
+        held = (mRawButtons & (uint32_t{1U} << 31)) != 0U;
+      } else {
+        const int idx = static_cast<int>(binding);
+        held = idx >= 0 && idx <= static_cast<int>(NativeGamepadButton::DpadRight) &&
+               (mRawButtons & (uint32_t{1U} << idx)) != 0U;
+      }
       // A press SDL reported since the last consumed poll counts once, also
       // when the button was let go before this poll (ControllerTapLatch).
-      return ThreeDsRecomp::Input::IsSdlControllerButtonHeld(mController, binding, mTriggerThreshold) ||
-             (mController != nullptr &&
-              Sm3dlNativeGame::ControllerTapLatch::Has(mTapMask, static_cast<int>(binding)));
+      return held || Sm3dlNativeGame::ControllerTapLatch::Has(mTapMask, static_cast<int>(binding));
     }
 
    private:
     Fast::Fast3dWindow &mWindow;
     bool mKeyboardCaptured = false;
     bool mMouseCaptured = false;
-    SDL_GameController *mController = nullptr;
-    int16_t mTriggerThreshold = 0;
+    bool mPadActive = false;
+    uint32_t mRawButtons = 0U;
     uint32_t mTapMask = 0U;
   };
   // Remapping observes the same physical source, before gameplay's device and
   // UI filters. It works even for a currently disabled device.
-  LusHostButtonSource rawButtonSource(window, false, false,
-      selectedController.Controller,
-      triggerThreshold);
   if (hostGuiVisible) {
+    LusHostButtonSource rawButtonSource(window, false, false, padAttached, rawPadButtons);
     controls.ObserveBindingCapture(rawButtonSource, window.IsKeyDown(Ship::LUS_KB_ESCAPE));
-  } else {
+  } else if (controls.HasActiveBindingCaptureFast()) {
     const auto phase = controls.BindingCaptureStatus().Phase;
     if (phase != ThreeDsRecomp::Input::BindingCapturePhase::Idle &&
         phase != ThreeDsRecomp::Input::BindingCapturePhase::Cancelled)
@@ -304,7 +370,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
     static std::once_flag tapWatchInstalled;
     std::call_once(tapWatchInstalled, [] { SDL_AddEventWatch(&ObserveControllerTapEvent, nullptr); });
     auto &taps = ControllerTaps();
-    taps.SetController(selectedController.InstanceId, triggerThreshold);
+    taps.SetController(selectedInstanceId, triggerThreshold);
     // Taken (and cleared) only by a poll that a guest refresh consumes; host
     // UI drops them.
     tapMask = guestRefreshWillConsume || hostGuiVisible ? taps.Take() : taps.Peek();
@@ -312,8 +378,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   }
   LusHostButtonSource buttonSource(
       window, keyboardCaptured, mouseCaptured,
-      !hostGuiVisible ? selectedController.Controller : nullptr,
-      triggerThreshold, tapMask);
+      !hostGuiVisible && padAttached, rawPadButtons, tapMask);
   const ThreeDsRecomp::Input::HostDeviceEnablement enabledDevices{
       config.KeyboardEnabled,
       config.MouseEnabled,
@@ -341,10 +406,29 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
     }
   }
 
-  ThreeDsRecomp::Input::SampleSdlController(
-      config.ControllerEnabled ? selectedController.Controller : nullptr, host, !hostGuiVisible,
-      config.ControllerTouchpadEnabled ? config.ControllerTouchpadIndex : -1, triggerThreshold);
-  controls.ObserveMotion(host.ControllerMotion);
+  const bool wantTouchpad =
+      config.ControllerTouchpadEnabled && pollingState.CachedSdlTouchpadCount > 0;
+  if (config.ControllerEnabled && padAttached && !wantTouchpad) {
+    ThreeDsRecomp::Input::SampleSdlController(
+        selectedPad, host, false, -1, triggerThreshold);
+    if (!hostGuiVisible) {
+      const auto invertAxis = [](int16_t value) noexcept {
+        return static_cast<int16_t>(std::clamp(-static_cast<int32_t>(value), -32767, 32767));
+      };
+      host.ControllerButtons = rawPadButtons;
+      host.LeftStickX = rawLeftX;
+      host.LeftStickY = invertAxis(rawLeftY);
+      host.RightStickX = rawRightX;
+      host.RightStickY = invertAxis(rawRightY);
+    }
+  } else {
+    ThreeDsRecomp::Input::SampleSdlController(
+        config.ControllerEnabled ? selectedPad : nullptr, host, !hostGuiVisible,
+        wantTouchpad ? config.ControllerTouchpadIndex : -1, triggerThreshold);
+  }
+  if (hostGuiVisible || controls.IsCalibrationActiveFast()) {
+    controls.ObserveMotion(host.ControllerMotion);
+  }
   pollingState.PendingControllerButtons |= host.ControllerButtons & ~pollingState.PreviousControllerButtons;
   pollingState.PreviousControllerButtons = host.ControllerButtons;
   if (guestRefreshWillConsume) {
@@ -383,20 +467,19 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   pollingState.DevMouseDeltaY += mouseDelta.y;
   pollingState.DevMouseRightHeld = window.GetMouseState(Ship::LUS_MOUSE_BTN_RIGHT);
   {
-    SDL_GameController *pad = selectedController.Controller;
-    const auto axis = [&](SDL_GameControllerAxis which, float sign) {
-      if (pad == nullptr) return 0.0F;
-      const float value = static_cast<float>(SDL_GameControllerGetAxis(pad, which)) / 32767.0F * sign;
+    const auto axis = [&](int16_t raw, float sign) noexcept {
+      if (!padAttached) return 0.0F;
+      const float value = static_cast<float>(raw) / 32767.0F * sign;
       constexpr float kDeadZone = 0.2F;
       return std::abs(value) < kDeadZone ? 0.0F
           : std::clamp((value - std::copysign(kDeadZone, value)) / (1.0F - kDeadZone), -1.0F, 1.0F);
     };
-    pollingState.DevPadLeftStick = {axis(SDL_CONTROLLER_AXIS_LEFTX, 1.0F), axis(SDL_CONTROLLER_AXIS_LEFTY, -1.0F)};
-    pollingState.DevPadRightStick = {axis(SDL_CONTROLLER_AXIS_RIGHTX, 1.0F), axis(SDL_CONTROLLER_AXIS_RIGHTY, -1.0F)};
+    pollingState.DevPadLeftStick = {axis(rawLeftX, 1.0F), axis(rawLeftY, -1.0F)};
+    pollingState.DevPadRightStick = {axis(rawRightX, 1.0F), axis(rawRightY, -1.0F)};
     pollingState.DevPadLeftShoulder =
-        pad != nullptr && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
+        padAttached && (rawPadButtons & (uint32_t{1U} << SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) != 0U;
     pollingState.DevPadRightShoulder =
-        pad != nullptr && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) != 0;
+        padAttached && (rawPadButtons & (uint32_t{1U} << SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) != 0U;
   }
   if (gameplayMouseOwned && !mouseCaptureChanged) {
     pollingState.PendingMouseDeltaX += mouseDelta.x;

@@ -124,6 +124,9 @@ void GfxRenderingAPIDeko3d::Shutdown() {
         mVertexStages.Clear();
         mFragmentStages.Clear();
         mLastProgramCache.Valid = false;
+        for (auto& slot : mProgramL1) {
+            slot.Valid = false;
+        }
         mWideViewportCache.Valid = false;
         mLastProjectionValid = false;
         mTargets.Shutdown();

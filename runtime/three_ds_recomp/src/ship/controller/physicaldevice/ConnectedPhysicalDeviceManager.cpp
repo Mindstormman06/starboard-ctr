@@ -65,6 +65,7 @@ void ConnectedPhysicalDeviceManager::Shutdown() {
     mConnectedSDLGamepads.clear();
     mConnectedSDLGamepadNames.clear();
     mIgnoredInstanceIds.clear();
+    mDeviceRevision.fetch_add(1U, std::memory_order_release);
 }
 
 std::unordered_map<int32_t, SDL_GameController*>
@@ -89,15 +90,18 @@ std::unordered_set<int32_t> ConnectedPhysicalDeviceManager::GetIgnoredInstanceId
 }
 
 bool ConnectedPhysicalDeviceManager::PortIsIgnoringInstanceId(uint8_t portIndex, int32_t instanceId) {
-    return GetIgnoredInstanceIdsForPort(portIndex).contains(instanceId);
+    const auto it = mIgnoredInstanceIds.find(portIndex);
+    return it != mIgnoredInstanceIds.end() && it->second.contains(instanceId);
 }
 
 void ConnectedPhysicalDeviceManager::IgnoreInstanceIdForPort(uint8_t portIndex, int32_t instanceId) {
     mIgnoredInstanceIds[portIndex].insert(instanceId);
+    mDeviceRevision.fetch_add(1U, std::memory_order_release);
 }
 
 void ConnectedPhysicalDeviceManager::UnignoreInstanceIdForPort(uint8_t portIndex, int32_t instanceId) {
     mIgnoredInstanceIds[portIndex].erase(instanceId);
+    mDeviceRevision.fetch_add(1U, std::memory_order_release);
 }
 
 void ConnectedPhysicalDeviceManager::HandlePhysicalDeviceConnect(int32_t sdlDeviceIndex) {
@@ -112,6 +116,7 @@ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
     if (SDL_WasInit(SDL_INIT_GAMECONTROLLER) == 0) {
         return;
     }
+    bool changed = false;
     for (auto iterator = mConnectedSDLGamepads.begin(); iterator != mConnectedSDLGamepads.end();) {
         if (SDL_GameControllerGetAttached(iterator->second) == SDL_TRUE) {
             ++iterator;
@@ -124,6 +129,7 @@ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
             ignored.erase(id);
         }
         iterator = mConnectedSDLGamepads.erase(iterator);
+        changed = true;
     }
     static SDL_JoystickGUID sZeroGuid;
 
@@ -178,10 +184,14 @@ void ConnectedPhysicalDeviceManager::RefreshConnectedSDLGamepads() {
 
         mConnectedSDLGamepads[instanceId] = gamepad;
         mConnectedSDLGamepadNames[instanceId] = gamepadName;
+        changed = true;
 
         for (uint8_t port = 1; port < 4; port++) {
             mIgnoredInstanceIds[port].insert(instanceId);
         }
+    }
+    if (changed) {
+        mDeviceRevision.fetch_add(1U, std::memory_order_release);
     }
 }
 } // namespace Ship

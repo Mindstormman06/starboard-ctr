@@ -14,6 +14,7 @@ struct SceneEnvironmentTime {
   uint32_t Owner = 0; // PlayState identity, for discontinuities.
   std::optional<SceneEnvironmentGroup> Group; // Authored headers, latched per scene visit by the owner.
   uint64_t AuthoredScene = 0; // Scene resource + selected setup; independent of room changes.
+  bool operator==(const SceneEnvironmentTime &) const = default;
 };
 
 // EUR Environment_Update (0045DD50), table 00531EFC: nine 6-byte

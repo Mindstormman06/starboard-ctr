@@ -367,6 +367,15 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         Renderer3ds::PicaShaderSourceIdentity FragmentId{};
         PicaProgram Program{};
     } mLastProgramCache;
+    static constexpr size_t kProgramL1Slots = 64U;
+    std::array<LastProgramCache, kProgramL1Slots> mProgramL1{};
+    static size_t ProgramL1Index(uint64_t vertexId, uint64_t fragmentId, bool depthOnly) noexcept {
+        uint64_t h = vertexId ^ (fragmentId * 0x9E3779B97F4A7C15ULL) ^ (depthOnly ? 0x517CC1B727220A95ULL : 0ULL);
+        h ^= h >> 33U;
+        h *= 0xFF51AFD7ED558CCDULL;
+        h ^= h >> 33U;
+        return static_cast<size_t>(h) & (kProgramL1Slots - 1U);
+    }
     Deko3dDrawStateCache mDrawState;
     // GPU marks: the draws recorded since the last mark tested stencil
     // (Deko3d::Device::GpuMark::Stencil). MarkDrawRun closes the run.

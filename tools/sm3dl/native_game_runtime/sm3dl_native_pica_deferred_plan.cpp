@@ -95,7 +95,7 @@ void Sm3dlPicaDeferredPlanBuilder::BatchRecycler::operator()(
         }
     }
     batch->Status.clear();
-    batch->Published = false;
+    batch->Published.store(false, std::memory_order_relaxed);
     batch->WorkerCompleted.store(false, std::memory_order_relaxed);
     batch->Builder = nullptr;
     Pool->Live.fetch_sub(1U, std::memory_order_relaxed);
@@ -125,7 +125,7 @@ Sm3dlPicaDeferredPlanBuilder::BeginBatch(
     std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch(storage.release(),
                                                       BatchRecycler{mPool});
     batch->Builder = this;
-    batch->Published = false;
+    batch->Published.store(false, std::memory_order_relaxed);
     batch->WorkerCompleted.store(false, std::memory_order_relaxed);
     batch->PlaceholderCount = 0U;
     // The recycled vector is empty and keeps its capacity: the submission
@@ -209,17 +209,9 @@ void Sm3dlPicaDeferredPlanBuilder::Publish(
         return;
     }
     mDeferredDraws.fetch_add(batch->PlaceholderCount, std::memory_order_relaxed);
-    {
-        // Ownership barrier: everything the guest thread wrote into the batch
-        // happens before any build of it.
-        std::unique_lock buildLock(mBuildMutex, std::defer_lock);
-        if (!buildLock.try_lock()) {
-            mConsumerWaiting.fetch_add(1U, std::memory_order_relaxed);
-            buildLock.lock();
-            mConsumerWaiting.fetch_sub(1U, std::memory_order_relaxed);
-        }
-        batch->Published = true;
-    }
+    // Ownership barrier: everything the guest thread wrote into the batch
+    // happens before any worker or consumer build/resolution of it.
+    batch->Published.store(true, std::memory_order_release);
     if (!mWorker) {
         return;
     }
@@ -593,7 +585,8 @@ class DeferredPlanResolver {
             auto& batch = *slot.Batch;
             const size_t index = slot.Index;
             ++mResolved;
-            if (index >= batch.Status.size() || !batch.Published) {
+            if (index >= batch.Status.size() ||
+                !batch.Published.load(std::memory_order_acquire)) {
                 SetError(error, "native PICA deferred plan was never published");
                 return false;
             }
@@ -694,15 +687,14 @@ class DeferredPlanResolver {
                 return false;
             }
         }
-        // Keep the batch alive past lock release so BatchRecycler never runs
-        // under mBuildMutex.
+        // Keep the batch alive until every aliasing placeholder has been
+        // cleared and swapped out. WorkerCompleted (acquire above) guarantees
+        // WorkerLoop finished every slot and will never access this batch
+        // again, so whole-batch resolution needs no mBuildMutex lock.
         std::shared_ptr<const Sm3dlPicaDeferredPlanSlot> keeper = firstSlot;
-        Sm3dlPicaDeferredPlanBuilder* const builder = batch->Builder;
-        std::unique_lock<std::mutex> lock(builder->mBuildMutex, std::defer_lock);
-        builder->LockBuild(lock, builder->mConsumerLockWaits,
-                           builder->mConsumerLockWaitNanoseconds, true);
         bool canSwap =
-            batch->Published && batch->PlaceholderCount == count &&
+            batch->Published.load(std::memory_order_acquire) &&
+            batch->PlaceholderCount == count &&
             batch->Status.size() >= count && batch->Plans.size() >= count &&
             (!needIdentities || batch->StrictIdentities.size() >= count);
         if (canSwap) {
@@ -725,8 +717,6 @@ class DeferredPlanResolver {
                 frame.StrictDrawIdentities.swap(batch->StrictIdentities);
             }
         }
-        lock.unlock();
-        builder->mConsumerLocks.fetch_add(1U, std::memory_order_relaxed);
         keeper.reset();
         if (!canSwap) {
             return false;
@@ -758,7 +748,8 @@ class DeferredPlanResolver {
             return false;
         }
         const size_t index = slot.Index;
-        if (index >= batch.Status.size() || !batch.Published) {
+        if (index >= batch.Status.size() ||
+            !batch.Published.load(std::memory_order_acquire)) {
             SetError(error, "native PICA deferred plan was never published");
             okOut = false;
             return true;

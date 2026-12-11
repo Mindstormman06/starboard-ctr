@@ -41,7 +41,7 @@ struct Sm3dlPicaDeferredPlanBatch {
     std::vector<uint64_t> StrictIdentities;
     std::vector<SlotStatus> Status;
     std::vector<std::string> Errors;
-    bool Published = false;
+    std::atomic<bool> Published{false};
     // Set once by WorkerLoop when every slot of the batch has been visited;
     // lets ResolveSm3dlPicaDeferredVisualFrame take the whole-vector swap fast
     // path without contending on mBuildMutex while the worker is still building.

@@ -857,6 +857,7 @@ bool NativeControlConfigRuntime::Preview(const NativeControlConfig& config,
   }
   mConfig = std::move(normalized);
   ++mRevision;
+  mRevisionAtomic.store(mRevision, std::memory_order_release);
   return true;
 }
 
@@ -884,6 +885,7 @@ bool NativeControlConfigRuntime::Reload(std::string* error) {
   std::scoped_lock lock(mMutex);
   mConfig = std::move(loaded);
   ++mRevision;
+  mRevisionAtomic.store(mRevision, std::memory_order_release);
   return true;
 }
 
@@ -900,6 +902,7 @@ void NativeControlConfigRuntime::ObserveDevices(
   };
   if (mCalibration.Active && selected(mDevices) != selected(devices)) {
     mCalibration.Active = false;
+    mCalibrationActiveAtomic.store(false, std::memory_order_release);
     mCalibration.Error = "Calibration cancelled: selected controller changed or disconnected";
     mCalibrationSamples.Reset();
   }
@@ -940,8 +943,10 @@ void NativeControlConfigRuntime::ObserveMotion(
     mConfig.AccelerometerNeutral = mean.AccelerometerValid
         ? mean.Accelerometer : std::array<float, 3>{0.0F, -1.0F, 0.0F};
     mCalibration.Active = false;
+    mCalibrationActiveAtomic.store(false, std::memory_order_release);
     mCalibration.LastCalibrationSucceeded = true;
     ++mRevision;
+    mRevisionAtomic.store(mRevision, std::memory_order_release);
     completed = mConfig;
     saveCompleted = Persistent() && mCalibration.LastCalibrationSucceeded;
   }
@@ -958,6 +963,7 @@ void NativeControlConfigRuntime::BeginMotionCalibration() noexcept {
   std::scoped_lock lock(mMutex);
   mCalibration = {};
   mCalibration.Active = true;
+  mCalibrationActiveAtomic.store(true, std::memory_order_release);
   mCalibration.SamplesRequired = ThreeDsRecomp::Input::MotionCalibrationAccumulator::SamplesRequired;
   mCalibrationSamples.Reset();
 }
@@ -965,6 +971,7 @@ void NativeControlConfigRuntime::BeginMotionCalibration() noexcept {
 void NativeControlConfigRuntime::CancelMotionCalibration() noexcept {
   std::scoped_lock lock(mMutex);
   mCalibration.Active = false;
+  mCalibrationActiveAtomic.store(false, std::memory_order_release);
 }
 
 bool NativeControlConfigRuntime::ResetMotionCalibration(std::string* error) {
@@ -980,6 +987,7 @@ bool NativeControlConfigRuntime::ResetMotionCalibration(std::string* error) {
   if (!Apply(reset, error)) return false;
   std::scoped_lock lock(mMutex);
   mCalibration = {};
+  mCalibrationActiveAtomic.store(false, std::memory_order_release);
   mCalibrationSamples.Reset();
   return true;
 }
@@ -987,16 +995,23 @@ bool NativeControlConfigRuntime::ResetMotionCalibration(std::string* error) {
 void NativeControlConfigRuntime::BeginBindingCapture(ThreeDsRecomp::Input::BindingDevice device) {
   std::scoped_lock lock(mMutex);
   mBindingCapture.Begin(device);
+  mBindingCaptureActiveAtomic.store(true, std::memory_order_release);
 }
 
 void NativeControlConfigRuntime::CancelBindingCapture() {
   std::scoped_lock lock(mMutex);
   mBindingCapture.Cancel();
+  mBindingCaptureActiveAtomic.store(false, std::memory_order_release);
 }
 
 void NativeControlConfigRuntime::ObserveBindingCapture(const ThreeDsRecomp::Input::HostButtonSource& source, bool cancel) {
   std::scoped_lock lock(mMutex);
   mBindingCapture.Observe(source, cancel);
+  const auto phase = mBindingCapture.Snapshot().Phase;
+  mBindingCaptureActiveAtomic.store(
+      phase != ThreeDsRecomp::Input::BindingCapturePhase::Idle &&
+          phase != ThreeDsRecomp::Input::BindingCapturePhase::Cancelled,
+      std::memory_order_release);
 }
 
 ThreeDsRecomp::Input::BindingCaptureSnapshot NativeControlConfigRuntime::BindingCaptureStatus() const {

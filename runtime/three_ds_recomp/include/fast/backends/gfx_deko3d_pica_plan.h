@@ -24,6 +24,10 @@
 #include <string_view>
 #include <vector>
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace Fast::Deko3d {
 
 // ---- samplers -------------------------------------------------------------
@@ -733,6 +737,69 @@ class PicaUniformDedupCache {
         bool Found = false;
     };
 
+    struct ProbeWords {
+        uint64_t Head = 0U;
+        uint64_t Probe = 0U;
+        uint64_t Mid = 0U;
+        uint64_t Tail = 0U;
+        bool Valid = false;
+    };
+
+    [[nodiscard]] static ProbeWords ExtractProbes(const uint8_t* data, size_t len) noexcept {
+        ProbeWords p;
+        p.Valid = true;
+        if (len >= 8U) {
+            std::memcpy(&p.Head, data, 8U);
+            std::memcpy(&p.Tail, data + (len - 8U), 8U);
+            if (len >= 24U) {
+                std::memcpy(&p.Mid, data + ((len >> 1U) & ~size_t{7U}), 8U);
+                if (len >= 40U) {
+                    uint64_t quarter = 0U;
+                    std::memcpy(&quarter, data + ((len >> 2U) & ~size_t{7U}), 8U);
+                    p.Mid ^= std::rotl(quarter, 17);
+                }
+            }
+            if (len >= 88U) {
+                std::memcpy(&p.Probe, data + 80U, 8U);
+            }
+        }
+        return p;
+    }
+
+    [[nodiscard]] static bool UniformBytesEqual(const uint8_t* a, const uint8_t* b, size_t len) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        size_t off = 0U;
+        while (off + 64U <= len) {
+            const uint32x4_t d0 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + off)),
+                                            vld1q_u32(reinterpret_cast<const uint32_t*>(b + off)));
+            const uint32x4_t d1 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + off + 16U)),
+                                            vld1q_u32(reinterpret_cast<const uint32_t*>(b + off + 16U)));
+            const uint32x4_t d2 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + off + 32U)),
+                                            vld1q_u32(reinterpret_cast<const uint32_t*>(b + off + 32U)));
+            const uint32x4_t d3 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + off + 48U)),
+                                            vld1q_u32(reinterpret_cast<const uint32_t*>(b + off + 48U)));
+            if (vmaxvq_u32(vorrq_u32(vorrq_u32(d0, d1), vorrq_u32(d2, d3))) != 0U) {
+                return false;
+            }
+            off += 64U;
+        }
+        while (off + 16U <= len) {
+            const uint32x4_t d = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a + off)),
+                                           vld1q_u32(reinterpret_cast<const uint32_t*>(b + off)));
+            if (vmaxvq_u32(d) != 0U) {
+                return false;
+            }
+            off += 16U;
+        }
+        if (off < len) {
+            return std::memcmp(a + off, b + off, len - off) == 0;
+        }
+        return true;
+#else
+        return std::memcmp(a, b, len) == 0;
+#endif
+    }
+
     PicaUniformDedupCache() noexcept {
         mHash.fill(kEmptyBucket);
         mSlotPos.fill(kEmptyBucket);
@@ -759,7 +826,8 @@ class PicaUniformDedupCache {
 
     [[nodiscard]] Match Find(uint64_t frame, uint64_t invalidAddress, size_t blockBytes,
                              std::span<const uint8_t> bytes, size_t send, uint32_t size,
-                             bool multiSlot = true, bool allowPrefixScan = true) noexcept {
+                             bool multiSlot = true, bool allowPrefixScan = true,
+                             ProbeWords* probesOut = nullptr) noexcept {
         if (send > bytes.size()) {
             return {};
         }
@@ -778,25 +846,14 @@ class PicaUniformDedupCache {
                 return {};
             }
         }
-        uint64_t headB = 0U;
-        uint64_t probeB = 0U;
-        uint64_t midB = 0U;
-        uint64_t tailB = 0U;
-        if (send >= 8U) {
-            std::memcpy(&headB, bytes.data(), 8U);
-            std::memcpy(&tailB, bytes.data() + (send - 8U), 8U);
-            if (send >= 24U) {
-                std::memcpy(&midB, bytes.data() + ((send >> 1U) & ~size_t{7U}), 8U);
-                if (send >= 40U) {
-                    uint64_t quarterB = 0U;
-                    std::memcpy(&quarterB, bytes.data() + ((send >> 2U) & ~size_t{7U}), 8U);
-                    midB ^= std::rotl(quarterB, 17);
-                }
-            }
-            if (send >= 88U) {
-                std::memcpy(&probeB, bytes.data() + 80U, 8U);
-            }
+        const ProbeWords probes = ExtractProbes(bytes.data(), send);
+        if (probesOut != nullptr) {
+            *probesOut = probes;
         }
+        const uint64_t headB = probes.Head;
+        const uint64_t probeB = probes.Probe;
+        const uint64_t midB = probes.Mid;
+        const uint64_t tailB = probes.Tail;
         const auto matches = [&](const SlotMeta& meta, const uint8_t* payload) noexcept -> bool {
             if (meta.Frame != frame || meta.Address == invalidAddress || meta.BlockBytes != blockBytes ||
                 meta.SentBytes < send || meta.BoundSize < size) {
@@ -827,7 +884,7 @@ class PicaUniformDedupCache {
                     }
                 }
             }
-            return std::memcmp(payload, bytes.data(), send) == 0;
+            return UniformBytesEqual(payload, bytes.data(), send);
         };
         if (checkMain) {
             const auto& payloads = *mPayloads;
@@ -881,7 +938,8 @@ class PicaUniformDedupCache {
     }
 
     void Remember(uint64_t frame, uint64_t address, uint32_t boundSize, size_t blockBytes,
-                  std::span<const uint8_t> bytes, size_t copy, bool multiSlot = true) {
+                  std::span<const uint8_t> bytes, size_t copy, bool multiSlot = true,
+                  const ProbeWords* precomputedProbes = nullptr) {
         if (copy > bytes.size()) {
             return;
         }
@@ -891,27 +949,13 @@ class PicaUniformDedupCache {
             meta.BoundSize = boundSize;
             meta.SentBytes = static_cast<uint32_t>(copy);
             meta.BlockBytes = blockBytes;
-            meta.HeadWord = 0U;
-            meta.ProbeWord = 0U;
-            meta.ExactMidWord = 0U;
-            meta.ExactTailWord = 0U;
-            if (copy >= 8U) {
-                std::memcpy(&meta.HeadWord, bytes.data(), 8U);
-                std::memcpy(&meta.ExactTailWord, bytes.data() + (copy - 8U), 8U);
-                if (copy >= 24U) {
-                    uint64_t mid = 0U;
-                    std::memcpy(&mid, bytes.data() + ((copy >> 1U) & ~size_t{7U}), 8U);
-                    if (copy >= 40U) {
-                        uint64_t quarter = 0U;
-                        std::memcpy(&quarter, bytes.data() + ((copy >> 2U) & ~size_t{7U}), 8U);
-                        mid ^= std::rotl(quarter, 17);
-                    }
-                    meta.ExactMidWord = mid;
-                }
-                if (copy >= 88U) {
-                    std::memcpy(&meta.ProbeWord, bytes.data() + 80U, 8U);
-                }
-            }
+            const ProbeWords probes = (precomputedProbes != nullptr && precomputedProbes->Valid)
+                                          ? *precomputedProbes
+                                          : ExtractProbes(bytes.data(), copy);
+            meta.HeadWord = probes.Head;
+            meta.ProbeWord = probes.Probe;
+            meta.ExactMidWord = probes.Mid;
+            meta.ExactTailWord = probes.Tail;
         };
         if (copy <= MaxBytes) {
             if (mPayloads == nullptr) [[unlikely]] {

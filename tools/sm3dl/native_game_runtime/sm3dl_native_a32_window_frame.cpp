@@ -4331,6 +4331,25 @@ void NativeA32WindowSession::PublishNativeSceneView() {
   } else {
     publishedEmptySceneView = false;
   }
+  const bool hasSnap = snapshot.has_value();
+  const uint64_t snapSerial = hasSnap ? snapshot->Serial : 0U;
+  const std::optional<uint16_t> snapSceneId = hasSnap ? snapshot->SceneId : std::nullopt;
+  if (hasSubmittedSceneViewState &&
+      lastPublishedSceneViewSettingsRevision == settingsRevision &&
+      lastSubmittedHasSnapshot == hasSnap &&
+      lastSubmittedSnapshotSerial == snapSerial &&
+      lastSubmittedSceneId == snapSceneId &&
+      lastSubmittedEnvironmentTime == environmentTime &&
+      lastSubmittedPlayer == player) {
+    return;
+  }
+  hasSubmittedSceneViewState = true;
+  lastPublishedSceneViewSettingsRevision = settingsRevision;
+  lastSubmittedHasSnapshot = hasSnap;
+  lastSubmittedSnapshotSerial = snapSerial;
+  lastSubmittedSceneId = snapSceneId;
+  lastSubmittedEnvironmentTime = environmentTime;
+  lastSubmittedPlayer = player;
 #endif
   const bool freeCamera = false;
   renderStream.Submit([&, snapshot, environmentTime, player, freeCamera] {

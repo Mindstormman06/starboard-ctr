@@ -3,6 +3,7 @@
 #include "three_ds_input.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -157,6 +158,15 @@ class NativeControlConfigRuntime final {
                              NativeControlConfig initial);
 
   [[nodiscard]] NativeControlConfigSnapshot Snapshot() const;
+  [[nodiscard]] std::uint64_t RevisionFast() const noexcept {
+    return mRevisionAtomic.load(std::memory_order_acquire);
+  }
+  [[nodiscard]] bool IsCalibrationActiveFast() const noexcept {
+    return mCalibrationActiveAtomic.load(std::memory_order_acquire);
+  }
+  [[nodiscard]] bool HasActiveBindingCaptureFast() const noexcept {
+    return mBindingCaptureActiveAtomic.load(std::memory_order_acquire);
+  }
   [[nodiscard]] const std::filesystem::path& Path() const noexcept;
   [[nodiscard]] bool Persistent() const noexcept;
   bool Preview(const NativeControlConfig& config,
@@ -185,6 +195,9 @@ class NativeControlConfigRuntime final {
   mutable std::mutex mMutex;
   NativeControlConfig mConfig;
   std::uint64_t mRevision = 1;
+  std::atomic<std::uint64_t> mRevisionAtomic{1};
+  std::atomic<bool> mCalibrationActiveAtomic{false};
+  std::atomic<bool> mBindingCaptureActiveAtomic{false};
   std::vector<NativeControlDeviceDescriptor> mDevices;
   NativeControlCalibrationStatus mCalibration;
   ThreeDsRecomp::Input::HostBindingCapture mBindingCapture;

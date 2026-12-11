@@ -476,7 +476,7 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitHardwareRegisterWrite(
 
 bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
     Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
-    uint32_t firstElement, size_t byteCount,
+    uint32_t firstElement, size_t byteCount, uint64_t drawGlobalCert,
     Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
     std::string *error, GeometrySnapshotCacheEntry **entryOut) {
   const GeometrySnapshotKey key{kind, slot, physicalAddress, byteCount};
@@ -493,8 +493,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       mGeometrySnapshotL1.Insert(l1Set, cachedNode);
     }
   }
-  const uint64_t certBefore =
-      byteCount > 0U ? mMemory.GlobalWriteCertificateAcquire() : 0U;
+  const uint64_t certBefore = byteCount > 0U ? drawGlobalCert : 0U;
   if (certBefore != 0U && cachedNode != nullptr &&
       cachedNode->second.Bytes != nullptr &&
       cachedNode->second.Bytes->size() == byteCount &&
@@ -668,7 +667,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
 }
 
 bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
-    Sm3dlPicaDrawSubmission &submission, std::string *error) {
+    Sm3dlPicaDrawSubmission &submission, uint64_t drawGlobalCert,
+    std::string *error) {
   const auto &vertex = submission.State.VertexInput;
   if (vertex.VertexCount == 0U) {
     return true;
@@ -711,7 +711,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
     if (!CaptureGeometryResource(
             Sm3dlPicaResourceKind::IndexBuffer, 0U, vertex.IndexPhysicalAddress,
             0U, static_cast<size_t>(vertex.VertexCount) * indexSize,
-            submission.Resources, error, &indexEntry)) {
+            drawGlobalCert, submission.Resources, error, &indexEntry)) {
       return false;
     }
     const auto indexBytes = submission.Resources.back().ResolvedBytes();
@@ -770,7 +770,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
                                  static_cast<uint8_t>(loaderIndex),
                                  static_cast<uint32_t>(physicalAddress),
                                  minimumIndex, static_cast<size_t>(byteCount),
-                                 submission.Resources, error)) {
+                                 drawGlobalCert, submission.Resources, error)) {
       return false;
     }
   }
@@ -1022,7 +1022,8 @@ void Sm3dlNativePicaSubmissionQueue::CollectCopyReferences(
 }
 
 bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
-    Sm3dlPicaDrawSubmission& submission, std::string* error) {
+    Sm3dlPicaDrawSubmission& submission, uint64_t drawGlobalCert,
+    std::string* error) {
     const size_t l1SetMask = Fast::PicaAbCycle::UseNewCaches()
                                  ? (kSnapshotL1Sets - 1U)
                                  : (kSnapshotL1LegacySets - 1U);
@@ -1067,8 +1068,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
                 const size_t cachedByteCount =
                     cachedNode->second.SourceBytes->size();
                 if (cachedByteCount > 0U) {
-                    const uint64_t certBefore =
-                        mMemory.GlobalWriteCertificateAcquire();
+                    const uint64_t certBefore = drawGlobalCert;
                     bool verified =
                         certBefore != 0U &&
                         cachedNode->second.LastVerifiedGlobalCert == certBefore;
@@ -1777,8 +1777,9 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawLocked(
             RuntimeProfileElapsedNanoseconds(phaseStart);
         phaseStart = RuntimeProfileClock::now();
     }
+    const uint64_t drawGlobalCert = mMemory.GlobalWriteCertificateAcquire();
     CpuPhaseProbe::Scope cpuVertex(CpuPhaseProbe::Phase::VertexCapture);
-    if (!CaptureIndexAndVertexResources(submission, error)) {
+    if (!CaptureIndexAndVertexResources(submission, drawGlobalCert, error)) {
         mStagedDraws.pop_back();
         return false;
     }
@@ -1789,7 +1790,7 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawLocked(
         phaseStart = RuntimeProfileClock::now();
     }
     CpuPhaseProbe::Scope cpuTexture(CpuPhaseProbe::Phase::TextureCapture);
-    if (!CaptureTextureResources(submission, error)) {
+    if (!CaptureTextureResources(submission, drawGlobalCert, error)) {
         mStagedDraws.pop_back();
         return false;
     }
