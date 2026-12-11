@@ -75,7 +75,7 @@ Required files:
 
 ## Step 3 — Wire `TitleHooks` & `CMakeLists.txt`
 
-Start Day 1 with `SingleScreen = false` (`BottomScreenPictureInPicture = true`) and `EnableRightEyeSkip = false` so the title boots immediately with the full lower screen visible:
+Start Day 1 with `SingleScreen = false` (`BottomScreenPictureInPicture = true`) and `EnableRightEyeSkip = false` so the title boots immediately with the full lower screen visible. Set every `Identity` field: any field left out keeps the Super Mario 3D Land value.
 
 ```cpp
 // src/albw_title_hooks.h
@@ -101,23 +101,43 @@ inline void RegisterTitleHooks() noexcept {
     StarboardCtr::TitleHooks h{};
     h.Identity.Slug = "albw";
     h.Identity.DisplayName = "A Link Between Worlds";
+    h.Identity.AppId = "albw_native_game";
+    h.Identity.ConfigFilename = "albw_native_game.json";
+    h.Identity.ControlsConfigFilename = "albw_controls.json";
+    h.Identity.UiProfile = "albw";
     h.Identity.SwitchRootDir = "sdmc:/switch/albw";
-    h.Identity.NroFilename = "albw.nro";
+    h.Identity.NroFilename = "albw.nro";        // the updater only installs a release NRO of this name
     h.Identity.PluginFilename = "albw_title_aot.so";
+    h.Identity.WindowsPluginFilename = "albw_title_aot.dll";
     h.Identity.ProcessManifestFilename = "albw_native_process_manifest.json";
     h.Identity.DefaultUpdaterManifestUrl =
         "https://github.com/starboard-nx/albw-switch/releases/latest/download/albw-switch-release.json";
     h.Identity.PcSetupToolName = "albw-switch-setup";
+    // Settings menu fonts from the game's RomFS; empty = the built-in font.
+    h.Identity.GameFontArchive = "";
+    h.Identity.TitleFontName = "";
+    h.Identity.TextFontName = "";
+    h.Identity.SmallFontName = "";
     h.SelectProfile = &SelectProfile;
+    h.InstallGraphicsDefaults = +[] {};       // without it the SM3DL grass rules are installed
     h.EnableRightEyeSkip = false;
+    h.UseNw4cViewMatrixUniforms = false;      // true only once the camera rows (c86-c92) are confirmed
     StarboardCtr::SetTitleHooks(h);
 }
 } // namespace StarboardTitle
 ```
 
-In `CMakeLists.txt`:
+In `CMakeLists.txt`, pin the title before `add_subdirectory`: the runtime compiles the SD root, the Homebrew Menu name and the update URL from these (without them they stay `sm3dl`, and the log says `STARBOARD_TITLE_IDENTITY mismatch`):
 
 ```cmake
+set(STARBOARD_TITLE_NAME "A Link Between Worlds" CACHE STRING "" FORCE)
+set(STARBOARD_TITLE_SLUG "albw" CACHE STRING "" FORCE)
+set(STARBOARD_SWITCH_ROOT_DIR "sdmc:/switch/albw" CACHE STRING "" FORCE)
+set(STARBOARD_SWITCH_NRO_ICON "${CMAKE_CURRENT_SOURCE_DIR}/res/switch/icon.jpg" CACHE FILEPATH "" FORCE)
+set(STARBOARD_SWITCH_UPDATE_MANIFEST_URL
+    "https://github.com/starboard-nx/albw-switch/releases/latest/download/albw-switch-release.json"
+    CACHE STRING "" FORCE)
+
 add_subdirectory(deps/starboard-ctr "${CMAKE_BINARY_DIR}/starboard-ctr")
 starboard_ctr_add_title_sources(
     INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
