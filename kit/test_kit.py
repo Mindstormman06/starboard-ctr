@@ -1047,6 +1047,65 @@ class BuildShTests(unittest.TestCase):
 
 
 class WindowsKitStaticTests(unittest.TestCase):
+    def test_build_ps1_runs_the_host_translator_under_pwsh(self) -> None:
+        # Runs kit/build.ps1 for real (PowerShell 7) with a fake container engine and a
+        # fake translator: the shards are made on the host and the container is told
+        # the code.bin hash. STARBOARD_TEST_PWSH names a pwsh outside PATH.
+        pwsh = os.environ.get("STARBOARD_TEST_PWSH") or shutil.which("pwsh")
+        if not pwsh or os.name == "nt":
+            self.skipTest("pwsh not installed")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fake_bin = tmp / "bin"
+            fake_bin.mkdir()
+            (fake_bin / "docker").write_text(
+                "#!/bin/bash\n"
+                'case "$1" in\n'
+                '  info) [ "$2" = "--format" ] && { case "$3" in *OSType*) echo linux;; *) echo "17179869184 8";; esac; }; exit 0;;\n'
+                '  run) printf "%s\\n" "$@" > "$FAKE_DOCKER_LOG"; exit 0;;\n'
+                "esac\n"
+                "exit 0\n")
+            ws = tmp / "starboard-recomp"
+            (ws / "target" / "release").mkdir(parents=True)
+            (ws / "Cargo.toml").write_text("[workspace]\n")
+            (ws / "target" / "release" / "sm3dl-aot-gen").write_text(
+                "#!/bin/bash\n"
+                'if [ "$1" = "--help" ]; then echo "usage"; exit 0; fi\n'
+                'printf "%s\\n" "$@" > "$FAKE_AOT_LOG"\n'
+                'out=""; while [ $# -gt 0 ]; do [ "$1" = "--out-dir" ] && out="$2"; shift; done\n'
+                'mkdir -p "$out"; : > "$out/sm3dl_whole_aot_generated.cpp"; : > "$out/sm3dl_whole_aot_shard_00.o"\n')
+            for tool in (fake_bin / "docker", ws / "target" / "release" / "sm3dl-aot-gen"):
+                tool.chmod(0o755)
+            dump = tmp / "my dump"
+            (dump / "exefs").mkdir(parents=True)
+            code = b"\x00\x00\xa0\xe1" * 64
+            (dump / "code.bin").write_bytes(code)
+            (dump / "exheader.bin").write_bytes(bytes(0x800))
+            (dump / "romfs.bin").write_bytes(b"IVFC")
+            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
+                       FAKE_DOCKER_LOG=str(tmp / "run.txt"), FAKE_AOT_LOG=str(tmp / "aot.txt"),
+                       SKIP_PREFLIGHT="1", KIT_MIN_FREE_GB="1", CONTAINER_ENGINE="docker",
+                       IMAGE="fake:1", STARBOARD_RECOMP_DIR=str(ws), NO_COLOR="1")
+            for opt_out in ("", "0"):
+                env["HOST_RUST_AOT"] = opt_out
+                out = tmp / f"out{opt_out}"
+                proc = subprocess.run([pwsh, "-NoProfile", "-File", str(KIT_DIR / "build.ps1"), str(dump), str(out)],
+                                      env=env, capture_output=True, text=True, timeout=300)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                run_args = (tmp / "run.txt").read_text().splitlines()
+                self.assertEqual(run_args[-4:], ["bash", "/repo/kit/inside.sh", "/dump", "/out"])
+                code_sha = hashlib.sha256(code).hexdigest()
+                if opt_out == "0":
+                    self.assertFalse(any(a.startswith("SM3DL_HOST_AOT") for a in run_args))
+                    continue
+                self.assertIn(f"SM3DL_HOST_AOT_CODE_SHA256={code_sha}", run_args)
+                self.assertTrue(any(a.startswith("SM3DL_HOST_AOT_GEN_SHA256=") for a in run_args))
+                aot_args = (tmp / "aot.txt").read_text().splitlines()
+                self.assertEqual(aot_args[aot_args.index("--code") + 1], str(dump / "code.bin"))
+                self.assertEqual(aot_args[aot_args.index("--out-dir") + 1], str(out / ".work" / "cpp"))
+                self.assertEqual(aot_args[aot_args.index("--profile") + 1], "title")
+                (tmp / "aot.txt").unlink()
+
     def test_windows_kit_translates_on_the_host_like_build_sh(self) -> None:
         # The kit image has no translator: both entry points translate on the host and
         # hand the container the same verified-shard variables.
