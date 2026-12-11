@@ -36,7 +36,8 @@ Menu using title override (hold **R** while starting a game).
   Encrypted dumps are refused; this kit has no keys and no decryption. Supported version: see
   `supported.json` (the European release at first).
 - A computer with Linux, macOS, or Windows, about 15 GB of free disk space, and 8 GB of memory:
-  - **Linux / macOS:** **Podman** or **Docker**.
+  - **Linux / macOS:** **Podman** or **Docker**, and **Rust** (`cargo`, from https://rustup.rs): the
+    kit builds the port's translator from `starboard-recomp` once, in under a minute.
   - **Windows:** **Docker Desktop** (with the default WSL2 backend) from PowerShell/Command Prompt,
     or `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman.
   - On macOS (and with Docker Desktop on Windows) the build runs in Podman's or Docker's virtual
@@ -78,9 +79,9 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 - **The first time only:** devkitPro's toolchain and the build container are downloaded and
   prepared (about 1 GB; a few minutes on a fast connection).
 - **The build:** under 10 seconds on a laptop (6-7 seconds with 5 parallel jobs): reading the dump,
-  then the port's own translator (`sm3dl-aot-gen`, which comes with the downloaded runtime) finds the
-  game's functions and translates them straight to AArch64 object files, which are linked with
-  everything of the port itself, precompiled in the downloaded runtime.
+  then the port's own translator (`sm3dl-aot-gen`, built from `starboard-recomp` on the first run, or
+  taken from a downloaded runtime archive) finds the game's functions and translates them straight
+  to AArch64 object files, which are linked with everything of the port itself.
   This is the default because it runs the game at least as fast as the slow full build (measured
   in the emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
   port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
@@ -111,8 +112,9 @@ open-source dependency sources, about 1 GB total), and:
 6. links the translated game code and runtime into `sm3dl.nro`;
 7. creates the SD card folder in `out/sd/switch/sm3dl/`.
 
-Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
-Menu (see "Playing").
+Copy the folder `out/sd/switch/sm3dl` into the `switch` folder of your SD card (or copy
+`out/sd/switch` to the card's root and merge it with the `switch` folder already there; do not
+replace that folder) and start the game from the Homebrew Menu (see "Playing").
 
 ## Build options
 
