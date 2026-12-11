@@ -18,8 +18,10 @@
 #include "gfx_deko3d_pica_targets.h"
 #include "gfx_deko3d_shaders.h"
 #include "fast/backends/gfx_deko3d_ui_plan.h"
+#include "fast/sm3dl/gl_widescreen_menu_policy.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -325,6 +327,9 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
 
         void Reset() noexcept { *this = Deko3dDrawStateCache{}; }
     };
+    bool mLastProjectionValid = false;
+    std::array<uint8_t, 64> mLastProjectionBytes{};
+    Sm3dl::GlProjectionScales mLastProjectionScales{};
     Deko3dDrawStateCache mDrawState;
     // GPU marks: the draws recorded since the last mark tested stencil
     // (Deko3d::Device::GpuMark::Stencil). MarkDrawRun closes the run.
@@ -408,11 +413,13 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     std::vector<uint64_t> mCompletions;
     Deko3dBackendCounters mCounters{};
     Deko3dPicaCalls mCalls{};
+    std::string mDrawPrepareError;
 };
 
 namespace Deko3d {
 // gfx_deko3d_grass.cpp: a scene draw of the frame (opaque world draws become
 // grass sources) and the end of the frame (placements).
+extern std::atomic<bool> gGrassEnabled;
 void GrassObserveDraw(const GfxNativePicaDrawView& draw, uint64_t frame);
 void GrassEndFrame(uint64_t frame);
 } // namespace Deko3d

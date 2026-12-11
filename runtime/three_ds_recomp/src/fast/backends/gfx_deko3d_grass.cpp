@@ -85,9 +85,12 @@ void Deko3dConfigureGrass(std::string_view graphicsJson) {
                 static_cast<double>(state->Settings.Generation.InstancesPerSquareMeter),
                 state->Settings.MaxInstancesPerRoom);
     gGrass.store(state.release(), std::memory_order_release);
+    Deko3d::gGrassEnabled.store(true, std::memory_order_release);
 }
 
 namespace Deko3d {
+
+std::atomic<bool> gGrassEnabled{false};
 
 void GrassObserveDraw(const GfxNativePicaDrawView& draw, uint64_t frame) {
     GrassState* state = gGrass.load(std::memory_order_acquire);

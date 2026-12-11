@@ -451,7 +451,7 @@ class PicaResources {
     bool mDescriptorWritten = false;
     bool mFallbacksUploaded = false;
     PicaUniformDedupCache<2U, 1664U> mLastVertexUniforms;
-    PicaUniformDedupCache<16U, 2560U, 6144U> mLastFragmentUniforms;
+    PicaUniformDedupCache<64U, 2560U, 6144U> mLastFragmentUniforms;
     PicaResourceStats mStats{};
 };
 

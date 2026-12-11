@@ -84,13 +84,11 @@ struct GlProjectionScales {
 [[nodiscard]] inline GlProjectionScales DecodeGlProjection(
     const std::array<float, 16>& rows) noexcept {
     GlProjectionScales result;
-    for (const float value : rows) {
-        if (!std::isfinite(value))
-            return result;
-    }
     constexpr float kEpsilon = 1.0e-6F;
     const auto zero = [](float value) { return std::abs(value) <= kEpsilon; };
-    if (!zero(rows[12]) || !zero(rows[13]))
+    if (!std::isfinite(rows[12]) || !std::isfinite(rows[13]) ||
+        !std::isfinite(rows[14]) || !std::isfinite(rows[15]) ||
+        !zero(rows[12]) || !zero(rows[13]))
         return result;
     float w = 1.0F;
     if (zero(rows[14]) && rows[15] > kEpsilon) {
@@ -100,6 +98,10 @@ struct GlProjectionScales {
         result.Shape = GlProjectionShape::Perspective;
     } else {
         return result;
+    }
+    for (std::size_t i = 0; i < 12U; ++i) {
+        if (!std::isfinite(rows[i]))
+            return {};
     }
     result.Vertical = std::hypot(rows[0], rows[1]) / w;
     result.Horizontal = std::hypot(rows[4], rows[5]) / w;

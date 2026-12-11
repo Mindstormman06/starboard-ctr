@@ -125,10 +125,17 @@ DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
     return ((a0 ^ b0) | (a1 ^ b1)) == 0U;
 }
 
+struct CachedProjectionDecode {
+    bool* Valid = nullptr;
+    std::array<uint8_t, 64>* Bytes = nullptr;
+    Sm3dl::GlProjectionScales* Scales = nullptr;
+};
+
 // ResolvePicaGlWidescreenPlacement of the GL backend without its diagnostic
 // log (config/widescreen_menus_log) and without the corner passes.
 Sm3dl::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaDrawView& draw,
-                                                            float widescreenFactor) {
+                                                            float widescreenFactor,
+                                                            const CachedProjectionDecode& projCache) {
     if (draw.WidescreenPlacement != 0U) {
         return Sm3dl::ExplicitGlWidescreenPlacement(draw.WidescreenPlacement, draw.WidescreenCanvasShift);
     }
@@ -145,9 +152,18 @@ Sm3dl::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaD
     const bool uniformsAvailable =
         draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexFloatOffset + 4U * Sm3dl::kPicaPackedVec4Bytes;
     if (menus && uniformsAvailable) {
-        std::array<float, 16> rows{};
-        std::memcpy(rows.data(), draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexFloatOffset, sizeof(rows));
-        const auto projection = Sm3dl::DecodeGlProjection(rows);
+        const uint8_t* rawProj = draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexFloatOffset;
+        Sm3dl::GlProjectionScales projection;
+        if (*projCache.Valid && std::memcmp(projCache.Bytes->data(), rawProj, 64U) == 0) {
+            projection = *projCache.Scales;
+        } else {
+            std::array<float, 16> rows{};
+            std::memcpy(rows.data(), rawProj, sizeof(rows));
+            projection = Sm3dl::DecodeGlProjection(rows);
+            std::memcpy(projCache.Bytes->data(), rawProj, 64U);
+            *projCache.Scales = projection;
+            *projCache.Valid = true;
+        }
         evidence.Projection = projection.Shape;
         evidence.PixelAnisotropy = Sm3dl::GlNativePixelAnisotropy(projection, draw.ViewportWidth,
                                                                   draw.ViewportHeight, draw.FramebufferWidth);
@@ -519,7 +535,9 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         return reject("PICA framebuffer has zero extent");
     }
     EnsureFrame();
-    if (!draw.DepthOnly) Deko3d::GrassObserveDraw(draw, mDevice.Frame()); // config/grass
+    if (!draw.DepthOnly && Deko3d::gGrassEnabled.load(std::memory_order_relaxed)) [[unlikely]] {
+        Deko3d::GrassObserveDraw(draw, mDevice.Frame()); // config/grass
+    }
 
     const PicaTargetKey key = MakePicaTargetKey(draw);
     bool created = false;
@@ -574,11 +592,10 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         mBoundTarget = nullptr;
         mDrawState.ScissorValid = false;
     }
-    std::string why;
-    if (!mResources.Prepare(draw, mDrawResources, &why, hasCopiedTextures ? &copiedTextures : nullptr,
+    if (!mResources.Prepare(draw, mDrawResources, &mDrawPrepareError, hasCopiedTextures ? &copiedTextures : nullptr,
                             mGeometryCacheEnabled, program.VertexUsedBytes, program.FragmentUsedBytes)) {
         if (mCounters.PicaDrawsRejected++ < 10U) {
-            Deko3d::Log("draw rejected: %s", why.c_str());
+            Deko3d::Log("draw rejected: %s", mDrawPrepareError.c_str());
         }
         return true;
     }
@@ -619,7 +636,9 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         scissor = PlanPicaScissor(draw.ScissorMode, draw.ScissorX1, draw.ScissorY1, draw.ScissorX2, draw.ScissorY2,
                                   scale, target.Extent.Width, target.Extent.Height);
     } else {
-        const auto placement = ResolveWidescreenPlacement(draw, target.Extent.ScaleY / scale);
+        const auto placement = ResolveWidescreenPlacement(
+            draw, target.Extent.ScaleY / scale,
+            {&mLastProjectionValid, &mLastProjectionBytes, &mLastProjectionScales});
         Sm3dl::GlWidescreenPresentedAxisInput axisInput;
         axisInput.ViewportY = draw.ViewportY;
         axisInput.ViewportHeight = draw.ViewportHeight;
