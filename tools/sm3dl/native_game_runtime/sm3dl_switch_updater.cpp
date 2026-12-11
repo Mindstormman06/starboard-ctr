@@ -280,8 +280,35 @@ bool ParseSwitchReleaseManifestJson(std::string_view jsonText,
     return true;
 }
 
+bool SwitchReleaseNroMatchesTitle(std::string_view nroUrl, std::string_view nroFilename) noexcept {
+    if (nroFilename.empty()) {
+        return false;
+    }
+    const size_t queryPos = nroUrl.find_first_of("?#");
+    if (queryPos != std::string_view::npos) {
+        nroUrl = nroUrl.substr(0U, queryPos);
+    }
+    const size_t slashPos = nroUrl.rfind('/');
+    const std::string_view name = slashPos == std::string_view::npos ? nroUrl : nroUrl.substr(slashPos + 1U);
+    if (name.size() != nroFilename.size()) {
+        return false;
+    }
+    for (size_t i = 0U; i < name.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(name[i])) !=
+            std::tolower(static_cast<unsigned char>(nroFilename[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 SwitchUpdateEvaluation EvaluateSwitchUpdate(const SwitchInstalledVersion& installed,
                                             const SwitchReleaseManifest& manifest) {
+    const std::string_view nroFilename = StarboardCtr::GetTitleHooks().Identity.NroFilename;
+    if (!SwitchReleaseNroMatchesTitle(manifest.NroUrl, nroFilename)) {
+        return {SwitchUpdateStatus::Invalid,
+                "This release is not for this game (expected " + std::string(nroFilename) + ")"};
+    }
     SwitchSemver cur{};
     SwitchSemver remote{};
     if (!ParseSwitchSemver(installed.Version, cur) ||

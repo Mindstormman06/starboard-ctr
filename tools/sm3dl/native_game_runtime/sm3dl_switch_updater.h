@@ -146,8 +146,15 @@ class SwitchUpdaterUiController {
                                                   SwitchReleaseManifest& out,
                                                   std::string* error = nullptr);
 
+// True when the release's NRO (the last path part of nroUrl, without a query)
+// is named nroFilename, ignoring letter case. A port's updater URL that points
+// at another game's releases then can never install that game's NRO.
+[[nodiscard]] bool SwitchReleaseNroMatchesTitle(std::string_view nroUrl,
+                                                std::string_view nroFilename) noexcept;
+
 // Decides whether an in-console NRO update can be applied directly, is already
 // current, or requires a PC rebuild of the user's title plugin (ABI mismatch).
+// A release whose NRO is not this title's NroFilename (TitleHooks) is Invalid.
 [[nodiscard]] SwitchUpdateEvaluation EvaluateSwitchUpdate(
     const SwitchInstalledVersion& installed,
     const SwitchReleaseManifest& manifest);

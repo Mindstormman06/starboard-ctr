@@ -110,6 +110,27 @@ int main() {
         const auto evalAbi = EvaluateSwitchUpdate({"0.2.0", 2U, 2U}, manifest);
         Require(evalAbi.Status == SwitchUpdateStatus::RequiresPcRebuild, "expected RequiresPcRebuild");
 
+        // A release of another game (its NRO is not this title's NroFilename) never installs.
+        Require(SwitchReleaseNroMatchesTitle(manifest.NroUrl, "sm3dl.nro"), "own NRO name matches");
+        Require(SwitchReleaseNroMatchesTitle("https://github.com/a/b/releases/download/v1/SM3DL.NRO", "sm3dl.nro"),
+                "NRO name compare ignores letter case");
+        Require(SwitchReleaseNroMatchesTitle(
+                    "https://release-assets.githubusercontent.com/x/sm3dl.nro?sig=a%2Fb&jwt=c.d", "sm3dl.nro"),
+                "query after the NRO name is ignored");
+        Require(!SwitchReleaseNroMatchesTitle("https://github.com/a/albw-switch/releases/download/v1/albw.nro",
+                                              "sm3dl.nro"),
+                "another game's NRO does not match");
+        Require(!SwitchReleaseNroMatchesTitle("https://github.com/a/b/releases/download/v1/xsm3dl.nro", "sm3dl.nro"),
+                "a longer name does not match");
+        Require(!SwitchReleaseNroMatchesTitle(manifest.NroUrl, ""), "an empty title NRO name never matches");
+        SwitchReleaseManifest otherGame = manifest;
+        otherGame.NroUrl = "https://github.com/starboard-nx/albw-switch/releases/download/v0.3.0/albw.nro";
+        const auto evalOther = EvaluateSwitchUpdate({"0.2.0", 2U, 3U}, otherGame);
+        Require(evalOther.Status == SwitchUpdateStatus::Invalid &&
+                    evalOther.Message.find("not for this game") != std::string::npos &&
+                    evalOther.Message.size() <= 68U,
+                "another game's release is refused: " + evalOther.Message);
+
         // NRO0 + SHA-256 verification.
         Require(VerifyNroImageBytes(fakeNro, manifest, &err), "verify valid NRO: " + err);
         auto asetNro = fakeNro;
@@ -557,7 +578,9 @@ int main() {
                 "https://github.com/starboard-nx/demo3ds/releases/latest/download/release.json");
             Require(customUi.Activate() == SwitchUpdaterUiAction::StartCheck,
                     "custom title check starts");
-            customUi.OnCheckCompleted(true, manifest);
+            SwitchReleaseManifest demoManifest = manifest;
+            demoManifest.NroUrl = "https://github.com/starboard-nx/demo3ds/releases/download/v0.3.0/demo3ds.nro";
+            customUi.OnCheckCompleted(true, demoManifest);
             const auto pcSnap = customUi.Snapshot();
             Require(pcSnap.Phase == SwitchUpdaterUiPhase::RequiresPcRebuild &&
                         pcSnap.NoteText.find("demo3ds-switch-setup") != std::string::npos,
