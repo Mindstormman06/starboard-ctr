@@ -109,6 +109,9 @@ int main() {
         // ABI mismatch -> RequiresPcRebuild (never bricks user's working install!).
         const auto evalAbi = EvaluateSwitchUpdate({"0.2.0", 2U, 2U}, manifest);
         Require(evalAbi.Status == SwitchUpdateStatus::RequiresPcRebuild, "expected RequiresPcRebuild");
+        Require(evalAbi.Message.find(std::string(StarboardCtr::GetTitleHooks().Identity.PluginFilename)) !=
+                    std::string::npos,
+                "PC rebuild message names the title's plugin: " + evalAbi.Message);
 
         // A release of another game (its NRO is not this title's NroFilename) never installs.
         Require(SwitchReleaseNroMatchesTitle(manifest.NroUrl, "sm3dl.nro"), "own NRO name matches");

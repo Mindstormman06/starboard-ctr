@@ -322,8 +322,8 @@ SwitchUpdateEvaluation EvaluateSwitchUpdate(const SwitchInstalledVersion& instal
         manifest.MemoryWriteObsAbi != installed.MemoryWriteObsAbi) {
         return {
             SwitchUpdateStatus::RequiresPcRebuild,
-            "Update " + manifest.Version +
-                " changes the title plugin ABI and requires rebuilding sm3dl_title_aot.so on PC."};
+            "Update " + manifest.Version + " changes the title plugin ABI and requires rebuilding " +
+                std::string(StarboardCtr::GetTitleHooks().Identity.PluginFilename) + " on PC."};
     }
     return {
         SwitchUpdateStatus::Available,
