@@ -28,7 +28,7 @@ include `LICENSES/GPL-3.0.txt`, this file and every file named here.
 | Dear ImGui | MIT | `LICENSES/third_party/imgui-LICENSE.txt` |
 | nlohmann/json | MIT | `LICENSES/nlohmann-json-MIT.txt` |
 | spdlog | MIT | `LICENSES/third_party/spdlog-LICENSE` |
-| fmt (bundled in spdlog) | MIT | not yet in this folder |
+| fmt (bundled in spdlog) | MIT | `LICENSES/third_party/fmt-LICENSE.rst` |
 | tinyxml2 | zlib | `LICENSES/third_party/tinyxml2-LICENSE.txt` |
 | libzip | BSD-3-Clause | `LICENSES/third_party/libzip-LICENSE` |
 | Zstandard | BSD-3-Clause | `LICENSES/zstd-BSD-3-Clause.txt` |
@@ -41,7 +41,7 @@ include `LICENSES/GPL-3.0.txt`, this file and every file named here.
 | UAM (deko3d's shader compiler, with Mesa code) | zlib and Mesa's MIT license | `LICENSES/third_party/uam-LICENSE` |
 | Mesa EGL and glapi (devkitPro switch-mesa) | Mesa's MIT license | Mesa's license text in `LICENSES/third_party/uam-LICENSE` |
 | libnx | ISC | not yet in this folder |
-| deko3d | zlib | not yet in this folder |
+| deko3d | zlib | `LICENSES/third_party/deko3d-LICENSE` |
 | libcurl (devkitPro switch-curl, libnx TLS backend) | curl license (MIT/X style) | not yet in this folder |
 | libdrm_nouveau (devkitPro switch-libdrm_nouveau) | MIT | not yet in this folder |
 | glad (OpenGL loader) | MIT and Apache-2.0 (Khronos headers) | not yet in this folder |
