@@ -257,6 +257,13 @@ class PicaResources {
     }
 
     [[nodiscard]] const PicaResourceStats& Stats() const noexcept { return mStats; }
+    // Image and geometry slabs: made on demand and kept until Shutdown.
+    [[nodiscard]] size_t ImageSlabCount() const noexcept { return mImageSlabs.size(); }
+    [[nodiscard]] size_t GeometrySlabCount() const noexcept { return mGeometrySlabs.size(); }
+    [[nodiscard]] uint64_t SlabBytes() const noexcept {
+        return static_cast<uint64_t>(mImageSlabs.size()) * kImageSlabBytes +
+               static_cast<uint64_t>(mGeometrySlabs.size()) * kGeometrySlabBytes;
+    }
     [[nodiscard]] Sm3dl::PicaGeometryRegistryStats GeometryStats() const { return mGeometryRegistry.Stats(); }
     [[nodiscard]] size_t LiveTextures() const noexcept { return mTextures.size(); }
     [[nodiscard]] size_t LiveLuts() const noexcept { return mLuts.size(); }

@@ -113,6 +113,7 @@ bool PicaTargets::SetNamespaceScale(uint64_t targetNamespace, float scale) {
                 mRetired.push_back({{it->second.Memory, {}}, it->second.ColorSlot, mFrame});
                 it->second.Memory = nullptr;
             }
+            mStats.LiveTargetBytes -= std::min(mStats.LiveTargetBytes, it->second.Bytes);
             it = mTargets.erase(it);
         } else {
             ++it;
@@ -222,6 +223,7 @@ void PicaTargets::Reset() noexcept {
     }
     mRetired.clear();
     mStats.TargetBytes = 0;
+    mStats.LiveTargetBytes = 0;
 }
 
 void PicaTargets::Shutdown() noexcept {
@@ -275,6 +277,7 @@ void PicaTargets::BeginFrame(uint64_t frame) {
                     mRetired.push_back({{it->second.Memory, {}}, it->second.ColorSlot, mFrame});
                     it->second.Memory = nullptr;
                 }
+                mStats.LiveTargetBytes -= std::min(mStats.LiveTargetBytes, it->second.Bytes);
                 it = mTargets.erase(it);
             } else {
                 ++it;
@@ -312,8 +315,8 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
                                             DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "render target")) ==
             nullptr) {
         if (mStats.Failures++ < 10U) {
-            Log("targets: no memory for a %ux%u target (%llu MiB live)", target.Extent.Width, target.Extent.Height,
-                static_cast<unsigned long long>(mStats.TargetBytes >> 20));
+            Log("targets: no memory for a %ux%u target (%zu live, %llu MiB)", target.Extent.Width,
+                target.Extent.Height, mTargets.size(), static_cast<unsigned long long>(mStats.LiveTargetBytes >> 20));
         }
         return nullptr;
     }
@@ -321,7 +324,10 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     target.DynamicEligible =
         key.Width == Sm3dl::NativeTopScreenTargetWidth() && key.Height == kTopScreenPhysicalHeight;
     target.Id = mNextId++;
+    target.Bytes = bytes;
     mStats.TargetBytes += bytes;
+    mStats.LiveTargetBytes += bytes;
+    mStats.PeakLiveTargetBytes = std::max(mStats.PeakLiveTargetBytes, mStats.LiveTargetBytes);
     ++mStats.TargetsCreated;
     auto& stored = mTargets.emplace(key, target).first->second;
     // Images and views only after the copy into the map: a DkImageView keeps a

@@ -475,6 +475,8 @@ GfxNativePicaBackendStats GfxRenderingAPIDeko3d::GetNativePicaBackendStats() con
         stats.LutBytes = mResources.LutBytes();
         stats.ProgramsLive = mVertexStages.Size() + mFragmentStages.Size();
         stats.TargetsLive = mTargets.LiveTargets();
+        stats.TargetBytes = mTargets.Stats().LiveTargetBytes;
+        stats.SlabBytes = mResources.SlabBytes();
         stats.DisplaysLive = mTargets.LiveDisplays();
         stats.GeometryBuffersLive = mResources.GeometryBuffersLive();
         stats.GeometryBufferBytes = mResources.GeometryBufferBytes();
@@ -728,7 +730,8 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
     Deko3d::Log("pica (%s): draws issued=%llu skipped=%llu shadow_producers=%llu no_effect=%llu; transfers=%llu "
                 "repeated=%llu direct=%llu rejected=%llu raw_copies=%llu derived=%llu scanouts=%llu fills=%llu "
                 "depth_fills_repeated=%llu alpha_zero_drop_draws=%llu depth_only_draws=%llu clears=%llu; "
-                "targets=%llu (%llu MiB) displays=%llu failures=%llu",
+                "targets=%llu (%llu MiB) live=%zu (%llu MiB, peak %llu MiB) displays=%llu failures=%llu; "
+                "slabs image=%zu geometry=%zu (%llu MiB)",
                 when, static_cast<unsigned long long>(mCounters.PicaDrawsIssued),
                 static_cast<unsigned long long>(mCounters.PicaDrawsSkipped),
                 static_cast<unsigned long long>(mCounters.PicaShadowProducersSkipped),
@@ -746,9 +749,12 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(mCounters.PicaDepthOnlyDraws),
                 static_cast<unsigned long long>(mCounters.PicaClears),
                 static_cast<unsigned long long>(targets.TargetsCreated),
-                static_cast<unsigned long long>(targets.TargetBytes >> 20),
+                static_cast<unsigned long long>(targets.TargetBytes >> 20), mTargets.LiveTargets(),
+                static_cast<unsigned long long>(targets.LiveTargetBytes >> 20),
+                static_cast<unsigned long long>(targets.PeakLiveTargetBytes >> 20),
                 static_cast<unsigned long long>(targets.DisplaysCreated),
-                static_cast<unsigned long long>(targets.Failures));
+                static_cast<unsigned long long>(targets.Failures), mResources.ImageSlabCount(),
+                mResources.GeometrySlabCount(), static_cast<unsigned long long>(mResources.SlabBytes() >> 20));
     LogUiCounters(when);
 }
 

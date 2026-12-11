@@ -2032,6 +2032,8 @@ bool NativeA32WindowSession::RunFrame() {
              << " gl_lut_mb=" << (gpu.LutBytes / kMb)
              << " gl_programs=" << gpu.ProgramsLive
              << " gl_targets=" << gpu.TargetsLive
+             << " gl_target_mb=" << (gpu.TargetBytes / kMb)
+             << " gl_slab_mb=" << (gpu.SlabBytes / kMb)
              << " gl_displays=" << gpu.DisplaysLive
              << " gl_buffers_live=" << gpu.GeometryBuffersLive
              << " gl_buffer_mb=" << (gpu.GeometryBufferBytes / kMb)

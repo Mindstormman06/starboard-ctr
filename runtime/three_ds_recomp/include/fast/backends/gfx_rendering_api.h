@@ -88,6 +88,8 @@ struct GfxNativePicaBackendStats {
     uint64_t LutBytes = 0;
     uint64_t ProgramsLive = 0;
     uint64_t TargetsLive = 0;
+    uint64_t TargetBytes = 0; // deko3d: memory of the live render targets
+    uint64_t SlabBytes = 0;   // deko3d: image and geometry slabs (kept until exit)
     uint64_t DisplaysLive = 0;
     uint64_t GeometryBuffersLive = 0;
     uint64_t GeometryBufferBytes = 0;

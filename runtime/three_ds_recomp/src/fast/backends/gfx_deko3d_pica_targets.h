@@ -47,6 +47,8 @@ struct PicaTarget {
     uint64_t Id = 0;
     uint64_t Version = 0;
     uint64_t WriteSerial = 0;
+    // Size of Memory (colour + depth/stencil): the live-memory figure.
+    uint64_t Bytes = 0;
     // Image descriptor of Color, so the scanout can sample the target itself
     // (kMaxImages: none); the Version the GPU was last told to sample.
     uint32_t ColorSlot = PicaResources::kMaxImages;
@@ -89,7 +91,9 @@ struct PicaDisplay {
 
 struct PicaTargetStats {
     uint64_t TargetsCreated = 0;
-    uint64_t TargetBytes = 0;
+    uint64_t TargetBytes = 0;     // created since the last Reset
+    uint64_t LiveTargetBytes = 0; // of the targets that exist now
+    uint64_t PeakLiveTargetBytes = 0;
     uint64_t DisplaysCreated = 0;
     uint64_t RawCopiesCaptured = 0;
     uint64_t RawCopiesDerived = 0;
