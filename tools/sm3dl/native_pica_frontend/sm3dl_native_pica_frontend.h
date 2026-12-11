@@ -1585,6 +1585,8 @@ class Sm3dlNativePicaFrontend {
     std::span<const Sm3dlPicaRegisterWrite> PendingRegisterWrites() const;
     std::span<const Sm3dlPicaDrawPacket> PendingDrawPackets() const;
     std::vector<Sm3dlPicaInterruptId> TakePendingInterrupts();
+    size_t DrainPendingInterrupts(uint8_t* inlineOut, size_t inlineCapacity,
+                                  std::vector<uint8_t>* overflowOut = nullptr);
     nlohmann::json CaptureState() const;
     bool RestoreState(const nlohmann::json& state,
                       std::string* error = nullptr);
@@ -1867,6 +1869,7 @@ class Sm3dlNativePicaFrontend {
     std::array<std::array<float, 4>, 16> mDefaultAttributes{};
     Sm3dlPicaDefaultAttributesState mDefaultAttributesSnapshot;
     bool mDefaultAttributesDirty = false;
+    const Sm3dlPicaCommandListCompositionSpan* mCachedSpanLookup = nullptr;
     const Sm3dlPicaCommandListCompositionSpan* mCachedSpanMetadata = nullptr;
     Sm3dlPicaSharedLightBinding mCachedSpanLightBinding;
     PackedAttributeQueue mVertexUniformQueue;
@@ -1881,6 +1884,8 @@ class Sm3dlNativePicaFrontend {
     uint32_t mCompositionSpanCommandListSize = 0;
     std::vector<Sm3dlPicaCommandListCompositionSpan>
         mNextCommandListCompositionSpans;
+    std::vector<Sm3dlPicaCommandListCompositionSpan>
+        mActiveCommandListCompositionSpans;
 };
 
 } // namespace Sm3dlNativeGame

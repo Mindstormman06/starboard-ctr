@@ -112,6 +112,9 @@ struct Sm3dlPicaVisualDrawView {
     std::optional<std::array<float, 4>> BlendConstantColor;
     std::optional<Fast::Renderer3ds::PicaNativeLightBinding> LightBinding;
     std::vector<Sm3dlPicaVulkanVertexBinding> VertexBindings;
+    // Bit p (0..23) clear guarantees VertexUniforms->Floats[p*4..p*4+3] are +0.0f
+    // when VertexUniforms is engaged, letting frame reuse skip all-zero pages.
+    uint32_t VertexUniformNonZeroPageMask = 0x00FFFFFFU;
     bool HasVertexBindingOverrides = false;
 
     Sm3dlPicaVulkanDrawOverrides Overrides() const;

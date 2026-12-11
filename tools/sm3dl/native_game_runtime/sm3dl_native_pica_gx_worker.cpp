@@ -3,8 +3,10 @@
 #include "sm3dl_native_guest_memory_exclusive.h"
 #include "sm3dl_switch_threads.h"
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
+#include <span>
 #include <utility>
 
 namespace Sm3dlNativeGame {
@@ -38,6 +40,24 @@ NativePicaGxWorker::~NativePicaGxWorker() {
     mWork.notify_all();
     if (mThread.joinable()) {
         mThread.join();
+    }
+}
+
+void NativePicaGxWorker::AcquireCommandListBuffer(
+    std::vector<uint32_t>& out) {
+    std::lock_guard lock(mMutex);
+    if (!mFreeCommandLists.empty()) {
+        out = std::move(mFreeCommandLists.back());
+        mFreeCommandLists.pop_back();
+    }
+}
+
+void NativePicaGxWorker::AcquireCompositionSpansBuffer(
+    std::vector<Sm3dlPicaCommandListCompositionSpan>& out) {
+    std::lock_guard lock(mMutex);
+    if (!mFreeCompositionSpans.empty()) {
+        out = std::move(mFreeCompositionSpans.back());
+        mFreeCompositionSpans.pop_back();
     }
 }
 
@@ -123,15 +143,23 @@ void NativePicaGxWorker::Loop() {
                 finished.Submitted = false;
                 finished.Error = compositionError;
             } else {
+                const size_t commandListWords =
+                    job.CommandListWords != 0U
+                        ? std::min(job.CommandListWords, job.CommandList.size())
+                        : job.CommandList.size();
                 finished.Submitted = mFrontend.SubmitGspCommand(
-                    job.Packet, job.CommandList, &finished.Error,
+                    job.Packet,
+                    std::span<const uint32_t>(job.CommandList.data(),
+                                              commandListWords),
+                    &finished.Error,
                     &finished.Result.DisplayTransferDeferredToGpu,
                     &finished.Result.MemoryFillDeferredToGpu,
                     &finished.Result.DisplayTransferCpuCopySuppressed);
             }
-            for (const auto interrupt : mFrontend.TakePendingInterrupts()) {
-                finished.Interrupts.push_back(static_cast<uint8_t>(interrupt));
-            }
+            finished.InlineInterruptCount = static_cast<uint8_t>(
+                mFrontend.DrainPendingInterrupts(
+                    finished.InlineInterrupts.data(),
+                    finished.InlineInterrupts.size(), &finished.Interrupts));
         } catch (const std::exception& exception) {
             finished.Submitted = false;
             finished.Error = exception.what();
@@ -142,6 +170,17 @@ void NativePicaGxWorker::Loop() {
             static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
 
         lock.lock();
+        if (!job.CommandList.empty() &&
+            job.CommandList.capacity() <= 262144U &&
+            mFreeCommandLists.size() < 4U) {
+            mFreeCommandLists.push_back(std::move(job.CommandList));
+        }
+        if (job.CompositionSpans.capacity() > 0U &&
+            job.CompositionSpans.capacity() <= 4096U &&
+            mFreeCompositionSpans.size() < 4U) {
+            job.CompositionSpans.clear();
+            mFreeCompositionSpans.push_back(std::move(job.CompositionSpans));
+        }
         mFinished.push_back(std::move(finished));
         mFinishedPending.store(true, std::memory_order_release);
         ++mStats.Jobs;

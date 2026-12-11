@@ -37,7 +37,7 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
     NativeA32Memory& memory, const Sm3dlGspCommandPacket& packet,
     const NativeA32CtrPicaSubmissionResult& submissionResult,
     const std::vector<uint8_t>* interrupts, std::string* picaErrorOut,
-    bool cpuFillDone) {
+    bool cpuFillDone, std::span<const uint8_t> inlineInterrupts) {
     std::string localError;
     std::string& picaError = picaErrorOut != nullptr ? *picaErrorOut : localError;
     bool submitted = true;
@@ -148,18 +148,50 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
         }
     }
     if (submitted) {
-        std::vector<uint8_t> taken;
-        if (interrupts == nullptr) {
-            submitted = TakePicaPendingInterrupts(&taken,
-                                                  &picaError);
-            interrupts = &taken;
-        }
-        for (const uint8_t interrupt : *interrupts) {
-            if (!submitted) {
-                break;
+        if (!inlineInterrupts.empty()) {
+            for (const uint8_t interrupt : inlineInterrupts) {
+                if (!submitted) {
+                    break;
+                }
+                submitted = QueueGspInterrupt(memory, interrupt);
             }
-            submitted =
-                QueueGspInterrupt(memory, interrupt);
+            if (submitted && interrupts != nullptr) {
+                for (const uint8_t interrupt : *interrupts) {
+                    if (!submitted) {
+                        break;
+                    }
+                    submitted = QueueGspInterrupt(memory, interrupt);
+                }
+            }
+        } else if (interrupts != nullptr) {
+            for (const uint8_t interrupt : *interrupts) {
+                if (!submitted) {
+                    break;
+                }
+                submitted = QueueGspInterrupt(memory, interrupt);
+            }
+        } else {
+            std::array<uint8_t, 8> localInline{};
+            size_t localInlineCount = 0U;
+            std::vector<uint8_t> taken;
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+            if (mConfig.PicaFrontend != nullptr) {
+                localInlineCount = mConfig.PicaFrontend->DrainPendingInterrupts(
+                    localInline.data(), localInline.size(), &taken);
+            } else
+#endif
+            {
+                submitted = TakePicaPendingInterrupts(&taken, &picaError);
+            }
+            for (size_t i = 0U; i < localInlineCount && submitted; ++i) {
+                submitted = QueueGspInterrupt(memory, localInline[i]);
+            }
+            for (const uint8_t interrupt : taken) {
+                if (!submitted) {
+                    break;
+                }
+                submitted = QueueGspInterrupt(memory, interrupt);
+            }
         }
     }
     return submitted;
@@ -179,16 +211,22 @@ size_t NativeA32CtrHostServices::DeliverFinishedPicaJobs(
     mConfig.PicaAsync->TakeFinished(finishedJobs);
     size_t delivered = 0U;
     for (const auto& finished : finishedJobs) {
-        std::string picaError = finished.Error;
+        std::string picaError;
         if (!finished.Submitted ||
-            !FinishGspCommandPacket(memory, finished.Packet, finished.Result,
-                                    &finished.Interrupts, &picaError,
-                                    finished.CpuFillDone)) {
+            !FinishGspCommandPacket(
+                memory, finished.Packet, finished.Result,
+                &finished.Interrupts, &picaError, finished.CpuFillDone,
+                std::span<const uint8_t>(finished.InlineInterrupts.data(),
+                                         finished.InlineInterruptCount))) {
+            const std::string& message =
+                !finished.Submitted && !finished.Error.empty()
+                    ? finished.Error
+                    : picaError;
+            const uint32_t failedId = finished.Packet.Control & 0xFFU;
             finishedJobs.clear();
             throw std::runtime_error(
-                "GX request " +
-                std::to_string(finished.Packet.Control & 0xFFU) +
-                " run by the GX worker failed: " + picaError);
+                "GX request " + std::to_string(failedId) +
+                " run by the GX worker failed: " + message);
         }
         ++delivered;
     }
@@ -394,8 +432,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                         << ",p6=0x" << std::setw(8)
                         << packet.Parameters[6];
                 }
+                const uint32_t commandId = packet.Control & 0xFFU;
                 std::vector<uint32_t> commandList;
-                if ((packet.Control & 0xFFU) ==
+                size_t commandListWords = 0U;
+                bool commandListFromSyncScratch = false;
+                if (commandId ==
                     static_cast<uint32_t>(
                         Sm3dlGspCommandId::SubmitCommandList)) {
                     const uint32_t listAddress = packet.Parameters[0];
@@ -404,26 +445,43 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                         listSize > 0x01000000U) {
                         submitted = false;
                     } else {
-                        commandList.resize(listSize / 4U);
-                        const auto readStart =
-                            mConfig.ProfileRuntime
-                                ? RuntimeProfileClock::now()
-                                : RuntimeProfileClock::time_point{};
-                        submitted = submitted &&
-                                    memory.ReadBytes(
-                                        listAddress,
-                                        std::span<uint8_t>(
-                                            reinterpret_cast<uint8_t*>(
-                                                commandList.data()),
-                                            commandList.size() *
-                                                sizeof(uint32_t)));
-                        if (mConfig.ProfileRuntime) {
-                            mRuntimeProfile.CommandListBytes +=
-                                submitted ? listSize : 0U;
-                            mRuntimeProfile
-                                .CommandListReadNanoseconds +=
-                                RuntimeProfileElapsedNanoseconds(
-                                    readStart);
+                        commandListWords = listSize / 4U;
+                        if (commandListWords != 0U) {
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+                            if (mConfig.PicaAsync != nullptr &&
+                                mConfig.PicaFrontend != nullptr &&
+                                mConfig.PicaAsync->Accepts()) {
+                                mConfig.PicaAsync->AcquireCommandListBuffer(
+                                    commandList);
+                            } else
+#endif
+                            {
+                                commandList.swap(mGspSyncCommandListScratch);
+                                commandListFromSyncScratch = true;
+                            }
+                            if (commandList.size() < commandListWords) {
+                                commandList.resize(commandListWords);
+                            }
+                            const auto readStart =
+                                mConfig.ProfileRuntime
+                                    ? RuntimeProfileClock::now()
+                                    : RuntimeProfileClock::time_point{};
+                            submitted = submitted &&
+                                        memory.ReadBytes(
+                                            listAddress,
+                                            std::span<uint8_t>(
+                                                reinterpret_cast<uint8_t*>(
+                                                    commandList.data()),
+                                                commandListWords *
+                                                    sizeof(uint32_t)));
+                            if (mConfig.ProfileRuntime) {
+                                mRuntimeProfile.CommandListBytes +=
+                                    submitted ? listSize : 0U;
+                                mRuntimeProfile
+                                    .CommandListReadNanoseconds +=
+                                    RuntimeProfileElapsedNanoseconds(
+                                        readStart);
+                            }
                         }
                     }
                 }
@@ -480,7 +538,6 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     // that stays synchronous, handled here once the worker
                     // has nothing left.
                     DeliverFinishedPicaJobs(memory);
-                    const uint32_t commandId = packet.Control & 0xFFU;
                     const bool queueable =
                         commandId == static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList) ||
                         commandId == static_cast<uint32_t>(Sm3dlGspCommandId::MemoryFill) ||
@@ -497,6 +554,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                             mConfig.PicaCompositionProvider != nullptr) {
                             // The provider belongs to the game thread: its
                             // spans for this list travel with the request.
+                            mConfig.PicaAsync->AcquireCompositionSpansBuffer(
+                                job.CompositionSpans);
                             job.HasCompositionSpans = true;
                             submitted =
                                 mConfig.PicaCompositionProvider
@@ -514,6 +573,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                         }
                         if (submitted) {
                             job.CommandList = std::move(commandList);
+                            job.CommandListWords = commandListWords;
                             mConfig.PicaAsync->Submit(std::move(job));
                         }
                         queuedToGxWorker = true;
@@ -531,23 +591,26 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                             ->SetCommandListCompositionDomain(
                                 *mConfig.PicaCompositionDomain);
                     }
-                    if ((packet.Control & 0xFFU) ==
+                    if (commandId ==
                             static_cast<uint32_t>(
                                 Sm3dlGspCommandId::SubmitCommandList) &&
                         mConfig.PicaCompositionProvider != nullptr) {
-                        std::vector<Sm3dlPicaCommandListCompositionSpan>
-                            compositionSpans;
+                        static thread_local std::vector<
+                            Sm3dlPicaCommandListCompositionSpan>
+                            syncCompositionSpans;
+                        syncCompositionSpans.clear();
                         submitted =
                             mConfig.PicaCompositionProvider
                                 ->TakeCommandListCompositionSpans(
                                     packet.Parameters[0],
                                     packet.Parameters[1],
-                                    compositionSpans, &picaError) &&
+                                    syncCompositionSpans, &picaError) &&
                             mConfig.PicaFrontend
                                 ->SetNextCommandListCompositionSpans(
                                     packet.Parameters[0],
                                     packet.Parameters[1],
-                                    compositionSpans, &picaError);
+                                    syncCompositionSpans, &picaError);
+                        syncCompositionSpans.clear();
                     }
                 }
 #endif
@@ -558,13 +621,19 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                             ? RuntimeProfileClock::now()
                             : RuntimeProfileClock::time_point{};
                     submitted = SubmitPicaGspCommand(
-                        packet, commandList, &submissionResult,
-                        &picaError);
+                        packet,
+                        std::span<const uint32_t>(commandList.data(),
+                                                  commandListWords),
+                        &submissionResult, &picaError);
                     if (mConfig.ProfileRuntime) {
                         mRuntimeProfile.PicaFrontendSubmitNanoseconds +=
                             RuntimeProfileElapsedNanoseconds(
                                 submitStart);
                     }
+                }
+                if (commandListFromSyncScratch &&
+                    commandList.capacity() <= 262144U) {
+                    mGspSyncCommandListScratch.swap(commandList);
                 }
                 if (submitted && !queuedToGxWorker) {
                     submitted = FinishGspCommandPacket(

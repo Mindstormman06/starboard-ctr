@@ -493,12 +493,21 @@ bool Sm3dlNativePicaFrontend::SetNextCommandListCompositionSpans(
         return false;
     }
 
-    std::vector<Sm3dlPicaCommandListCompositionSpan> validated(
-        spans.begin(), spans.end());
-    std::sort(validated.begin(), validated.end(),
-              [](const auto& left, const auto& right) {
-                  return left.BeginAddress < right.BeginAddress;
-              });
+    auto& validated = mActiveCommandListCompositionSpans;
+    validated.assign(spans.begin(), spans.end());
+    bool sorted = true;
+    for (size_t i = 1U; i < validated.size(); ++i) {
+        if (validated[i].BeginAddress < validated[i - 1U].BeginAddress) {
+            sorted = false;
+            break;
+        }
+    }
+    if (!sorted) {
+        std::sort(validated.begin(), validated.end(),
+                  [](const auto& left, const auto& right) {
+                      return left.BeginAddress < right.BeginAddress;
+                  });
+    }
     uint32_t previousEnd = commandListAddress;
     for (const auto& span : validated) {
         if ((span.BeginAddress & 3U) != 0U ||
@@ -510,6 +519,7 @@ bool Sm3dlNativePicaFrontend::SetNextCommandListCompositionSpans(
             span.Attribution.Layer > Sm3dlPicaCompositionLayer::Ui ||
             span.Attribution.Provenance >
                 Sm3dlPicaCompositionProvenance::NativeUiLifecycle) {
+            validated.clear();
             SetError(error, "composition span range or attribution is invalid");
             return false;
         }
@@ -518,7 +528,8 @@ bool Sm3dlNativePicaFrontend::SetNextCommandListCompositionSpans(
 
     mCompositionSpanCommandListAddress = commandListAddress;
     mCompositionSpanCommandListSize = commandListSize;
-    mNextCommandListCompositionSpans = std::move(validated);
+    mNextCommandListCompositionSpans.swap(validated);
+    validated.clear();
     return true;
 }
 
@@ -1737,17 +1748,22 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         mPacketSink != nullptr) {
         if (mCompositionSpanCommandListAddress == commandListAddress &&
             mCompositionSpanCommandListSize == commandListSize) {
-            auto compositionSpans = std::move(mNextCommandListCompositionSpans);
+            mActiveCommandListCompositionSpans.swap(
+                mNextCommandListCompositionSpans);
             mCompositionSpanCommandListAddress = 0U;
             mCompositionSpanCommandListSize = 0U;
             mNextCommandListCompositionSpans.clear();
+            mCachedSpanLookup = nullptr;
             mCachedSpanMetadata = nullptr;
             mPacketSink->BeginCommandListBatch();
             const bool ok = ExecuteCommandListFast(
-                commandListAddress, commandListWords, compositionSpans, error);
+                commandListAddress, commandListWords,
+                mActiveCommandListCompositionSpans, error);
             mPacketSink->EndCommandListBatch();
+            mCachedSpanLookup = nullptr;
             mCachedSpanMetadata = nullptr;
             mCachedSpanLightBinding.Reset();
+            mActiveCommandListCompositionSpans.clear();
             return ok;
         }
         if (mCompositionSpanCommandListAddress != 0U ||
@@ -1756,26 +1772,30 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
             mCompositionSpanCommandListSize = 0U;
             mNextCommandListCompositionSpans.clear();
         }
+        mCachedSpanLookup = nullptr;
         mCachedSpanMetadata = nullptr;
         mPacketSink->BeginCommandListBatch();
         const bool ok = ExecuteCommandListFast(
             commandListAddress, commandListWords, {}, error);
         mPacketSink->EndCommandListBatch();
+        mCachedSpanLookup = nullptr;
         mCachedSpanMetadata = nullptr;
         mCachedSpanLightBinding.Reset();
         return ok;
     }
 
-    std::vector<Sm3dlPicaCommandListCompositionSpan> compositionSpans;
+    mActiveCommandListCompositionSpans.clear();
     if (mCompositionSpanCommandListAddress == commandListAddress &&
         mCompositionSpanCommandListSize == commandListSize) {
-        compositionSpans = std::move(mNextCommandListCompositionSpans);
+        mActiveCommandListCompositionSpans.swap(
+            mNextCommandListCompositionSpans);
     }
     mCompositionSpanCommandListAddress = 0U;
     mCompositionSpanCommandListSize = 0U;
     mNextCommandListCompositionSpans.clear();
 
     const bool diagnostic = mDiagnosticHistoryEnabled;
+    mCachedSpanLookup = nullptr;
     mCachedSpanMetadata = nullptr;
     struct CommandListBatchGuard {
         Sm3dlPicaPacketSink* Sink = nullptr;
@@ -1785,8 +1805,10 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
                 Sink->EndCommandListBatch();
             }
             if (Frontend != nullptr) {
+                Frontend->mCachedSpanLookup = nullptr;
                 Frontend->mCachedSpanMetadata = nullptr;
                 Frontend->mCachedSpanLightBinding.Reset();
+                Frontend->mActiveCommandListCompositionSpans.clear();
             }
         }
     };
@@ -1817,7 +1839,7 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         if (!ExecuteCommandListSlowCommand(
                 commandListAddress, commandListWords, cursor, jumpCount,
                 valueOffset, value, header, registerId, drawSubmitted,
-                stopRequested, compositionSpans, error)) {
+                stopRequested, mActiveCommandListCompositionSpans, error)) {
             return false;
         }
         if (stopRequested) {
@@ -1895,12 +1917,20 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         const uint64_t address = static_cast<uint64_t>(commandListAddress) +
                                  static_cast<uint64_t>(valueOffset) * 4U;
         const auto* spansEnd = compositionSpans.data() + compositionSpans.size();
-        if (mCachedSpanMetadata != nullptr &&
-            address >= mCachedSpanMetadata->BeginAddress &&
-            address < mCachedSpanMetadata->EndAddress &&
-            (mCachedSpanMetadata + 1 == spansEnd ||
-             address < (mCachedSpanMetadata + 1)->BeginAddress)) {
-            metadata = mCachedSpanMetadata;
+        if (mCachedSpanLookup != nullptr &&
+            address >= mCachedSpanLookup->BeginAddress &&
+            address < mCachedSpanLookup->EndAddress &&
+            (mCachedSpanLookup + 1 == spansEnd ||
+             address < (mCachedSpanLookup + 1)->BeginAddress)) {
+            metadata = mCachedSpanLookup;
+        } else if (mCachedSpanLookup != nullptr &&
+                   mCachedSpanLookup + 1 < spansEnd &&
+                   address >= (mCachedSpanLookup + 1)->BeginAddress &&
+                   address < (mCachedSpanLookup + 1)->EndAddress &&
+                   (mCachedSpanLookup + 2 == spansEnd ||
+                    address < (mCachedSpanLookup + 2)->BeginAddress)) {
+            metadata = mCachedSpanLookup + 1;
+            mCachedSpanLookup = metadata;
         } else {
             const auto found = std::upper_bound(
                 compositionSpans.begin(), compositionSpans.end(), address,
@@ -1912,6 +1942,7 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
                 const auto& candidate = *std::prev(found);
                 if (address < candidate.EndAddress) {
                     metadata = &candidate;
+                    mCachedSpanLookup = metadata;
                 }
             }
         }
@@ -2541,6 +2572,22 @@ Sm3dlNativePicaFrontend::TakePendingInterrupts() {
     return result;
 }
 
+size_t Sm3dlNativePicaFrontend::DrainPendingInterrupts(
+    uint8_t* inlineOut, size_t inlineCapacity,
+    std::vector<uint8_t>* overflowOut) {
+    size_t inlineCount = 0U;
+    for (const auto interrupt : mPendingInterrupts) {
+        const uint8_t value = static_cast<uint8_t>(interrupt);
+        if (inlineCount < inlineCapacity) {
+            inlineOut[inlineCount++] = value;
+        } else if (overflowOut != nullptr) {
+            overflowOut->push_back(value);
+        }
+    }
+    mPendingInterrupts.clear();
+    return inlineCount;
+}
+
 nlohmann::json Sm3dlNativePicaFrontend::CaptureState() const {
     std::vector<std::pair<uint32_t, uint32_t>> hardwareRegisters(
         mHardwareRegisters.begin(), mHardwareRegisters.end());
@@ -2691,6 +2738,7 @@ bool Sm3dlNativePicaFrontend::RestoreState(const nlohmann::json& state,
                                  .get<decltype(mDefaultAttributes)>();
         mDefaultAttributesSnapshot.ResetToZero();
         mDefaultAttributesDirty = true;
+        mCachedSpanLookup = nullptr;
         mCachedSpanMetadata = nullptr;
         mCachedSpanLightBinding.Reset();
         mVertexUniformQueue = vertexQueue;

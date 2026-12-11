@@ -548,7 +548,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
                                 const NativeA32CtrPicaSubmissionResult& submissionResult,
                                 const std::vector<uint8_t>* interrupts,
                                 std::string* picaError,
-                                bool cpuFillDone = false);
+                                bool cpuFillDone = false,
+                                std::span<const uint8_t> inlineInterrupts = {});
     bool TakePicaPendingInterrupts(std::vector<uint8_t>* interrupts,
                                    std::string* error);
     NativeA32HostResult HandleResourceLimitValues(
@@ -700,6 +701,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     bool mNdmSchedulerSuspended = false;
     bool mNdmSchedulerRunsInBackground = false;
     std::vector<uint8_t> mGspDmaScratch;
+    std::vector<uint32_t> mGspSyncCommandListScratch;
 };
 
 } // namespace Sm3dlNativeGame

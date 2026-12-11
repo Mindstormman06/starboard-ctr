@@ -27,6 +27,7 @@
 #include "sm3dl_native_a32_ctr_pica_bridge.h"
 #include "sm3dl_native_pica_frontend.h"
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -42,6 +43,10 @@ namespace Sm3dlNativeGame {
 struct NativePicaGxJob {
     Sm3dlGspCommandPacket Packet{};
     std::vector<uint32_t> CommandList;
+    // Active word count in CommandList (0 means use CommandList.size();
+    // recycled command-list buffers keep their high-water size to avoid
+    // zero-filling on every submission).
+    size_t CommandListWords = 0U;
     // The composition domain the host would have set before this request,
     // and for a command list the spans its provider gave for it.
     std::optional<Sm3dlPicaCompositionDomain> CompositionDomain;
@@ -63,6 +68,10 @@ struct NativePicaGxFinishedJob {
     bool CpuFillDone = false;
     NativeA32CtrPicaSubmissionResult Result;
     // The interrupts the frontend left pending after the request.
+    // The usual 0..8 interrupts live inline to avoid per-job heap allocations;
+    // Interrupts holds any overflow or externally populated entries.
+    std::array<uint8_t, 8> InlineInterrupts{};
+    uint8_t InlineInterruptCount = 0U;
     std::vector<uint8_t> Interrupts;
     bool Submitted = false;
     std::string Error;
@@ -74,6 +83,13 @@ class NativeA32CtrPicaAsync {
     virtual ~NativeA32CtrPicaAsync() = default;
     // The next request may be queued (false: handle it synchronously).
     [[nodiscard]] virtual bool Accepts() const noexcept = 0;
+    virtual void AcquireCommandListBuffer(std::vector<uint32_t>& out) {
+        (void)out;
+    }
+    virtual void AcquireCompositionSpansBuffer(
+        std::vector<Sm3dlPicaCommandListCompositionSpan>& out) {
+        (void)out;
+    }
     virtual void Submit(NativePicaGxJob job) = 0;
     // Returns when every queued request has been run.
     virtual void WaitIdle() = 0;
@@ -159,6 +175,9 @@ class NativePicaGxWorker final : public NativeA32CtrPicaAsync {
         return mEnabled.load(std::memory_order_relaxed) &&
                mHoldRefreshes.load(std::memory_order_relaxed) == 0U;
     }
+    void AcquireCommandListBuffer(std::vector<uint32_t>& out) override;
+    void AcquireCompositionSpansBuffer(
+        std::vector<Sm3dlPicaCommandListCompositionSpan>& out) override;
     void Submit(NativePicaGxJob job) override;
     void WaitIdle() override;
     [[nodiscard]] bool Busy() const noexcept override {
@@ -183,6 +202,9 @@ class NativePicaGxWorker final : public NativeA32CtrPicaAsync {
     std::condition_variable mIdle;
     std::deque<NativePicaGxJob> mJobs;
     std::vector<NativePicaGxFinishedJob> mFinished;
+    std::vector<std::vector<uint32_t>> mFreeCommandLists;
+    std::vector<std::vector<Sm3dlPicaCommandListCompositionSpan>>
+        mFreeCompositionSpans;
     NativePicaGxWorkerStats mStats;
     std::atomic<uint32_t> mPending{0U};  // queued or running
     std::atomic<bool> mFinishedPending{false};
