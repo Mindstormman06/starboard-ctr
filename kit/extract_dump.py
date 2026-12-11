@@ -162,16 +162,42 @@ def release_regions(out: Path) -> str:
         return ""
 
 
-def _verify_supported_hashes(code_hash: str, exheader_hash: str, regions: str = "") -> dict:
+def program_id_from_exheader(exheader: bytes) -> int | None:
+    """The program ID at the start of the ExHeader's access control info (0x200); None if unset."""
+    if len(exheader) < 0x208:
+        return None
+    return struct.unpack_from("<Q", exheader, 0x200)[0] or None
+
+
+def non_game_title_kind(program_id: int) -> str | None:
+    """What a non-game program ID names (its high 32 bits); None for a game application."""
+    high = program_id >> 32
+    if high == 0x00040000:
+        return None
+    return {
+        0x0004000E: "an update package",
+        0x0004008C: "downloadable content (DLC)",
+        0x00040002: "a demo",
+        0x00040001: "a Download Play child",
+    }.get(high, "not a game application")
+
+
+def _verify_supported_hashes(code_hash: str, exheader_hash: str, regions: str = "",
+                             program_id: int | None = None) -> dict:
     # A game repo's own list (kit/build.sh passes STARBOARD_SUPPORTED_JSON); this kit's otherwise.
     supported_path = Path(os.environ.get("STARBOARD_SUPPORTED_JSON") or HERE / "supported.json")
     supported = json.loads(supported_path.read_text())["versions"]
     match = [v for v in supported if v["code_sha256"] == code_hash and v["exheader_sha256"] == exheader_hash]
     if not match:
+        names = "supported: " + "; ".join(v["name"] for v in supported)
+        kind = non_game_title_kind(program_id) if program_id is not None else None
+        if kind is not None:
+            raise SystemExit(f"this file is {kind} (title {program_id:016X}), not the game itself: use a dump "
+                             f"of the game cartridge or of the installed game;\n{names}")
         which = f"the release for {regions}" if regions else "this release"
-        raise SystemExit(f"this copy of the game is {which}, which is not supported yet "
-                         f"(code.bin sha256 {code_hash});\n"
-                         "supported: " + "; ".join(v["name"] for v in supported))
+        title = f", title {program_id:016X}" if program_id is not None else ""
+        raise SystemExit(f"this copy of the game is {which}{title}, which is not supported yet "
+                         f"(code.bin sha256 {code_hash});\n{names}")
     return match[0]
 
 
@@ -202,6 +228,7 @@ def check_only(dump: Path) -> int:
         regions = release_regions_from_smdh(icon_bytes)
         code_hash = sha256(dump / "code.bin")
         exheader_hash = sha256(dump / "exheader.bin")
+        program_id = program_id_from_exheader((dump / "exheader.bin").read_bytes())
     else:
         try:
             with dump.open("rb") as raw_stream:
@@ -238,10 +265,11 @@ def check_only(dump: Path) -> int:
                 regions = release_regions_from_smdh(icon_bytes)
                 code_hash = hashlib.sha256(code_bytes).hexdigest()
                 exheader_hash = hashlib.sha256(exheader_bytes).hexdigest()
+                program_id = program_id_from_exheader(exheader_bytes)
         except ctr_rom.CtrRomError as error:
             raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds, .cci, .cia "
                              "or .cxi; see kit/README.md)")
-    match = _verify_supported_hashes(code_hash, exheader_hash, regions)
+    match = _verify_supported_hashes(code_hash, exheader_hash, regions, program_id)
     print(f"dump check ok: {match['name']}")
     return 0
 
@@ -358,7 +386,8 @@ def main() -> int:
             raise
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     try:
-        match = _verify_supported_hashes(code, exheader, release_regions(out))
+        match = _verify_supported_hashes(code, exheader, release_regions(out),
+                                         program_id_from_exheader((out / "exheader.bin").read_bytes()))
     except SystemExit:
         shutil.rmtree(out, ignore_errors=True)
         raise

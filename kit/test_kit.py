@@ -418,6 +418,35 @@ class ExtractDumpTests(unittest.TestCase):
                     self.mod.main()
             self.assertIn("extends past the end of the image", str(ctx_oob_icon.exception))
 
+    def test_unsupported_dump_names_update_dlc_and_other_titles(self) -> None:
+        mod = self.mod
+        self.assertIsNone(mod.program_id_from_exheader(bytes(0x800)))
+        self.assertIsNone(mod.program_id_from_exheader(bytes(0x100)))
+        self.assertIsNone(mod.non_game_title_kind(0x0004000000053F00))
+        self.assertEqual(mod.non_game_title_kind(0x0004000E00053F00), "an update package")
+        self.assertEqual(mod.non_game_title_kind(0x0004008C00053F00), "downloadable content (DLC)")
+        self.assertEqual(mod.non_game_title_kind(0x0004000200053F00), "a demo")
+        self.assertEqual(mod.non_game_title_kind(0x0004013000001002), "not a game application")
+
+        code, exheader, romfs, icon = self._make_inputs()
+        with tempfile.TemporaryDirectory() as td:
+            for program_id, expect in ((0x0004000E00053F00, "this file is an update package (title 0004000E00053F00)"),
+                                       (0x0004008C00053F00, "this file is downloadable content (DLC)"),
+                                       (0x0004000000053F00, "this copy of the game is this release, title 0004000000053F00")):
+                dump = Path(td) / f"{program_id:016x}"
+                (dump / "exefs").mkdir(parents=True)
+                patched = bytearray(exheader)
+                struct.pack_into("<Q", patched, 0x200, program_id)
+                (dump / "code.bin").write_bytes(code)
+                (dump / "exheader.bin").write_bytes(bytes(patched))
+                (dump / "romfs.bin").write_bytes(romfs)
+                (dump / "exefs" / "icon").write_bytes(icon)
+                with mock.patch.object(sys, "argv", ["extract_dump.py", "--check-only", str(dump)]):
+                    with self.assertRaises(SystemExit) as ctx:
+                        mod.main()
+                self.assertIn(expect, str(ctx.exception))
+                self.assertIn("supported: ", str(ctx.exception))
+
     def test_extract_dump_reuses_unchanged_and_reextracts_on_change(self) -> None:
         if not self.has_pil:
             self.skipTest("Pillow (PIL) not installed in host Python; run inside sm3dl-kit:2")
