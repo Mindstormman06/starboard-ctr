@@ -605,23 +605,34 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
             runtime/sm3dl_module/include)
         target_compile_definitions(sm3dl_native_game_window PRIVATE
             SM3DL_ENABLE_SWITCH_UPDATER=1
-            SM3DL_ENABLE_SWITCH_UPDATER_CURL=1
-            "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\""
-            "SM3DL_SWITCH_UPDATE_MANIFEST_URL=\"${SM3DL_SWITCH_UPDATE_MANIFEST_URL}\"")
+            SM3DL_ENABLE_SWITCH_UPDATER_CURL=1)
+        # Scope version/URL/local-test macros to the few translation units that
+        # read them so version or manifest-URL bumps rebuild ~5 files instead of 49.
+        set_property(SOURCE
+            tools/sm3dl/native_game_runtime/sm3dl_native_a32_window.cpp
+            tools/sm3dl/native_game_runtime/sm3dl_native_settings_menu_runtime.cpp
+            tools/sm3dl/native_demo_host/sm3dl_demo_host_context.cpp
+            tools/sm3dl/native_game_runtime/sm3dl_native_game.cpp
+            APPEND PROPERTY COMPILE_DEFINITIONS
+                "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\"")
+        set_property(SOURCE
+            tools/sm3dl/native_game_runtime/sm3dl_native_settings_menu_runtime.cpp
+            APPEND PROPERTY COMPILE_DEFINITIONS
+                "SM3DL_SWITCH_UPDATE_MANIFEST_URL=\"${SM3DL_SWITCH_UPDATE_MANIFEST_URL}\"")
         if (SM3DL_SWITCH_UPDATER_LOCAL_TEST)
             message(WARNING "SM3DL_SWITCH_UPDATER_LOCAL_TEST is ON: a test build, never a release")
             if (NOT SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX MATCHES "^http://[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:$")
                 message(FATAL_ERROR "SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX must be http://<IPv4 address>: (got '${SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX}')")
             endif()
             message(WARNING "SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX: ${SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX}")
-            target_compile_definitions(sm3dl_native_game_window PRIVATE SM3DL_SWITCH_UPDATER_LOCAL_TEST=1
-                "SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX=\"${SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX}\"")
+            set_property(SOURCE
+                tools/sm3dl/native_game_runtime/sm3dl_switch_updater.cpp
+                APPEND PROPERTY COMPILE_DEFINITIONS
+                    "SM3DL_SWITCH_UPDATER_LOCAL_TEST=1"
+                    "SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX=\"${SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX}\"")
         endif()
-        target_compile_definitions(sm3dl_native_application_host PRIVATE
-            "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\"")
         target_compile_definitions(sm3dl_native_game PRIVATE
-            SM3DL_ENABLE_SWITCH_UPDATER=1
-            "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\"")
+            SM3DL_ENABLE_SWITCH_UPDATER=1)
         target_link_libraries(sm3dl_native_game PRIVATE
             curl z)
     endif()
