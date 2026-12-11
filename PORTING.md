@@ -178,6 +178,6 @@ STARBOARD_GAME_CONFIG=$PWD/kit/starboard-game.json \
 | Area | Status | Notes |
 | --- | --- | --- |
 | **ARM32 + VFPv2 AOT** | Ready | Full whole-function translator, `ABI 2/3` plugin loader, `0` residual A32 on SM3DL |
-| **Thumb-16 / Thumb-2** | Gap to check per title | `starboard_arm32` currently decodes ARM32; inspect `starboard-ctr-discover` for `BLX` / odd-bit targets before porting Thumb-heavy games |
+| **Thumb-16 / Thumb-2** | Gap to check per title | `starboard_arm32` decodes ARM32 only. `starboard-ctr-discover` prints a `Thumb interworking:` line (`BLX <imm>` call sites and data pointers to Thumb functions); any count above zero is code the translator does not decode |
 | **CTR Services** | Core ready | `APT:U/A/S`, `fs:USER`, `gsp::Gpu`, `dsp::DSP`, `cfg:u`, `hid:USER`, `ndm:u`, `y2r:u` implemented; unknown services (`cecd:u`, `ptm:u`, `boss:U`, `frd:u`, `ac:u`) auto-stub with full IPC logging |
 | **60 fps Native Games** | Ready | Titles running natively at 60 Hz (like ALBW) can disable frame interpolation (`config/fps60` = `0`) and run 1:1 native 60 fps |
