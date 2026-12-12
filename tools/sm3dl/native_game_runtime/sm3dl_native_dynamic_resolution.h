@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -209,7 +210,12 @@ public:
   // interpolation/cadence governor is dropping in-between frames now.
   // Returns true when the scale changed.
   bool ObservePair(double pairMs, bool governorShedding = false) noexcept {
-    if (!(pairMs > 0.0) || !std::isfinite(pairMs))
+    // The exponent bits, not std::isfinite: the Switch build (GCC, -ffast-math, so
+    // -ffinite-math-only) folds isfinite to true and `!(x > 0)` to `x <= 0`, which let a
+    // NaN or infinite sample through (sm3dl_native_dynamic_resolution_tests, built the same way).
+    uint64_t bits = 0;
+    std::memcpy(&bits, &pairMs, sizeof bits);
+    if (((bits >> 52) & 0x7FFU) == 0x7FFU || !(pairMs > 0.0))
       return false;
     if (mConfig.PinMinScale) {
       ++mStats.Steps;
