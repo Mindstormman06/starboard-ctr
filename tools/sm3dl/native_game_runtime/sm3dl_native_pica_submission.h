@@ -906,6 +906,9 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         Sm3dlPicaDrawSubmission& submission, bool statePredecoded,
         const std::array<uint32_t, 0x300>* rawRegisters, std::string* error);
     void FlushPendingRenderTargetStampsLocked();
+    struct RenderTargetGenerationMemo;
+    std::optional<uint64_t> RenderTargetGenerationLocked(
+        uint32_t address, size_t byteCount, RenderTargetGenerationMemo& memo);
     void MoveStagedDrawsToPendingLocked();
     void FlushStagedDrawsLocked();
     void UpdatePendingFlagLocked() noexcept;
@@ -1082,6 +1085,16 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     uint32_t mCommandListBatchDepth = 0U;
     PendingRenderTargetStamp mPendingColorStamp{};
     PendingRenderTargetStamp mPendingDepthStamp{};
+    // The last generation computed for the color and depth target stamps, with
+    // the global write certificate sampled before it (RenderTargetGenerationLocked).
+    struct RenderTargetGenerationMemo {
+        uint64_t Certificate = 0U;
+        uint32_t Address = 0U;
+        size_t ByteCount = 0U;
+        std::optional<uint64_t> Generation;
+    };
+    RenderTargetGenerationMemo mColorGenerationMemo{};
+    RenderTargetGenerationMemo mDepthGenerationMemo{};
     Sm3dlPicaDecodedDrawState mCachedDecodedState{};
     std::array<uint64_t, 8> mCachedDecodedPageIds{};
     bool mCachedDecodedStateValid = false;

@@ -738,6 +738,51 @@ int main() {
     }
 
     {
+        // Stamps of draws inside command-list batches reuse the last range
+        // generation while the global write certificate is unchanged
+        // (RenderTargetGenerationLocked). A CPU write between batches must
+        // reach the next stamp, and a reused stamp must not hide a later write.
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue batchQueue(
+            Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
+                memory, {{0x20000000U, 0x14000000U, 0x2000U}}),
+            true);
+        auto targetPacket = packet;
+        targetPacket.Registers[0x11E] = (7U << 12U) | 8U;  // 8x8
+        targetPacket.Registers[0x11C] = 0x04000300U;       // depth 0x20001800
+        const auto batchedDraws = [&](size_t count) {
+            batchQueue.BeginCommandListBatch();
+            for (size_t draw = 0; draw < count; ++draw) {
+                Require(batchQueue.SubmitDrawPacket(targetPacket, &error), error);
+            }
+            batchQueue.EndCommandListBatch();
+        };
+        const std::array<uint8_t, 4> pixels{0x11U, 0x22U, 0x33U, 0x44U};
+        batchedDraws(2U);
+        batchedDraws(1U);
+        Require(!batchQueue.RenderTargetWrittenSinceDraw(0x20000200U) &&
+                    !batchQueue.RenderTargetWrittenSinceDraw(0x20001800U),
+                "batched draws with no CPU write counted as written");
+        Require(memory.WriteBytes(0x14000200U, pixels), "cannot write the color target");
+        Require(batchQueue.RenderTargetWrittenSinceDraw(0x20000200U),
+                "a CPU write after batched draws was not noticed");
+        batchedDraws(1U);
+        Require(!batchQueue.RenderTargetWrittenSinceDraw(0x20000200U),
+                "a batch after a CPU write kept the stamp from before the write");
+        batchedDraws(3U);
+        Require(memory.WriteBytes(0x14001804U, pixels), "cannot write the depth target");
+        Require(batchQueue.RenderTargetWrittenSinceDraw(0x20001800U) &&
+                    !batchQueue.RenderTargetWrittenSinceDraw(0x20000200U),
+                "a reused depth stamp hid a later CPU write");
+        Require(batchQueue.SubmitDrawPacket(targetPacket, &error), error);
+        Require(!batchQueue.RenderTargetWrittenSinceDraw(0x20001800U),
+                "a draw outside a batch after a CPU write kept the old depth stamp");
+        Require(memory.WriteBytes(0x140002F0U, pixels), "cannot write the color target");
+        batchedDraws(1U);
+        Require(!batchQueue.RenderTargetWrittenSinceDraw(0x20000200U),
+                "a batch after an unbatched draw and a CPU write kept the old stamp");
+    }
+
+    {
         // SM3DL, 2026-11-06: the bottom screen is drawn into the lower lines
         // of the top render target and transferred from 80 lines in. A source
         // inside a known target is that target's sub-rectangle (Citra's
