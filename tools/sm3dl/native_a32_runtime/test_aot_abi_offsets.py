@@ -1,18 +1,34 @@
 #!/usr/bin/env python3
 """The struct offsets the generated AArch64 game code uses live in the Rust translator's `OFF_*` constants
-(rust_aot/.../abi.rs) and the C++ layout they describe, pinned by `static_assert(offsetof(...))` in
+(starboard-recomp: crates/starboard_arm32_to_a64/src/abi.rs) and the C++ layout they describe, pinned by `static_assert(offsetof(...))` in
 sm3dl_whole_aot_asm_helpers.cpp. A drift between them makes the game code read or write the wrong field with no error
 (backlog B54). This test parses both and checks that every constant with a C++ assert has the asserted value.
 The NativeA32Memory fields (private, in a header that is not edited) are measured by a host test instead
 (TestMemoryTranslatorOffsets in sm3dl_native_a32_process_tests.cpp); their expected values are read from it.
+starboard-recomp is found through STARBOARD_RECOMP_DIR, else as a checkout next to this repository (the
+starboard-nx layout, and deps/ of a game repository); without it the test is skipped.
 Run: python3 tools/sm3dl/native_a32_runtime/test_aot_abi_offsets.py"""
+import os
 import re
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-RUST_ABI = HERE / "rust_aot" / "crates" / "starboard_arm32_to_a64" / "src" / "abi.rs"
+ABI_IN_RECOMP = Path("crates") / "starboard_arm32_to_a64" / "src" / "abi.rs"
+
+
+def find_rust_abi(environ=os.environ, repo=REPO):
+    """abi.rs of starboard-recomp, or None. A STARBOARD_RECOMP_DIR that is set is used as given, so a wrong
+    value fails the test instead of falling back to another checkout."""
+    named = environ.get("STARBOARD_RECOMP_DIR")
+    if named:
+        return Path(named) / ABI_IN_RECOMP
+    sibling = repo.parent / "starboard-recomp" / ABI_IN_RECOMP
+    return sibling if sibling.is_file() else None
+
+
+RUST_ABI = find_rust_abi()
 CPP_ASSERTS = REPO / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_whole_aot_asm_helpers.cpp"
 CPP_MEMORY_TEST = REPO / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_native_a32_process_tests.cpp"
 
@@ -75,6 +91,10 @@ def memory_test_offsets():
 
 
 class AotAbiOffsetsTest(unittest.TestCase):
+    def setUp(self):
+        if RUST_ABI is None:
+            self.skipTest("starboard-recomp not found: set STARBOARD_RECOMP_DIR or check it out next to this repository")
+
     def test_rust_constants_match_cpp_asserts(self):
         rs, asserts = rust_offsets(), cpp_asserts()
         self.assertTrue(rs, "no OFF_* constants parsed from Rust abi.rs")
@@ -96,6 +116,24 @@ class AotAbiOffsetsTest(unittest.TestCase):
             self.assertEqual(rs[name], value, f"OFF_{name}: Rust {rs[name]}, host test expects {value}")
         for name in ("MEM_RANGE_GEN", "MEM_RANGE_GEN_BIAS", "MEM_VERSIONS_VALID", "MEM_FLAT_READ"):
             self.assertEqual(rs["MEM_REL_" + name[len("MEM_"):]], rs[name] - rs["MEM_FAST_GROUPS"], f"MEM_REL_ of {name}")
+
+
+class FindRustAbiTest(unittest.TestCase):
+    def test_named_checkout_wins_and_is_used_as_given(self):
+        repo = Path("/src/starboard-ctr")
+        self.assertEqual(find_rust_abi({"STARBOARD_RECOMP_DIR": "/elsewhere/recomp"}, repo),
+                         Path("/elsewhere/recomp") / ABI_IN_RECOMP)
+
+    def test_sibling_checkout_or_none(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root) / "starboard-ctr"
+            self.assertIsNone(find_rust_abi({}, repo))
+            abi = Path(root) / "starboard-recomp" / ABI_IN_RECOMP
+            abi.parent.mkdir(parents=True)
+            abi.write_text("pub const OFF_STATE_R: u32 = 0;\n")
+            self.assertEqual(find_rust_abi({}, repo), abi)
+            self.assertEqual(find_rust_abi({"STARBOARD_RECOMP_DIR": ""}, repo), abi)
 
 
 if __name__ == "__main__":

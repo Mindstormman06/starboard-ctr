@@ -146,7 +146,7 @@ else
 fi
 # The generated code's struct offsets (Rust abi.rs, C++ static_asserts, and TestMemoryTranslatorOffsets agree, B54).
 if (cd "$REPO/tools/sm3dl/native_a32_runtime" && python3 -m unittest discover -s . -p 'test_*.py') > "$BUILD/aot_python_tests.log" 2>&1; then
-  echo "  ok    native_a32_runtime ABI offset tests ($(grep -o 'Ran [0-9]* tests' "$BUILD/aot_python_tests.log"))"
+  echo "  ok    native_a32_runtime ABI offset tests ($(grep -o 'Ran [0-9]* tests' "$BUILD/aot_python_tests.log")$(grep -o 'skipped=[0-9]*' "$BUILD/aot_python_tests.log" | sed 's/^/, /; s/$/: no starboard-recomp checkout/'))"
 else
   echo "  FAIL  native_a32_runtime ABI offset tests"; tail -15 "$BUILD/aot_python_tests.log" | sed 's/^/        /'; failed=1
 fi
