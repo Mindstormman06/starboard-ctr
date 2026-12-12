@@ -3172,7 +3172,11 @@ void TestMovingSpriteMissEquivalence() {
             if (!res.Completed) return out;
             const auto& clip = res.Outputs[posReg];
             const float w = clip[3];
-            if (!(w > 0.0F)) return out;
+            // NaN by its bits: the Debug configuration builds this file with -ffast-math, where
+            // `!(w > 0)` becomes `w <= 0` and a NaN w would pass.
+            const uint32_t wBits = std::bit_cast<uint32_t>(w);
+            const bool wNan = (wBits & 0x7F800000U) == 0x7F800000U && (wBits & 0x007FFFFFU) != 0U;
+            if (wNan || !(w > 0.0F)) return out;
             if (std::fabs(w - 1.0F) > 1.0e-4F) out.Perspective = true;
             const float x = clip[0] / w;
             const float y = clip[1] / w;

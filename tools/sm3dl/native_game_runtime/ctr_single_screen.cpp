@@ -18,6 +18,21 @@
 namespace Sm3dlNativeGame {
 namespace {
 
+// std::isfinite and NaN comparisons do not survive the Switch build's -ffast-math: GCC folds
+// isfinite to true and `!(w > 0)` to `w <= 0`, so a NaN or infinite vertex went into the bounds
+// (ctr_single_screen_tests' NaN vertex case, built with -ffast-math too, saw it). The exponent
+// bits do; without -ffast-math these give exactly std::isfinite and `x != x`.
+inline bool IsFiniteBits(float v) noexcept {
+    return (std::bit_cast<uint32_t>(v) & 0x7F800000U) != 0x7F800000U;
+}
+inline bool IsFiniteBits(double v) noexcept {
+    return (std::bit_cast<uint64_t>(v) & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
+}
+inline bool IsNanBits(float v) noexcept {
+    const uint32_t bits = std::bit_cast<uint32_t>(v);
+    return (bits & 0x7F800000U) == 0x7F800000U && (bits & 0x007FFFFFU) != 0U;
+}
+
 constexpr uint16_t kViewportWidthRegister = 0x41U;
 constexpr uint16_t kViewportHeightRegister = 0x43U;
 constexpr uint16_t kOutputMapRegister = 0x50U;
@@ -1925,10 +1940,10 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
             std::array<float, 4> clip;
             if (!session.Eval(evalInputs, clip)) return false;
             const float w = clip[posW];
-            if (!(w > 0.0F) || !std::isfinite(w)) return false;
+            if (!IsFiniteBits(w) || !(w > 0.0F)) return false;
             const float x = clip[posX] / w;
             const float y = clip[posY] / w;
-            if (!std::isfinite(x) || !std::isfinite(y)) return false;
+            if (!IsFiniteBits(x) || !IsFiniteBits(y)) return false;
             if (std::fabs(w - 1.0F) > 1.0e-4F) b.Perspective = true;
             if (!anyPt) {
                 b.MinX = b.MaxX = x;
@@ -2011,7 +2026,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
             const size_t strideRegs = activeCompact->ActiveRegCount;
             for (size_t d = 0U; d < depCount; ++d) {
                 const float v0 = compactData[depSlot[d]][depComp[d]];
-                if (!std::isfinite(v0)) {
+                if (!IsFiniteBits(v0)) {
                     allFinite = false;
                     break;
                 }
@@ -2022,7 +2037,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                 const auto* row = compactData + static_cast<size_t>(v) * strideRegs;
                 for (size_t d = 0U; d < depCount; ++d) {
                     const float val = row[depSlot[d]][depComp[d]];
-                    if (!std::isfinite(val)) {
+                    if (!IsFiniteBits(val)) {
                         allFinite = false;
                         break;
                     }
@@ -2120,8 +2135,8 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                         ++mEvaluations[0];
                         std::array<float, 4> clip0;
                         bool probesOk = session.Eval(evalInputs, clip0) && clip0[posW] > 0.0F &&
-                                        std::isfinite(clip0[posX]) && std::isfinite(clip0[posY]) &&
-                                        std::isfinite(clip0[posW]);
+                                        IsFiniteBits(clip0[posX]) && IsFiniteBits(clip0[posY]) &&
+                                        IsFiniteBits(clip0[posW]);
                         std::array<double, 4> gx{};
                         std::array<double, 4> gy{};
                         std::array<float, 4> v0Vals{};
@@ -2148,13 +2163,13 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                             const bool ok = session.Eval(evalInputs, clipK);
                             evalInputs[reg][comp] = baseVal;
                             if (!ok || clipK[posW] != clip0[posW] ||
-                                !std::isfinite(clipK[posX]) || !std::isfinite(clipK[posY])) {
+                                !IsFiniteBits(clipK[posX]) || !IsFiniteBits(clipK[posY])) {
                                 probesOk = false;
                                 break;
                             }
                             gx[k] = (static_cast<double>(clipK[posX]) - static_cast<double>(clip0[posX])) / delta;
                             gy[k] = (static_cast<double>(clipK[posY]) - static_cast<double>(clip0[posY])) / delta;
-                            if (!std::isfinite(gx[k]) || !std::isfinite(gy[k])) {
+                            if (!IsFiniteBits(gx[k]) || !IsFiniteBits(gy[k])) {
                                 probesOk = false;
                                 break;
                             }
@@ -2243,7 +2258,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                                 const float w0 = clip0[posW];
                                 const float x0 = clip0[posX] / w0;
                                 const float y0 = clip0[posY] / w0;
-                                bool evalOk = std::isfinite(x0) && std::isfinite(y0);
+                                bool evalOk = IsFiniteBits(x0) && IsFiniteBits(y0);
                                 b.MinX = b.MaxX = x0;
                                 b.MinY = b.MaxY = y0;
                                 b.Perspective = std::fabs(w0 - 1.0F) > 1.0e-4F;
@@ -2264,7 +2279,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                                     }
                                     const float x = clip[posX] / w;
                                     const float y = clip[posY] / w;
-                                    if (!std::isfinite(x) || !std::isfinite(y)) {
+                                    if (!IsFiniteBits(x) || !IsFiniteBits(y)) {
                                         evalOk = false;
                                         break;
                                     }
@@ -2307,7 +2322,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                 return std::nullopt;
             }
             const float w = clip[posW];
-            if (!(w > 0.0F)) return std::nullopt;
+            if (IsNanBits(w) || !(w > 0.0F)) return std::nullopt;
             if (std::fabs(w - 1.0F) > 1.0e-4F) perspective = true;
             return std::array<float, 2>{clip[posX] / w, clip[posY] / w};
         };
@@ -2410,7 +2425,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                 uint64_t key = 0U;
                 for (size_t a = 0U; a < addrCount; ++a) {
                     const float av = row[addrSlot[a]][addrComp[a]];
-                    if (!std::isfinite(av)) {
+                    if (!IsFiniteBits(av)) {
                         groupOk = false;
                         break;
                     }
@@ -2433,7 +2448,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                     grp.FirstIdx = v;
                     for (size_t d = 0U; d < depCount; ++d) {
                         const float val = row[depSlot[d]][depComp[d]];
-                        if (!std::isfinite(val)) {
+                        if (!IsFiniteBits(val)) {
                             groupOk = false;
                             break;
                         }
@@ -2444,7 +2459,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                     auto& grp = groups[g];
                     for (size_t d = 0U; d < depCount; ++d) {
                         const float val = row[depSlot[d]][depComp[d]];
-                        if (!std::isfinite(val)) {
+                        if (!IsFiniteBits(val)) {
                             groupOk = false;
                             break;
                         }
@@ -2602,7 +2617,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
                 return bounds;
             }
             const float w = clip[posW];
-            if (!(w > 0.0F)) return bounds;
+            if (IsNanBits(w) || !(w > 0.0F)) return bounds;
             if (std::fabs(w - 1.0F) > 1.0e-4F) bounds.Perspective = true;
             const float x = clip[posX] / w;
             const float y = clip[posY] / w;
@@ -2650,7 +2665,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
             return bounds;
         }
         const float w = clip[posW];
-        if (!(w > 0.0F)) return bounds;
+        if (IsNanBits(w) || !(w > 0.0F)) return bounds;
         if (std::fabs(w - 1.0F) > 1.0e-4F) bounds.Perspective = true;
         const float x = clip[posX] / w;
         const float y = clip[posY] / w;
