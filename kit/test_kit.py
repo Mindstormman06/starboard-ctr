@@ -1161,6 +1161,7 @@ class WindowsKitStaticTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 run_args = (tmp / "run.txt").read_text().splitlines()
                 self.assertEqual(run_args[-4:], ["bash", "/repo/kit/inside.sh", "/dump", "/out"])
+                self.assertEqual(run_args[run_args.index("--security-opt") + 1], "label=disable")
                 code_sha = hashlib.sha256(code).hexdigest()
                 if opt_out == "0":
                     self.assertFalse(any(a.startswith("SM3DL_HOST_AOT") for a in run_args))
@@ -1172,6 +1173,13 @@ class WindowsKitStaticTests(unittest.TestCase):
                 self.assertEqual(aot_args[aot_args.index("--out-dir") + 1], str(out / ".work" / "cpp"))
                 self.assertEqual(aot_args[aot_args.index("--profile") + 1], "title")
                 (tmp / "aot.txt").unlink()
+
+    def test_windows_kit_disables_selinux_labels_like_build_sh(self) -> None:
+        # A Podman machine (Hyper-V on Windows, macOS) runs Fedora CoreOS with SELinux enforcing:
+        # without label=disable the container could not read the mounted repo (bash:
+        # /repo/kit/inside.sh: Permission denied, seen running build.ps1 under pwsh on Fedora).
+        self.assertIn("--security-opt label=disable", (KIT_DIR / "build.sh").read_text())
+        self.assertIn('"--security-opt", "label=disable"', (KIT_DIR / "build.ps1").read_text())
 
     def test_windows_kit_translates_on_the_host_like_build_sh(self) -> None:
         # The kit image has no translator: both entry points translate on the host and

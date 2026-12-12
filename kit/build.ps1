@@ -557,7 +557,10 @@ if ($env:HOST_RUST_AOT -ne "0" -and ([string]::IsNullOrEmpty($env:WHOLE_AOT_ASM_
     }
 }
 
-$RunArgs = @("run", "--rm") + $PlatArgs + @(
+# As kit/build.sh: a Podman machine (Hyper-V provider on Windows, macOS) runs Fedora CoreOS with
+# SELinux enforcing, and without this the container may not read the mounted repo (bash:
+# /repo/kit/inside.sh: Permission denied). Docker ignores it where SELinux is off.
+$RunArgs = @("run", "--rm", "--security-opt", "label=disable") + $PlatArgs + @(
     "-v", "${RepoDir}:/repo:ro",
     "-v", "${OutFull}:/out",
     "-e", "STARBOARD_BANNER_SHOWN=1",
