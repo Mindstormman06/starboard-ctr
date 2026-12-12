@@ -86,13 +86,14 @@ struct Sm3dlNativeGameLaunch {
     bool DisableWholeAot = false;
     bool DisableOpenGlPicaGeometryCache = false;
 #if defined(__SWITCH__)
-    // Bound the native C++ guest call chain on Horizon's smaller homebrew
-    // main stack. The command-line override is also available on desktop so
-    // the exact Switch dispatch policy can be benchmarked before packaging.
-    // Native frames of the generated code measure at most 240 bytes, so 2048
-    // nested blocks stay under ~0.5 MiB of the 1 MiB main stack while cutting
-    // the unwind-and-redispatch exits that 128 forced every few blocks.
-    uint32_t WholeAotBlockBudget = 2048U;
+    // Bound each native AOT dispatch slice on Horizon's 1 MiB main stack.
+    // Generated AArch64 functions use flat intra-function branches (not one
+    // host frame per basic block) and guest call depth is bounded by the
+    // 3DS thread stack (~32-64 KiB, < 16 KiB of native frames). Using 16384
+    // stays below kDeadlineSliceBlocks (20000) so half-step deadlines and
+    // background loader yields remain ~2 ms responsive while cutting 8x of
+    // full-stack BlockLimit unwind-and-redispatch exits vs 2048.
+    uint32_t WholeAotBlockBudget = 16384U;
 #else
     uint32_t WholeAotBlockBudget = 1'000'000U;
 #endif
