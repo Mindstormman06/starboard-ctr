@@ -4,16 +4,19 @@
 //   sm3dl_native_audio_dsp_mix_tests            random titles: digest of everything the guest
 //                                               observes (both shared-memory regions after every
 //                                               frame), the PCM handed to the host and the
-//                                               savestates (msgpack bytes), with save/restore
-//                                               round trips in the middle of playback
+//                                               savestates (msgpack bytes without the schema
+//                                               name), with save/restore round trips in the
+//                                               middle of playback
 //   sm3dl_native_audio_dsp_mix_tests --bench    also time a realistic SM3DL-like frame
 //   sm3dl_native_audio_dsp_mix_tests --digest   only print the digests
 //   sm3dl_native_audio_dsp_mix_tests --bench-only
 //
 // kExpected below holds the digests of the original code (topscreen-3.0) for the host build
-// (x86-64, -O3 -ffast-math) and for the Switch flags (devkitA64 -O3 -ffast-math -mtune=cortex-a57,
-// run under qemu-aarch64 by run_audio_dsp_mix_tests_qemu.sh). The same file built against the old
-// audio_core prints the reference values.
+// (x86-64 GCC 16.2 -O3 -ffast-math, run_audio_dsp_mix_tests_host.sh) and for the Switch flags
+// (devkitA64 GCC 16.1 -O3 -ffast-math -mtune=cortex-a57, run under qemu-aarch64 by
+// run_audio_dsp_mix_tests_qemu.sh). The same file built against the old audio_core prints the
+// reference values. The savestate's schema name is left out of the digest, so renaming it (the
+// B41 rename did) keeps these values.
 #include "sm3dl_native_a32_dsp_hle.h"
 
 #include "audio_core/hle/shared_memory.h"
@@ -369,6 +372,13 @@ void GuestAuxEffect(std::mt19937& random, SharedMemory& region) {
     process(region.intermediate_mix_samples.mix2);
 }
 
+// A savestate's msgpack bytes for the digest: everything but the schema name, which names the
+// project (B41 renamed it) rather than anything the mix produced.
+std::vector<std::uint8_t> StateBytesWithoutSchema(nlohmann::json state) {
+    state.erase("schema");
+    return nlohmann::json::to_msgpack(state);
+}
+
 u64 RunTitle(u32 seed, unsigned frames, std::size_t* restoreCount) {
     std::mt19937 random(seed);
     gRecentBuffers.clear();
@@ -435,7 +445,8 @@ u64 RunTitle(u32 seed, unsigned frames, std::size_t* restoreCount) {
             // Savestate round trip: the snapshot bytes are part of the digest.
             const auto snapshot = hle->CaptureState();
             const auto packed = nlohmann::json::to_msgpack(snapshot);
-            digest.Bytes(packed.data(), packed.size());
+            const auto hashed = StateBytesWithoutSchema(snapshot);
+            digest.Bytes(hashed.data(), hashed.size());
             auto restored = std::make_unique<NativeA32DspHle>(
                 std::vector<Sm3dlNativeGame::NativeA32DspPhysicalRegion>{{kSampleBase, 0, kSampleBytes}});
             Check(restored->RestoreState(nlohmann::json::from_msgpack(packed), &error), "restore");
@@ -444,23 +455,23 @@ u64 RunTitle(u32 seed, unsigned frames, std::size_t* restoreCount) {
             if (restoreCount) ++*restoreCount;
         }
     }
-    const auto packed = nlohmann::json::to_msgpack(hle->CaptureState());
-    digest.Bytes(packed.data(), packed.size());
+    const auto hashed = StateBytesWithoutSchema(hle->CaptureState());
+    digest.Bytes(hashed.data(), hashed.size());
     return digest.value;
 }
 
 struct Expected {
     u32 seed;
     unsigned frames;
-    u64 host;    // x86-64 -O3 -ffast-math
-    u64 aarch64; // devkitA64 Switch flags
+    u64 host;    // x86-64 GCC 16.2 -O3 -ffast-math
+    u64 aarch64; // devkitA64 GCC 16.1 Switch flags
 };
 // Digests of the original (topscreen-3.0) audio_core.
 constexpr Expected kExpected[] = {
-    {1, 3000, 0x28c9af4757e0cfbaULL, 0x2345c25acc63f226ULL},
-    {2, 3000, 0xafcc298ab74507ecULL, 0xb13cfd38f053c6b5ULL},
-    {3, 3000, 0x7929e92e847526e8ULL, 0x37e4486dc2abd075ULL},
-    {4, 3000, 0x96a962a8371af89eULL, 0x2a1f4750591be2adULL},
+    {1, 3000, 0xe763a4819ec23869ULL, 0x98f58c98c1a318daULL},
+    {2, 3000, 0x72397ba7ff346fa0ULL, 0x2385382d3b334919ULL},
+    {3, 3000, 0xbf388f050137a594ULL, 0x5de0ead87d922aa5ULL},
+    {4, 3000, 0x7ef40b7580a0aed8ULL, 0x5993d06045815400ULL},
 };
 
 // ----- cost --------------------------------------------------------------------------------------
@@ -581,10 +592,13 @@ int main(int argc, char** argv) {
 #endif
     const bool digestOnly = argc > 1 && std::string(argv[1]) == "--digest";
     // The mixers' float expressions are compiled under -ffast-math, so the reference values hold
-    // for GCC (the host build and devkitA64); other compilers only print their digests.
+    // for GCC with the reference flags: devkitA64 and the x86-64 build of
+    // run_audio_dsp_mix_tests_host.sh. Other compilers, and the CMake host builds (Debug -O1,
+    // Release -O2), only print their digests.
 #if defined(__GNUC__) && !defined(__clang__) && defined(__aarch64__)
     const int column = 1;
-#elif defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+#elif defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__) && \
+    defined(SM3DL_DSP_MIX_HOST_REFERENCE)
     const int column = 0;
 #else
     const int column = -1;

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build sm3dl_native_audio_dsp_mix_tests for AArch64 with devkitA64 and the Switch release flags
 # of the audio sources (-O3 -ffast-math, cortex-a57), then run it under qemu-aarch64 user mode.
-# The digests must equal the AArch64 column of kExpected (the original audio_core).
+# The digests must equal the AArch64 column of kExpected (the original audio_core); the x86-64
+# twin is run_audio_dsp_mix_tests_host.sh.
 # Usage: run_audio_dsp_mix_tests_qemu.sh [output-directory] [source-root]
 #   source-root: a checkout whose tools/sm3dl/{third_party/azahar_audio,native_game_runtime}
 #   provide the DSP sources (default: this checkout). Pointing it at the pre-optimization tree
