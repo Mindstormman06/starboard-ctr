@@ -418,6 +418,73 @@ class ExtractDumpTests(unittest.TestCase):
                     self.mod.main()
             self.assertIn("extends past the end of the image", str(ctx_oob_icon.exception))
 
+    def test_supported_option_in_the_forms_the_kit_scripts_pass(self) -> None:
+        # kit/inside.sh runs "extract_dump.py --supported JSON DUMP OUT" for a game repo's own
+        # supported.json whenever starboard-kit-tools is not in the container, which is step 1 of
+        # every build (the prebuilt runtime that carries it is fetched in step 2). main() took only
+        # DUMP OUT and stopped the build with its usage text (exit 64).
+        mod = self.mod
+        code, exheader, romfs, icon = self._make_inputs()
+        env = {k: v for k, v in os.environ.items() if k != "STARBOARD_SUPPORTED_JSON"}
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, env, clear=True):
+            tmp = Path(td)
+            dump = tmp / "game"
+            (dump / "exefs").mkdir(parents=True)
+            (dump / "code.bin").write_bytes(code)
+            (dump / "exheader.bin").write_bytes(exheader)
+            (dump / "romfs.bin").write_bytes(romfs)
+            (dump / "exefs" / "icon").write_bytes(icon)
+            listed = tmp / "game repo (supported).json"
+            listed.write_text(json.dumps({"versions": [{
+                "name": "Game Repo Release",
+                "code_sha256": hashlib.sha256(code).hexdigest(),
+                "exheader_sha256": hashlib.sha256(exheader).hexdigest(),
+            }]}))
+            try:
+                for argv in (["--supported", str(listed), "--check-only", str(dump)],
+                             ["--check-only", "--supported", str(listed), str(dump)]):
+                    mod.SUPPORTED_OVERRIDE = None
+                    with mock.patch.object(sys, "argv", ["extract_dump.py", *argv]):
+                        self.assertEqual(mod.main(), 0, argv)
+                if self.has_pil:
+                    out = tmp / "out"
+                    mod.SUPPORTED_OVERRIDE = None
+                    with mock.patch.object(sys, "argv",
+                                           ["extract_dump.py", "--supported", str(listed), str(dump), str(out)]):
+                        self.assertEqual(mod.main(), 0)
+                    self.assertEqual((out / "code.bin").read_bytes(), code)
+                # The kit's own list does not name this release: the option is what let it through.
+                mod.SUPPORTED_OVERRIDE = None
+                with mock.patch.object(sys, "argv", ["extract_dump.py", "--check-only", str(dump)]):
+                    with self.assertRaises(SystemExit) as ctx:
+                        mod.main()
+                self.assertIn("not supported", str(ctx.exception))
+                for argv in (["--supported", str(listed)], ["--supported"],
+                             ["--check-only", str(dump), str(tmp / "o")], ["--supported", str(listed), str(dump)]):
+                    mod.SUPPORTED_OVERRIDE = None
+                    with mock.patch.object(sys, "argv", ["extract_dump.py", *argv]):
+                        self.assertEqual(mod.main(), 64, argv)
+            finally:
+                mod.SUPPORTED_OVERRIDE = None
+
+    def test_kit_scripts_call_extract_dump_in_forms_it_accepts(self) -> None:
+        # Every python call of extract_dump.py in the kit scripts: options before the paths, only
+        # --check-only and --supported JSON, then DUMP (with --check-only) or DUMP OUT.
+        calls = []
+        for script in ("inside.sh", "build.sh"):
+            for line in (KIT_DIR / script).read_text().splitlines():
+                if "extract_dump.py" in line and "python3" in line and not line.lstrip().startswith("#"):
+                    tail = line.split("extract_dump.py", 1)[1].lstrip('"').split("||", 1)[0]
+                    calls.append((script, tail.split()))
+        self.assertEqual(len(calls), 3)
+        for script, words in calls:
+            check = "--check-only" in words
+            rest = [w for w in words if w != "--check-only"]
+            if rest[:1] == ["--supported"]:
+                rest = rest[2:]
+            self.assertFalse(any(w.startswith("--") for w in rest), (script, words))
+            self.assertEqual(len(rest), 1 if check else 2, (script, words))
+
     def test_unsupported_dump_names_update_dlc_and_other_titles(self) -> None:
         mod = self.mod
         self.assertIsNone(mod.program_id_from_exheader(bytes(0x800)))

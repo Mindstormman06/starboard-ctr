@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""extract_dump.py DUMP OUT_DIR: the files the port reads from the player's own decrypted dump.
+"""extract_dump.py [--supported JSON] DUMP OUT_DIR: the files the port reads from the player's own
+decrypted dump. extract_dump.py [--supported JSON] --check-only DUMP: only the checks, no files written.
 
 DUMP is a decrypted .3ds/.cci cartridge image, a decrypted .cia (its first content), a decrypted
 .cxi (a bare NCCH), or a folder that already holds code.bin (the decompressed ExeFS .code),
 exheader.bin, romfs.bin and exefs/{icon,banner,logo}. Writes OUT_DIR/
 code.bin, exheader.bin, romfs.bin, exefs/*, icon.jpg (the dump's own 48x48 icon at 256x256 for the
 homebrew menu) and title.txt (the dump's English title), after checking the version against
-supported.json. There is no decryption here: an encrypted image is refused.
+supported.json: the --supported file (a game repo's list, as starboard-kit-tools extract-dump takes
+it), else STARBOARD_SUPPORTED_JSON, else the kit's own. There is no decryption here: an encrypted
+image is refused.
 """
 from __future__ import annotations
 
@@ -182,10 +185,14 @@ def non_game_title_kind(program_id: int) -> str | None:
     }.get(high, "not a game application")
 
 
+# Set by --supported (main).
+SUPPORTED_OVERRIDE: Path | None = None
+
+
 def _verify_supported_hashes(code_hash: str, exheader_hash: str, regions: str = "",
                              program_id: int | None = None) -> dict:
-    # A game repo's own list (kit/build.sh passes STARBOARD_SUPPORTED_JSON); this kit's otherwise.
-    supported_path = Path(os.environ.get("STARBOARD_SUPPORTED_JSON") or HERE / "supported.json")
+    # A game repo's own list (--supported, or kit/build.sh's STARBOARD_SUPPORTED_JSON); this kit's otherwise.
+    supported_path = SUPPORTED_OVERRIDE or Path(os.environ.get("STARBOARD_SUPPORTED_JSON") or HERE / "supported.json")
     supported = json.loads(supported_path.read_text())["versions"]
     match = [v for v in supported if v["code_sha256"] == code_hash and v["exheader_sha256"] == exheader_hash]
     if not match:
@@ -335,12 +342,25 @@ def _can_reuse_extraction(dump: Path, out: Path, fp: dict) -> dict | None:
 
 
 def main() -> int:
-    if len(sys.argv) == 3 and sys.argv[1] == "--check-only":
-        return check_only(Path(sys.argv[2]).expanduser())
-    if len(sys.argv) != 3:
+    global SUPPORTED_OVERRIDE
+    args = sys.argv[1:]
+    check = False
+    # The options come first, in any order, as kit/inside.sh and kit/build.sh pass them.
+    while args and args[0] in ("--check-only", "--supported"):
+        if args[0] == "--check-only":
+            check = True
+            args = args[1:]
+        elif len(args) >= 2:
+            SUPPORTED_OVERRIDE = Path(args[1]).expanduser()
+            args = args[2:]
+        else:
+            break
+    if check and len(args) == 1:
+        return check_only(Path(args[0]).expanduser())
+    if check or len(args) != 2:
         print(__doc__)
         return 64
-    dump, out = Path(sys.argv[1]).expanduser(), Path(sys.argv[2]).expanduser()
+    dump, out = Path(args[0]).expanduser(), Path(args[1]).expanduser()
     if not dump.exists():
         raise SystemExit(f"no such file or folder: {dump}")
     if dump.resolve() == out.resolve():
