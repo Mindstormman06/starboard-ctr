@@ -17,6 +17,28 @@
       "name": "Japan, v0 (CTR-P-AREJ, title 0004000000054100)",
       "code_sha256": "885dcaed5994076732b1f99e452a6f06493c23464ae0509ebbf44b8c6fd614a7",
       "exheader_sha256": "a3a68980446e645315f8f35b75d292628c02de28a07c8a8f02a91454cd8f25c6"
+    },
+    {
+      "name": "North America, title version 0.3.0 (CTR-P-AREE, title 0004000000054000)",
+      "code_sha256": "c705711154b1c514d7a0b5d133fabff42834110b198bd4cf86397d0d1c1597e9",
+      "exheader_sha256": "ebbb4471594173817b4f0972f3653ca02e60fcc88846bcbb1df46a069a308c31",
+      "comment": "The same game as Europe v0 with the code from 0x100008 on 8 bytes lower; the read-only data is unmoved.",
+      "external_access": [
+        { "name": "PicaCommandWriterWriteRegisterRange", "address": "0x00307BD0", "in_gpr_mask": "0x600F", "out_gpr_mask": "0x0000", "in_flags": false, "out_flags": false, "touches_vfp": false },
+        { "name": "Mtx3x4Multiply", "address": "0x0036C16C", "in_gpr_mask": "0x4007", "out_gpr_mask": "0x0006", "in_flags": false, "out_flags": false, "touches_vfp": false },
+        { "name": "Mtx3x4CopyIfDistinct", "address": "0x0037221C", "in_gpr_mask": "0x4003", "out_gpr_mask": "0x0000", "in_flags": false, "out_flags": false, "touches_vfp": false },
+        { "name": "AeabiF2ulz", "address": "0x003A0D30", "in_gpr_mask": "0x4001", "out_gpr_mask": "0x0003", "in_flags": false, "out_flags": false, "touches_vfp": false }
+      ],
+      "excluded_literal_ranges": [
+        { "start": "0x003CC430", "len": 4 },
+        { "start": "0x004673BC", "len": 4 },
+        { "start": "0x00467688", "len": 4 },
+        { "start": "0x002F03FC", "len": 4 },
+        { "start": "0x002F0408", "len": 4 },
+        { "start": "0x0044262C", "len": 4 },
+        { "start": "0x0044264C", "len": 4 },
+        { "start": "0x0042D9F0", "len": 4 }
+      ]
     }
   ],
   "external_access": [
