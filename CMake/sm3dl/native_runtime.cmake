@@ -256,8 +256,10 @@ add_executable(sm3dl_native_a32_vfp_fast_tests EXCLUDE_FROM_ALL
 )
 target_link_libraries(sm3dl_native_a32_vfp_fast_tests PRIVATE
     sm3dl_native_a32_runtime)
+# Strict IEEE arithmetic for the reference side: /fp:strict (MSVC), -ffp-model=strict (Clang);
+# GCC has no -ffp-model, the same as -fno-fast-math -ffp-contract=off there.
 target_compile_options(sm3dl_native_a32_vfp_fast_tests PRIVATE "${WARNING_OVERRIDE}"
-    $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/fp:strict,-ffp-model=strict>)
+    $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/fp:strict,$<IF:$<CXX_COMPILER_ID:GNU>,-fno-fast-math;-ffp-contract=off,-ffp-model=strict>>)
 sm3dl_target_defaults(sm3dl_native_a32_vfp_fast_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 # Native AArch64 VFP (whole_aot_cpp.py --native-vfp-aarch64) against the
