@@ -1,4 +1,4 @@
-# kit/ui.sh — Starboard NX (starboard-nx/.github) terminal theme for Bash scripts.
+# kit/ui.sh — Starboard (starboard-nx/.github) terminal theme for Bash scripts.
 # Pure Bash 3.2 built-ins only (zero external commands like tput/tr/grep) so it works
 # on macOS, Linux, containers, and minimal-PATH test harnesses.
 #

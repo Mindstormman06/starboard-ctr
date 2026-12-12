@@ -1,4 +1,4 @@
-# Porting a 3DS Game with Starboard NX
+# Porting a 3DS Game with Starboard
 
 Bring a new Nintendo 3DS title to native Nintendo Switch in **4 steps** — zero duplicated compiler or runtime code.
 

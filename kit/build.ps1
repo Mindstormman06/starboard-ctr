@@ -51,7 +51,7 @@ $NroName = if ($env:STARBOARD_NRO_NAME) { $env:STARBOARD_NRO_NAME } else { "$Tit
 $PluginName = if ($env:STARBOARD_PLUGIN_NAME) { $env:STARBOARD_PLUGIN_NAME } else { "${TitleSlug}_title_aot.so" }
 $SdSubdirPosix = if ($SdDirPosix.StartsWith("switch/")) { $SdDirPosix.Substring(7) } else { $SdDirPosix }
 
-# Starboard NX terminal theme (pure ASCII, PowerShell 5.1 compatible).
+# Starboard terminal theme (pure ASCII, PowerShell 5.1 compatible).
 function Write-StarboardRule {
     if ($env:NO_COLOR -or [Console]::IsOutputRedirected) {
         Write-Host "  --------------------------------------------------"

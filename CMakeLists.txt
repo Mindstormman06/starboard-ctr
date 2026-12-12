@@ -24,7 +24,7 @@ set(STARBOARD_TITLE_SLUG "sm3dl" CACHE STRING
     "Short filesystem-safe title slug (used for default Switch SD folder and filenames)")
 set(STARBOARD_SWITCH_ROOT_DIR "sdmc:/switch/${STARBOARD_TITLE_SLUG}" CACHE STRING
     "Switch SD card root directory for config/, logs/, game/, savedata/, shadercache/")
-set(STARBOARD_SWITCH_NRO_AUTHOR "Starboard NX" CACHE STRING
+set(STARBOARD_SWITCH_NRO_AUTHOR "Starboard" CACHE STRING
     "Author string embedded in the Switch NACP")
 set(STARBOARD_SWITCH_NRO_VERSION "0.1.0" CACHE STRING
     "Version string embedded in the Switch NACP (max 15 chars)")
