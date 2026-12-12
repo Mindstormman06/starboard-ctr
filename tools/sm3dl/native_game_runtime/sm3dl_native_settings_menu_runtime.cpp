@@ -637,7 +637,8 @@ ImFont* AddSystemBodyFont() {
 
 void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t size) {
     const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
-    if (titleId.GameFontArchive.empty() || titleId.TitleFontName.empty() || titleId.TextFontName.empty()) {
+    const std::vector<std::string_view> archives = titleId.GameFontArchives();
+    if (archives.empty() || titleId.TitleFontName.empty() || titleId.TextFontName.empty()) {
         ImGuiIO& io = ImGui::GetIO();
         if (!io.Fonts->Locked) {
             Get().Fonts.Body = AddSystemBodyFont();
@@ -645,15 +646,27 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
         }
         return;
     }
-    const std::string archive(titleId.GameFontArchive);
     const std::string titleFontName(titleId.TitleFontName);
     const std::string textFontName(titleId.TextFontName);
     const std::string smallFontName(titleId.SmallFontName);
     std::string error;
-    const auto title = LoadCtrGameFont(image, offset, size, archive, titleFontName, &error);
+    // The first archive the RomFS has (the other releases keep the same fonts
+    // under their own LocalizedData folder).
+    std::string archive;
+    std::optional<CtrFont> title;
+    for (const std::string_view candidate : archives) {
+        archive.assign(candidate);
+        title = LoadCtrGameFont(image, offset, size, archive, titleFontName, &error);
+        if (title.has_value()) {
+            break;
+        }
+    }
     if (!title.has_value()) {
         std::fprintf(stderr, "SM3DL_SETTINGS_MENU font %s not loaded: %s\n", titleFontName.c_str(), error.c_str());
         return;
+    }
+    if (archive != titleId.GameFontArchive) {
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font archive %s\n", archive.c_str());
     }
     const auto text = LoadCtrGameFont(image, offset, size, archive, textFontName, &error);
     const auto small = smallFontName.empty()

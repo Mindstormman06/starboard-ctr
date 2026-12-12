@@ -2,6 +2,7 @@
 // validation, manifest JSON parsing, ABI compatibility gating, NRO0 + SHA-256
 // verification, and atomic SD-card file swap.
 #include "sm3dl_switch_updater.h"
+#include "sm3dl_title_hooks.h"
 #include "starboard_title_hooks.h"
 
 #include <cstdint>
@@ -589,6 +590,24 @@ int main() {
                         pcSnap.NoteText.find("demo3ds-switch-setup") != std::string::npos,
                     "custom TitleHooks overrides PC setup tool hint: " + pcSnap.NoteText);
             StarboardCtr::SetTitleHooks(saved);
+        }
+
+        // 9b. Game font archives: the configured one first, then the other releases' folders.
+        {
+            const auto archives = MakeSm3dlTitleHooks().Identity.GameFontArchives();
+            Require(archives.size() == 3U && archives[0] == "LocalizedData/EuEnglish/LayoutData/Font.szs" &&
+                        archives[1] == "LocalizedData/UsEnglish/LayoutData/Font.szs" &&
+                        archives[2] == "LocalizedData/JpJapanese/LayoutData/Font.szs",
+                    "SM3DL font archives: Europe, then North America, then Japan");
+            Require(StarboardCtr::TitleIdentity{}.GameFontArchives() == archives,
+                    "the default identity has the same font archives as the SM3DL hooks");
+            StarboardCtr::TitleIdentity single{};
+            single.GameFontArchiveFallbacks = {};
+            Require(single.GameFontArchives().size() == 1U, "no fallbacks: only the configured archive");
+            StarboardCtr::TitleIdentity none{};
+            none.GameFontArchive = {};
+            none.GameFontArchiveFallbacks = {};
+            Require(none.GameFontArchives().empty(), "no archive configured: none");
         }
 
         // 10. Long signed GitHub redirects, download time limit, failure text.

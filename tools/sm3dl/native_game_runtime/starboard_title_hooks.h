@@ -9,9 +9,11 @@
 
 #include "ctr_title_profile.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace StarboardCtr {
 
@@ -31,9 +33,29 @@ struct TitleIdentity {
         "https://github.com/starboard-nx/sm3dl-switch/releases/latest/download/sm3dl-switch-release.json";
     std::string_view PcSetupToolName = "sm3dl-switch-setup";
     std::string_view GameFontArchive = "LocalizedData/EuEnglish/LayoutData/Font.szs";
+    // The same archive in the title's other releases, tried in order when the
+    // RomFS has no GameFontArchive (another region has other LocalizedData folders).
+    std::array<std::string_view, 3> GameFontArchiveFallbacks{
+        "LocalizedData/UsEnglish/LayoutData/Font.szs",
+        "LocalizedData/JpJapanese/LayoutData/Font.szs",
+        {}};
     std::string_view TitleFontName = "MarioFont32.bcfnt";
     std::string_view TextFontName = "MessageFont18.bcfnt";
     std::string_view SmallFontName = "MessageFont14.bcfnt";
+
+    // GameFontArchive, then each non-empty fallback.
+    [[nodiscard]] std::vector<std::string_view> GameFontArchives() const {
+        std::vector<std::string_view> out;
+        if (!GameFontArchive.empty()) {
+            out.push_back(GameFontArchive);
+        }
+        for (const std::string_view fallback : GameFontArchiveFallbacks) {
+            if (!fallback.empty()) {
+                out.push_back(fallback);
+            }
+        }
+        return out;
+    }
 
     [[nodiscard]] std::string SwitchPath(std::string_view rel) const {
         std::string out;
