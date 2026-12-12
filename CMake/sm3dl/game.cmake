@@ -278,6 +278,10 @@ target_include_directories(sm3dl_native_game_launch_profile_tests PRIVATE
     tools/sm3dl/native_game_runtime)
 target_link_libraries(sm3dl_native_game_launch_profile_tests PRIVATE
     nlohmann_json::nlohmann_json)
+# The launch profile asks SDL for the executable's folder (SDL_GetBasePath).
+if (TARGET SDL2::SDL2)
+    target_link_libraries(sm3dl_native_game_launch_profile_tests PRIVATE SDL2::SDL2)
+endif()
 target_compile_options(sm3dl_native_game_launch_profile_tests PRIVATE
     "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
