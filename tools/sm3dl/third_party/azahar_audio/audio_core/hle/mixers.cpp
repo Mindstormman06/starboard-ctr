@@ -320,6 +320,24 @@ static s16 ClampToS16(s32 value) {
     return static_cast<s16>(std::clamp(value, -32768, 32767));
 }
 
+// Sm3dl: the downmixed float as an s32 the way AArch64's fcvtzs converts it (toward zero,
+// saturating, NaN gives 0) on every host. On AArch64 the cast below is that instruction, so the
+// Switch build is unchanged. Elsewhere a plain cast of a sum outside int's range is undefined
+// behaviour: x86's cvttss2si gives INT_MIN, which turned a positive overflow into -32768.
+static s32 DownmixToS32(float value) {
+#if defined(__aarch64__)
+    return static_cast<s32>(value);
+#else
+    if (!(value == value))
+        return 0;
+    if (value >= 2147483648.0f)
+        return 2147483647;
+    if (value <= -2147483648.0f)
+        return -2147483647 - 1;
+    return static_cast<s32>(value);
+#endif
+}
+
 static std::array<s16, 2> AddAndClampToS16(const std::array<s16, 2>& a,
                                            const std::array<s16, 2>& b) {
     return {ClampToS16(static_cast<s32>(a[0]) + static_cast<s32>(b[0])),
@@ -336,7 +354,7 @@ void Mixers::DownmixAndMixIntoCurrentFrame(float gain, const QuadFrame32& sample
             [gain](const std::array<s16, 2>& accumulator,
                    const std::array<s32, 4>& sample) -> std::array<s16, 2> {
                 // Downmix to mono
-                s16 mono = ClampToS16(static_cast<s32>(
+                s16 mono = ClampToS16(DownmixToS32(
                     (gain * sample[0] + gain * sample[1] + gain * sample[2] + gain * sample[3]) /
                     2));
                 // Mix into current frame
@@ -354,8 +372,8 @@ void Mixers::DownmixAndMixIntoCurrentFrame(float gain, const QuadFrame32& sample
             [gain](const std::array<s16, 2>& accumulator,
                    const std::array<s32, 4>& sample) -> std::array<s16, 2> {
                 // Downmix to stereo
-                s16 left = ClampToS16(static_cast<s32>(gain * sample[0] + gain * sample[2]));
-                s16 right = ClampToS16(static_cast<s32>(gain * sample[1] + gain * sample[3]));
+                s16 left = ClampToS16(DownmixToS32(gain * sample[0] + gain * sample[2]));
+                s16 right = ClampToS16(DownmixToS32(gain * sample[1] + gain * sample[3]));
                 // Mix into current frame
                 return AddAndClampToS16(accumulator, {left, right});
             });

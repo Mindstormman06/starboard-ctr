@@ -466,12 +466,14 @@ struct Expected {
     u64 host;    // x86-64 GCC 16.2 -O3 -ffast-math
     u64 aarch64; // devkitA64 GCC 16.1 Switch flags
 };
-// Digests of the original (topscreen-3.0) audio_core.
+// Digests of the original (topscreen-3.0) audio_core. The host column converts the mixers' downmix
+// as AArch64 does (DownmixToS32 in mixers.cpp); the original's x86 cast of an out-of-range sum was
+// undefined behaviour.
 constexpr Expected kExpected[] = {
-    {1, 3000, 0xe763a4819ec23869ULL, 0x98f58c98c1a318daULL},
-    {2, 3000, 0x72397ba7ff346fa0ULL, 0x2385382d3b334919ULL},
-    {3, 3000, 0xbf388f050137a594ULL, 0x5de0ead87d922aa5ULL},
-    {4, 3000, 0x7ef40b7580a0aed8ULL, 0x5993d06045815400ULL},
+    {1, 3000, 0x8232ba3012b23836ULL, 0x98f58c98c1a318daULL},
+    {2, 3000, 0xb97729cf08f31351ULL, 0x2385382d3b334919ULL},
+    {3, 3000, 0x737acbcd66d40507ULL, 0x5de0ead87d922aa5ULL},
+    {4, 3000, 0x2a644ad4f0a79014ULL, 0x5993d06045815400ULL},
 };
 
 // ----- cost --------------------------------------------------------------------------------------

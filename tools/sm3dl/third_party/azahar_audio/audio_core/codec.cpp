@@ -21,7 +21,8 @@ inline Sample Mono(s16 value) {
     return Sample{value, value};
 }
 
-/// Original decoder for `count` samples of one 8-byte frame (Azahar's decode_sample, verbatim).
+/// Original decoder for `count` samples of one 8-byte frame (Azahar's decode_sample, with the
+/// filter sum modulo 2^32).
 void DecodeFrameExact(Sample* output, const u8* frame, std::size_t count, int coef1, int coef2,
                       int scale, int& yn1, int& yn2) {
     static constexpr std::array<int, 16> SIGNED_NIBBLES{
@@ -34,7 +35,13 @@ void DecodeFrameExact(Sample* output, const u8* frame, std::size_t count, int co
         // digital filter, then transform back.
         // 0x400 == 0.5 in 11 bit fixed point.
         // Filter: y[n] = x[n] + 0.5 + c1 * y[n-1] + c2 * y[n-2]
-        int val = ((xn << 11) + 0x400 + coef1 * yn1 + coef2 * yn2) >> 11;
+        // Sm3dl: modulo 2^32, as in DecodeFrameUnclamped. The int sum of the original overflows
+        // on extreme coefficients, which is undefined behaviour; the hosts we build for wrap, so
+        // the results are the original ones.
+        const u32 sum = (static_cast<u32>(xn) << 11) + 0x400U +
+                        static_cast<u32>(coef1) * static_cast<u32>(yn1) +
+                        static_cast<u32>(coef2) * static_cast<u32>(yn2);
+        int val = static_cast<s32>(sum) >> 11;
         // Clamp to output range.
         val = std::clamp(val, -32768, 32767);
         // Advance output feedback.
