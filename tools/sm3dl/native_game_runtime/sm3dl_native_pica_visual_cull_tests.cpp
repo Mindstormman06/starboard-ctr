@@ -18,7 +18,9 @@
 // way the window loop does and checks each presented piece against where it
 // should be at that instant. Legacy sampling must show the defect; with
 // Sm3dlPicaVisualTransitionOptions (ExactStep + CarryUnmatched) there must
-// be none.
+// be none when every piece has its own vertex program. When all pieces share
+// one program, the B48 replaced-batch rule leaves out the pieces that leave
+// the screen in the in-between picture, and only those.
 #include "sm3dl_native_pica_visual_frame.h"
 
 #include <array>
@@ -106,6 +108,7 @@ void Put(Sm3dlPicaVertexUniformState& u, size_t first, const Rows3& rows) {
 
 struct Scene {
     bool Precomposed = false;  // camera folded into the model rows
+    bool SharedProgram = false;  // every piece drawn with one vertex program
     std::shared_ptr<const Sm3dlPicaTemporalVertexProgram> TemporalProgram = Program();
     uint64_t NextSubmission = 1;
 
@@ -127,7 +130,7 @@ struct Scene {
             plan.SubmissionId = NextSubmission++;
             plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
             plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
-            plan.VertexShader.StateKey = 11;
+            plan.VertexShader.StateKey = SharedProgram ? 11U : 1000U + piece;
             plan.FragmentShader.StateKey = 12;
             plan.VertexShader.TemporalProgram = TemporalProgram;
             plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
@@ -180,6 +183,7 @@ struct Defects {
     size_t Missing = 0;    // a piece the game drew at that time, absent
     size_t Displaced = 0;  // drawn, but not where the camera of that time sees it
     size_t Extra = 0;      // drawn although the game drew it in neither step
+    size_t MissingLeaving = 0;  // of Missing: in-between, a piece the game dropped in the newer step
     size_t Samples = 0;
     size_t Draws = 0;
     [[nodiscard]] size_t Total() const { return Missing + Displaced + Extra; }
@@ -208,14 +212,18 @@ void Inspect(const Sm3dlPicaVisualFrameViewSample& sample, double yawBefore, dou
     for (size_t piece = 0; piece < kPieces; ++piece) {
         const bool must =
             alpha <= 0.0 ? Visible(piece, yawBefore) : (Visible(piece, yawBefore) || Visible(piece, yawAfter));
-        if (must && !drawn.count(piece)) ++defects.Missing;
+        if (must && !drawn.count(piece)) {
+            ++defects.Missing;
+            if (alpha > 0.0 && !Visible(piece, yawAfter)) ++defects.MissingLeaving;
+        }
     }
 }
 
-Defects Spin(bool precomposed, const Sm3dlPicaVisualTransitionOptions& options, size_t steps,
+Defects Spin(bool precomposed, bool sharedProgram, const Sm3dlPicaVisualTransitionOptions& options, size_t steps,
              Sm3dlPicaVisualUnmatchedStats* lastStats = nullptr) {
     Scene scene;
     scene.Precomposed = precomposed;
+    scene.SharedProgram = sharedProgram;
     Sm3dlPicaPreparedVisualTransition transition;
     transition.SetOptions(options);
     Sm3dlPicaVisualContinuityTracker tracker;
@@ -284,24 +292,35 @@ void TestStillCameraIsUnchanged() {
 } // namespace
 
 int main() {
+    // These cases measure the sample between two guest frames without lead; the default
+    // became half lead on 2026-11-29 (SM3DL_FPS60_LEAD, read once on first use).
+    setenv("SM3DL_FPS60_LEAD", "0", 1);
     const Sm3dlPicaVisualTransitionOptions legacy{};
     const Sm3dlPicaVisualTransitionOptions exactOnly{.ExactStep = true, .CarryUnmatched = false};
     const Sm3dlPicaVisualTransitionOptions fixed{.ExactStep = true, .CarryUnmatched = true};
     for (const bool precomposed : {false, true}) {
         const char* mode = precomposed ? "câmera nas linhas do modelo" : "câmera nas linhas de view";
         std::printf("== %s, giro de %.0f graus por passo\n", mode, kStepDegrees);
-        const auto before = Spin(precomposed, legacy, 80);
-        const auto exact = Spin(precomposed, exactOnly, 80);
+        const auto before = Spin(precomposed, false, legacy, 80);
+        const auto exact = Spin(precomposed, false, exactOnly, 80);
         Sm3dlPicaVisualUnmatchedStats stats;
-        const auto after = Spin(precomposed, fixed, 80, &stats);
+        const auto after = Spin(precomposed, false, fixed, 80, &stats);
+        const auto shared = Spin(precomposed, true, fixed, 80);
         Report("antigo (amostra sobre o quadro novo)", before);
         Report("so exact_step", exact);
         Report("exact_step + carry_unmatched", after);
+        Report("idem, um programa para todas", shared);
         Check(before.Missing > 0 && before.Displaced > 0,
               std::string(mode) + ": o caminho antigo mostra o defeito (buracos e peças deslocadas)");
         Check(exact.Total() < before.Total(), std::string(mode) + ": exact_step sozinho já reduz");
         Check(after.Total() == 0, std::string(mode) + ": com a correção nenhuma peça falta ou sai do lugar");
         Check(stats.CameraMeasured && stats.WithoutCamera == 0, std::string(mode) + ": câmera medida nos draws pareados");
+        // B48 (2026-12-08): a previous-only draw whose program also has an unpaired draw in the newer step is
+        // taken as a replaced effect batch and not inserted. Pieces leaving the screen that share a program with
+        // pieces entering it are then absent from the in-between picture (one refresh); nothing else differs.
+        Check(shared.MissingLeaving > 0 && shared.Missing == shared.MissingLeaving && shared.Displaced == 0 &&
+                  shared.Extra == 0,
+              std::string(mode) + ": programa único: só as peças que saem faltam no quadro intermediário (B48)");
     }
     TestStillCameraIsUnchanged();
     std::printf("%s\n", gFailures == 0 ? "todos ok" : "FALHOU");
