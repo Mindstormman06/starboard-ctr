@@ -787,25 +787,6 @@ bool GenerateSm3dlPicaFragmentShader(
         Sm3dl::Renderer::PicaShaderSemantic::PrimaryColorInput |
         Sm3dl::Renderer::PicaShaderSemantic::ViewVector |
         Sm3dl::Renderer::PicaShaderSemantic::CombinerOutput;
-    if (fragmentLighting) {
-        hooks.Semantics |=
-            Sm3dl::Renderer::PicaShaderSemantic::MaterialNormal;
-        if (lighting.BumpMode !=
-                Fast::Sm3dl::PicaLightingBumpMode::None &&
-            lighting.BumpTextureUnit < hooks.TextureSamples.size() &&
-            state.Textures[lighting.BumpTextureUnit].Enabled) {
-            hooks.SampledTextureMask |= static_cast<uint8_t>(
-                1U << lighting.BumpTextureUnit);
-        }
-        if (lighting.ShadowFactorEnabled &&
-            lighting.ShadowTextureUnit < hooks.TextureSamples.size() &&
-            state.Textures[lighting.ShadowTextureUnit].Enabled &&
-            !(lighting.ShadowTextureUnit == 0U &&
-              state.Textures[0].Type == 5U)) {
-            hooks.SampledTextureMask |= static_cast<uint8_t>(
-                1U << lighting.ShadowTextureUnit);
-        }
-    }
     source << "#version 450\n"
               "layout(location=0) in vec4 pica_primary_color;\n"
               "layout(location=1) in vec2 pica_texcoord0;\n"
@@ -904,11 +885,6 @@ bool GenerateSm3dlPicaFragmentShader(
                                   : "vec4 pica_native_texture3() { return vec4(0.0); }\n");
         source << Fast::Renderer3ds::PicaTextureSelectionProgram;
     }
-    source << lightingDeclarations;
-    hooks.Offsets[static_cast<size_t>(
-        Sm3dl::Renderer::PicaShaderHook::GlobalDeclarations)] =
-        StreamOffset(source);
-    source << "void main() {\n";
     const uint32_t alphaTest = packet.Registers[0x104U];
     const bool alphaTestEnabled = (alphaTest & 1U) != 0U;
     const uint8_t alphaFunction = static_cast<uint8_t>((alphaTest >> 4U) & 7U);
@@ -1041,6 +1017,8 @@ bool GenerateSm3dlPicaFragmentShader(
     bool livePrimaryAlpha = parametric;
     uint8_t liveTevTexMask = 0U;
     bool liveProcTex = false;
+    // Fragment lighting only reaches the output through TEV sources 1 and 2.
+    bool liveFragmentLighting = parametric;
     bool liveInitNextBufRgb = parametric;
     bool liveInitNextBufAlpha = parametric;
     if (!parametric) {
@@ -1101,6 +1079,8 @@ bool GenerateSm3dlPicaFragmentShader(
                     } else if (src == 0x0U) {
                         if (colorModReadsRgb(mod)) livePrimaryRgb = true;
                         if (colorModReadsAlpha(mod)) livePrimaryAlpha = true;
+                    } else if (src == 0x1U || src == 0x2U) {
+                        liveFragmentLighting = true;
                     } else if (src >= 0x3U && src <= 0x5U) {
                         liveTevTexMask |= static_cast<uint8_t>(1U << (src - 0x3U));
                     } else if (src == 0x6U) {
@@ -1128,6 +1108,8 @@ bool GenerateSm3dlPicaFragmentShader(
                             } else if (src == 0x0U) {
                                 if (alphaModReadsAlpha(mod)) livePrimaryAlpha = true;
                                 if (alphaModReadsRgb(mod)) livePrimaryRgb = true;
+                            } else if (src == 0x1U || src == 0x2U) {
+                                liveFragmentLighting = true;
                             } else if (src >= 0x3U && src <= 0x5U) {
                                 liveTevTexMask |= static_cast<uint8_t>(1U << (src - 0x3U));
                             } else if (src == 0x6U) {
@@ -1155,6 +1137,39 @@ bool GenerateSm3dlPicaFragmentShader(
         }
     }
 
+    // Lighting whose results no live TEV stage reads is left out of the
+    // specialized program: the lighting enable is draw state the game leaves on
+    // for materials that never read it, and each light setup it carries gave
+    // the same compiled program another text (another shader to compile).
+    const bool materialLighting = fragmentLighting && liveFragmentLighting;
+    if (!materialLighting) {
+        lightingDeclarations.clear();
+        lightingMainBody.clear();
+    }
+    if (materialLighting) {
+        hooks.Semantics |=
+            Sm3dl::Renderer::PicaShaderSemantic::MaterialNormal;
+        if (lighting.BumpMode !=
+                Fast::Sm3dl::PicaLightingBumpMode::None &&
+            lighting.BumpTextureUnit < hooks.TextureSamples.size() &&
+            state.Textures[lighting.BumpTextureUnit].Enabled) {
+            hooks.SampledTextureMask |= static_cast<uint8_t>(
+                1U << lighting.BumpTextureUnit);
+        }
+        if (lighting.ShadowFactorEnabled &&
+            lighting.ShadowTextureUnit < hooks.TextureSamples.size() &&
+            state.Textures[lighting.ShadowTextureUnit].Enabled &&
+            !(lighting.ShadowTextureUnit == 0U &&
+              state.Textures[0].Type == 5U)) {
+            hooks.SampledTextureMask |= static_cast<uint8_t>(
+                1U << lighting.ShadowTextureUnit);
+        }
+    }
+    source << lightingDeclarations;
+    hooks.Offsets[static_cast<size_t>(
+        Sm3dl::Renderer::PicaShaderHook::GlobalDeclarations)] =
+        StreamOffset(source);
+    source << "void main() {\n";
     hooks.Offsets[static_cast<size_t>(
         Sm3dl::Renderer::PicaShaderHook::MainPrologue)] =
         StreamOffset(source);
@@ -1182,7 +1197,7 @@ bool GenerateSm3dlPicaFragmentShader(
         Sm3dl::Renderer::PicaShaderHook::PicaLighting)] =
         StreamOffset(source);
     hooks.Semantics |=
-        fragmentLighting
+        materialLighting
             ? Sm3dl::Renderer::PicaShaderSemantic::MaterialLightingPoint
             : Sm3dl::Renderer::PicaShaderSemantic::VertexLightingPoint;
     source << "\n";

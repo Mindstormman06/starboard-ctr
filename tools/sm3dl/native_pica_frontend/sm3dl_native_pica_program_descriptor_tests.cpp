@@ -445,11 +445,44 @@ int main() {
     Require(FormatSm3dlPicaCanonicalId(baseline.VertexProgramId).size() == 18U,
             "canonical ID text is not fixed-width hexadecimal");
 
-    auto lightingPacket = packet;
-    lightingPacket.Registers[0x08FU] = 1U;
-    lightingPacket.Registers[0x1C4U] = 0xFF7FFFFFU;
-    lightingPacket.Registers[0x149U] = 1U;
-    lightingPacket.Registers[0x142U] = 0x0FF00000U;
+    // Lighting the TEV never reads: the base packet's last stage replaces with
+    // the vertex color. The specialized program leaves the lighting out, so its
+    // text is the unlit one whatever the light setup.
+    auto deadLightingPacket = packet;
+    deadLightingPacket.Registers[0x08FU] = 1U;
+    deadLightingPacket.Registers[0x1C4U] = 0xFF7FFFFFU;
+    deadLightingPacket.Registers[0x149U] = 1U;
+    deadLightingPacket.Registers[0x142U] = 0x0FF00000U;
+    auto otherDeadLightingPacket = deadLightingPacket;
+    otherDeadLightingPacket.Registers[0x142U] = 0x0FF00001U;
+    Sm3dlPicaGeneratedFragmentShader unlitShader;
+    Sm3dlPicaGeneratedFragmentShader deadLightingShader;
+    Sm3dlPicaGeneratedFragmentShader otherDeadLightingShader;
+    std::string deadLightingError;
+    Require(GenerateSm3dlPicaFragmentShader(packet, state, unlitShader, &deadLightingError) &&
+                GenerateSm3dlPicaFragmentShader(deadLightingPacket, state, deadLightingShader,
+                                                &deadLightingError) &&
+                GenerateSm3dlPicaFragmentShader(otherDeadLightingPacket, state,
+                                                otherDeadLightingShader, &deadLightingError) &&
+                deadLightingShader.Source.find("pica_diffuse_sum") == std::string::npos &&
+                deadLightingShader.Source == unlitShader.Source &&
+                otherDeadLightingShader.Source == unlitShader.Source &&
+                !deadLightingShader.Hooks.Has(
+                    Sm3dl::Renderer::PicaShaderSemantic::MaterialLightingPoint) &&
+                !deadLightingShader.Hooks.Has(
+                    Sm3dl::Renderer::PicaShaderSemantic::MaterialNormal),
+            "fragment lighting the TEV never reads was generated");
+    // The always-available program keeps it (it reads its program from uniforms).
+    Sm3dlPicaGeneratedFragmentShader deadLightingParametric;
+    Require(GenerateSm3dlPicaFragmentShader(deadLightingPacket, state, deadLightingParametric,
+                                            &deadLightingError,
+                                            Sm3dlPicaShaderBuildPurpose::RuntimeDraw,
+                                            Sm3dlPicaTevMode::Parametric) &&
+                deadLightingParametric.Source.find("pica_diffuse_sum") != std::string::npos,
+            "the parametric program lost its fragment lighting");
+
+    auto lightingPacket = deadLightingPacket;
+    lightingPacket.Registers[0x0F8U] = 0x00010001U; // last stage: fragment primary color
     const auto lighting =
         AnalyzeSm3dlPicaFragmentFeatures(lightingPacket, state);
     Sm3dlPicaGeneratedFragmentShader lightingShader;
