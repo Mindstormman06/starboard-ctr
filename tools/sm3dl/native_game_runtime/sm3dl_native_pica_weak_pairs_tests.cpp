@@ -241,6 +241,32 @@ int main() {
         Check(Sm3dlPicaVisualLeadMode() == 0, "without bits no lead");
     }
 
+    // SampleViewsWholeFrame (the window's choice of scratch: whole views must not
+    // reset the in-between scratch's engaged uniform storage) agrees with what
+    // Sample() does, in every lead mode, with and without ExactStep: a whole view
+    // leaves the model draw's uniform override disengaged, an in-between picture
+    // blends its rows (1 -> 3) into an engaged one.
+    for (const bool exactStep : {false, true}) {
+        Sm3dlPicaPreparedVisualTransition transition;
+        Sm3dlPicaVisualTransitionOptions options;
+        options.ExactStep = exactStep;
+        transition.SetOptions(options);
+        Check(transition.Prepare(previous, current), "the transition is prepared for the whole-frame check");
+        const uint32_t modes[] = {0U, Fast::PicaAbCycle::kLead, Fast::PicaAbCycle::kHalfLead};
+        for (const uint32_t bits : modes) {
+            Fast::PicaAbCycle::gState.MenuBits.store(bits);
+            for (const float alpha : {0.0F, 0.25F, 0.49F, 0.5F, 0.75F, 1.0F}) {
+                Sm3dlPicaVisualFrameViewSample sample;
+                const bool sampled = transition.Sample(previous, current, alpha, sample);
+                const bool whole = sampled && !sample.Draws.empty() && !sample.Draws[0].VertexUniforms.has_value();
+                Check(sampled && whole == transition.SampleViewsWholeFrame(alpha),
+                      "SampleViewsWholeFrame matches Sample(): lead bits " + std::to_string(bits) + ", exact step " +
+                          std::to_string(exactStep) + ", alpha " + std::to_string(alpha));
+            }
+        }
+        Fast::PicaAbCycle::gState.MenuBits.store(0U);
+    }
+
     // Shadow volumes paired by place (config/interp_stencil_place, on by
     // default): equal volumes of three blocks whose order changed between
     // the steps, the camera moved by 2 along x (view rows c90-c92). Each

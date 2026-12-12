@@ -10268,6 +10268,32 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
     return mImpl->Prepared;
 }
 
+Sm3dlPicaPreparedVisualTransition::WholeFrame Sm3dlPicaPreparedVisualTransition::PlanSample(
+    float& alpha) const noexcept {
+    const int leadMode = LeadMode();
+    if (leadMode == 2) {
+        // Lead: the step picture is the newer step itself, the in-between
+        // picture lies beyond it (alpha 1 + alpha), by less while the camera
+        // slows down (LeadFactor).
+        if (alpha <= 0.0F) return WholeFrame::Current;
+        if (alpha < 1.0F) alpha = std::min(1.0F + alpha * mImpl->LeadFactor, kMaxSampleAlpha);
+        if (alpha <= 1.0F) return WholeFrame::Current;
+    } else if (leadMode == 1) {
+        // Half lead: half a step later; the newer step at alpha 1 exactly.
+        alpha += 0.5F;
+        if (alpha >= 1.0F) return WholeFrame::Current;
+    }
+    if (mImpl->Options.ExactStep && alpha <= 0.0F) {
+        // The step frame: the previous guest frame as the game drew it.
+        return WholeFrame::Previous;
+    }
+    return WholeFrame::None;
+}
+
+bool Sm3dlPicaPreparedVisualTransition::SampleViewsWholeFrame(float alpha) const noexcept {
+    return mImpl != nullptr && PlanSample(alpha) != WholeFrame::None;
+}
+
 bool Sm3dlPicaPreparedVisualTransition::Sample(
     const Sm3dlPicaVisualFrame& previous,
     const Sm3dlPicaVisualFrame& current, float alpha,
@@ -10280,22 +10306,13 @@ bool Sm3dlPicaPreparedVisualTransition::Sample(
         return false;
     }
 
-    const int leadMode = LeadMode();
-    if (leadMode == 2) {
-        // Lead: the step picture is the newer step itself, the in-between
-        // picture lies beyond it (alpha 1 + alpha), by less while the camera
-        // slows down (LeadFactor).
-        if (alpha <= 0.0F) return ViewSm3dlPicaVisualFrame(current, output);
-        if (alpha < 1.0F) alpha = std::min(1.0F + alpha * mImpl->LeadFactor, kMaxSampleAlpha);
-        if (alpha <= 1.0F) return ViewSm3dlPicaVisualFrame(current, output);
-    } else if (leadMode == 1) {
-        // Half lead: half a step later; the newer step at alpha 1 exactly.
-        alpha += 0.5F;
-        if (alpha >= 1.0F) return ViewSm3dlPicaVisualFrame(current, output);
-    }
-    if (mImpl->Options.ExactStep && alpha <= 0.0F) {
-        // The step frame: the previous guest frame as the game drew it.
+    switch (PlanSample(alpha)) {
+    case WholeFrame::Current:
+        return ViewSm3dlPicaVisualFrame(current, output);
+    case WholeFrame::Previous:
         return ViewSm3dlPicaVisualFrame(previous, output);
+    case WholeFrame::None:
+        break;
     }
     const auto samplingStart = std::chrono::steady_clock::now();
     if (alpha > 0.0F && alpha < 1.0F && !mImpl->PalettesReady) {

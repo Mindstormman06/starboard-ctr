@@ -3717,10 +3717,12 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
     uint64_t &reducedRefusedThisFrame) {
   auto &api = *apiPointer;
   bool presentedVisualSample = false;
-  auto &sample = visualFrameSampleScratch;
   const float sampleAlpha =
       visualSampleCadence.Resolve(
           false, visualInterpolationAlpha);
+  auto &sample = preparedVisualTransition.SampleViewsWholeFrame(sampleAlpha)
+                     ? visualFrameStepViewScratch
+                     : visualFrameSampleScratch;
   // Paced: the in-between frame at full or reduced resolution, or
   // dropped (the step image again) when the pair would not fit.
   // config/fps60_mode: at the locked 30 every in-between frame is
@@ -4008,7 +4010,7 @@ void NativeA32WindowSession::PresentVisualFrame(
               if (skipNativeReplay) {
                 ++nativeReplaysSkippedThisFrame;
               } else {
-                auto &sample = visualFrameSampleScratch;
+                auto &sample = visualFrameStepViewScratch;
                 (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                     superseded, sample, true);
                 const auto nativeTemporalSample =
@@ -4050,7 +4052,7 @@ void NativeA32WindowSession::PresentVisualFrame(
             // tour19: the scale applies at this frame's colour clear or, if
             // none comes, at its first draw into the target.
             ++Fast::PicaGlDynamicScale::gState.FrameSerial;
-            auto &sample = visualFrameSampleScratch;
+            auto &sample = visualFrameStepViewScratch;
             // The native namespace exists for read-backs into guest memory;
             // a backend that never reads it (GL/deko3d) skips the replay, a
             // whole scene drawn for nothing (config/native_replay=1 keeps it).
@@ -4122,11 +4124,15 @@ void NativeA32WindowSession::PresentVisualFrame(
                 const float sampleAlpha =
                     visualSampleCadence.Resolve(
                         true, visualInterpolationAlpha);
+                auto &transitionSample =
+                    preparedVisualTransition.SampleViewsWholeFrame(sampleAlpha)
+                        ? visualFrameStepViewScratch
+                        : visualFrameSampleScratch;
                 const bool visualSampleReady =
                     transitionPrepared &&
                     preparedVisualTransition.Sample(
                         *latestVisualFrame, *currentVisualFrame,
-                        sampleAlpha, sample,
+                        sampleAlpha, transitionSample,
                         &visualInterpolationTiming);
                 ++visualStats.TransitionCount;
                 visualStats.MatchedDrawCount += transition.MatchedDraws;
@@ -4232,19 +4238,19 @@ void NativeA32WindowSession::PresentVisualFrame(
                           static_cast<float>(
                               presentationElapsedSeconds));
                   ExecuteVisualSample(
-                      sample,
+                      transitionSample,
                       Sm3dlNativeGame::
                           Sm3dlPicaPresentationExecutionKind::
                               InterpolatedFrame,
                       true, temporalSample);
                   ++visualStats.SamplesPresented;
-                  visualStats.SampleDrawCount += sample.Draws.size();
+                  visualStats.SampleDrawCount += transitionSample.Draws.size();
                   visualStats.InterpolatedDrawCount +=
-                      sample.InterpolatedDraws;
+                      transitionSample.InterpolatedDraws;
                   visualStats.InterpolatedPerInstanceVertexDrawCount +=
-                      sample.InterpolatedPerInstanceVertexDraws;
+                      transitionSample.InterpolatedPerInstanceVertexDraws;
                   visualStats.InterpolatedPerVertexDrawCount +=
-                      sample.InterpolatedPerVertexDraws;
+                      transitionSample.InterpolatedPerVertexDraws;
                   presentedVisualSample = true;
                 } else {
                   resynchronizeVisualNamespace = true;

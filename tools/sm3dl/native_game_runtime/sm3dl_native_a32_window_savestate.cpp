@@ -418,6 +418,7 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   retiredVisualFrame.reset();
   latestVisualTransitionContinuous = false;
   visualFrameSampleScratch = {};
+  visualFrameStepViewScratch = {};
   displayTransfersByOutput.clear();
   drainedDraws.clear();
   drainedCompletions.clear();

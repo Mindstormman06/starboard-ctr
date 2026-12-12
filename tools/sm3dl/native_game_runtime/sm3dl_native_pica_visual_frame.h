@@ -313,6 +313,11 @@ class Sm3dlPicaPreparedVisualTransition final {
     bool Prepare(const Sm3dlPicaVisualFrame& previous,
                  const Sm3dlPicaVisualFrame& current,
                  Sm3dlPicaVisualInterpolationTiming* timing = nullptr);
+    // Whether Sample() at `alpha` shows one of the two frames whole
+    // (ViewSm3dlPicaVisualFrame: every view's uniform overrides reset) rather
+    // than an in-between picture. The window keeps such views in a scratch of
+    // their own, so the in-between scratch keeps its engaged uniform storage.
+    [[nodiscard]] bool SampleViewsWholeFrame(float alpha) const noexcept;
     bool Sample(const Sm3dlPicaVisualFrame& previous,
                 const Sm3dlPicaVisualFrame& current, float alpha,
                 Sm3dlPicaVisualFrameViewSample& output,
@@ -332,6 +337,9 @@ class Sm3dlPicaPreparedVisualTransition final {
                                           uint8_t* kind = nullptr) const noexcept;
 
   private:
+    enum class WholeFrame : uint8_t { None, Current, Previous };
+    // Sample()'s choice at `alpha` (adjusted in place for an in-between picture).
+    WholeFrame PlanSample(float& alpha) const noexcept;
     struct Impl;
     std::unique_ptr<Impl> mImpl;
 };

@@ -573,7 +573,13 @@ private:
   // accumulator), snapshotted where the serial loop read them.
   std::vector<Fast::Renderer3ds::PicaTextureCopyReference> guestCopyReferences;
   Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample dependencySampleScratch;
+  // In-between pictures (Sample() interpolating): its views keep their engaged
+  // uniform storage from one in-between picture to the next.
   Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample visualFrameSampleScratch;
+  // Whole frames (ViewSm3dlPicaVisualFrame, or Sample() showing a step whole):
+  // viewing resets every view's uniform overrides, which in the scratch above
+  // made each in-between picture after a step picture start cold.
+  Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample visualFrameStepViewScratch;
   // Paced interpolation and frame costs (render thread; see
   // sm3dl_native_interpolation_pacing.h). Options read at setup.
   struct InterpolationPacingOptions {
