@@ -678,7 +678,11 @@ void TestWholeBatchSwapAndFallback() {
                 error);
         Require(deferredFrames[0].Draws.data() != placeholderBuf,
                 "whole-batch swap did not exchange backing vector");
-        Require(builder.Stats().ConsumerLocks == locksBefore + 1U,
+        // One lock while the worker has not yet marked the batch completed, none
+        // after (the lockless completed-batch resolve): never more than one.
+        std::printf("whole-batch swap build locks: %llu\n",
+                    static_cast<unsigned long long>(builder.Stats().ConsumerLocks - locksBefore));
+        Require(builder.Stats().ConsumerLocks <= locksBefore + 1U,
                 "whole-batch swap took more than one build lock");
         Require(deferredFrames[0].Draws.size() == drawCount,
                 "whole-batch swap left wrong draw count after shrink");
