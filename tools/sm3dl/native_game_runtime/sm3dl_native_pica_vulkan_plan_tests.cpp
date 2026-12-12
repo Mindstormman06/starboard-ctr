@@ -829,6 +829,11 @@ void TestGenericNw4cPeriodicTextureScroll() {
 } // namespace
 
 int main() {
+    // These cases sample the plain in-between interpolation: without the fps60 lead (half lead by
+    // default since 2026-11-29, which moves the prepared transition's alpha) and without the weak
+    // pairs rule (repeated draws paired by order no longer blend), both read once on first use.
+    setenv("SM3DL_FPS60_LEAD", "0", 1);
+    setenv("SM3DL_INTERP_WEAK_PAIRS", "0", 1);
     TestPeriodicTextureInterpolationContract();
     TestPeriodicTextureTranslationSampling();
     TestGenericNw4cPeriodicTextureScroll();
