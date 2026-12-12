@@ -120,7 +120,8 @@ SwitchElfModule* TitleModule() noexcept {
                     static_cast<unsigned long long>(loaded->BaseAddress()),
                     static_cast<unsigned long long>(loaded->MappedSize()), loaded->MappingMode());
       gSwitchPluginMapping = mapping;
-      HangWatch::SetTitlePluginRange(loaded->BaseAddress(), loaded->BaseAddress() + loaded->MappedSize());
+      HangWatch::SetTitlePluginRange(loaded->BaseAddress(), loaded->BaseAddress() + loaded->MappedSize(),
+                                     loaded->MappingMode());
       return loaded;
     } catch (const std::exception& ex) {
       gSwitchPluginLoadError = ex.what();

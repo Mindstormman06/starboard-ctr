@@ -129,6 +129,12 @@ void TestTitlePluginRange() {
     HangWatch::Text after(buffer, sizeof(buffer));
     Require(HangWatch::AppendTitlePluginRange(after), "plugin range after load");
     Require(std::string(after.Data()) == "base=0x7100000000 size=0x1a40000", "plugin range text");
+    char modeBuffer[96];
+    HangWatch::SetTitlePluginRange(0x7100000000ULL, 0x7101A40000ULL, "process-code-memory");
+    HangWatch::Text withMode(modeBuffer, sizeof(modeBuffer));
+    Require(HangWatch::AppendTitlePluginRange(withMode), "plugin range with mode");
+    Require(std::string(withMode.Data()) == "base=0x7100000000 size=0x1a40000 mode=process-code-memory",
+            "plugin range names the mapping mode like the clean-exit plugin= line");
     HangWatch::SetTitlePluginRange(0U, 0U);
 }
 

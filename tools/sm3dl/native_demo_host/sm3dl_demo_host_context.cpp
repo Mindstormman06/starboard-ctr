@@ -63,7 +63,7 @@ void RecordSwitchHostInitStage(const char* stage) {
         stream << "version=" << version << '\n';
     }
     stream << "stage=" << stage << '\n';
-    char plugin[64];
+    char plugin[96];
     Sm3dlNativeGame::HangWatch::Text pluginText(plugin, sizeof(plugin));
     if (Sm3dlNativeGame::HangWatch::AppendTitlePluginRange(pluginText)) {
         stream << "plugin=" << pluginText.Data() << '\n';

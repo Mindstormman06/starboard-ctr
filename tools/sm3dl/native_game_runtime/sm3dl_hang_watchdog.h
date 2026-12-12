@@ -252,13 +252,17 @@ using ExtraReporter = void (*)(void* user, Text& text);
 // (address - begin).
 inline std::atomic<uintptr_t> gTitlePluginBegin{0U};
 inline std::atomic<uintptr_t> gTitlePluginEnd{0U};
-inline void SetTitlePluginRange(uintptr_t begin, uintptr_t end) noexcept {
+// How the loader mapped it (a string literal from SwitchElfModule::MappingMode).
+inline std::atomic<const char*> gTitlePluginMode{nullptr};
+inline void SetTitlePluginRange(uintptr_t begin, uintptr_t end, const char* mode = nullptr) noexcept {
     gTitlePluginEnd.store(end, std::memory_order_relaxed);
+    gTitlePluginMode.store(mode, std::memory_order_relaxed);
     gTitlePluginBegin.store(begin, std::memory_order_release);
 }
-// Appends "base=0x... size=0x..." of the title plugin; false (nothing
-// appended) before it loads. boot-status.txt writes it at every stage, so a
-// crash in the middle of a run still names where the plugin was mapped.
+// Appends "base=0x... size=0x... mode=..." of the title plugin (the same
+// text as the clean-exit plugin= line); false (nothing appended) before it
+// loads. boot-status.txt writes it at every stage, so a crash in the middle of
+// a run still names where and how the plugin was mapped.
 inline bool AppendTitlePluginRange(Text& text) noexcept {
     const uintptr_t begin = gTitlePluginBegin.load(std::memory_order_acquire);
     const uintptr_t end = gTitlePluginEnd.load(std::memory_order_relaxed);
@@ -266,6 +270,10 @@ inline bool AppendTitlePluginRange(Text& text) noexcept {
         return false;
     }
     text.Str("base=").Hex(begin).Str(" size=").Hex(end - begin);
+    if (const char* mode = gTitlePluginMode.load(std::memory_order_relaxed);
+        mode != nullptr && mode[0] != '\0') {
+        text.Str(" mode=").Str(mode);
+    }
     return true;
 }
 
