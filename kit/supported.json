@@ -5,6 +5,11 @@
       "name": "Europe, v0 (CTR-P-AREP, title 0004000000053F00)",
       "code_sha256": "e1d7e188ff88467df776c17cec45c44857fadf5b699944baa8cddcae7d939e64",
       "exheader_sha256": "f5268dc8ded67760359a9290d835daa0b7b2ae07c318dfd3f7076a781083b229"
+    },
+    {
+      "name": "Japan, v0 (CTR-P-AREJ, title 0004000000054100)",
+      "code_sha256": "885dcaed5994076732b1f99e452a6f06493c23464ae0509ebbf44b8c6fd614a7",
+      "exheader_sha256": "a3a68980446e645315f8f35b75d292628c02de28a07c8a8f02a91454cd8f25c6"
     }
   ]
 }
