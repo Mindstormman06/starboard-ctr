@@ -216,6 +216,37 @@ int main() {
                 "real framework not found after false-positive scan hit");
     }
 
+    // North America v0.3.0: its own signature (the same words 8 bytes lower)
+    // switches the list off; half of one build and half of the other does not.
+    {
+        const auto build = [](const CtrRightEyeSkip::Signature& signature) {
+            FakeMemory memory = Game(CtrRightEyeSkip::kUsualFrameworkAddress);
+            for (const auto& [address, word] : CtrRightEyeSkip::kSignature) memory.Words.erase(address);
+            for (const auto& [address, word] : signature) memory.Words[address] = word;
+            return memory;
+        };
+        const auto& us = CtrRightEyeSkip::kSignatures[1];
+        for (size_t i = 0; i < us.size(); ++i) {
+            Require(us[i][1] == CtrRightEyeSkip::kSignature[i][1] &&
+                        us[i][0] + 8U == CtrRightEyeSkip::kSignature[i][0],
+                    "the North America signature is not Europe's 8 bytes lower");
+        }
+        FakeMemory american = build(us);
+        CtrRightEyeSkip skip;
+        skip.Update(american, 1, true, noScan);
+        Require(skip.GetStats().SignatureMatches && RightFlags(american) == 3U,
+                "the North America build is not switched off");
+
+        CtrRightEyeSkip::Signature mixed = CtrRightEyeSkip::kSignature;
+        mixed[2] = us[2];
+        mixed[3] = us[3];
+        FakeMemory neither = build(mixed);
+        CtrRightEyeSkip other;
+        other.Update(neither, 1, true, noScan);
+        Require(!other.GetStats().SignatureMatches && neither.Writes == 0U,
+                "written into a build that matches neither signature");
+    }
+
     if (gFailures == 0) std::printf("ctr_right_eye_skip_tests: all passed\n");
     return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

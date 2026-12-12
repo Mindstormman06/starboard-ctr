@@ -16,9 +16,11 @@
 // happen, so a frame keeps its three transfers.
 //
 // The director is the object at +0x20 of the game's framework object, which
-// is found by its vtable (0x003D6724). The addresses belong to one build of
-// the game (the owner's dump): four words of its code are compared first,
-// and with any other build nothing is written.
+// is found by its vtable (0x003D6724). The code addresses belong to known
+// builds of the game: five words of its code are compared first (Europe v0
+// and Japan v0, which have this code at the same addresses, or North America
+// v0.3.0, the same words 8 bytes lower; the vtable and the objects are where
+// they are in Europe v0), and with any other build nothing is written.
 //
 // Measured on the laptop (2026-12-02, World 3-2, Linux Vulkan with the
 // console's thread arrangement): graphics worker 7.3 -> 2.7 ms per step,
@@ -47,14 +49,46 @@ class CtrRightEyeSkip {
     static constexpr uint32_t kMaximumScans = 20U;
     static constexpr uint64_t kFramesBetweenScans = 120U;
 
-    // The game's code this was read from: {address, word}.
-    static constexpr std::array<std::array<uint32_t, 2>, 5> kSignature{{
-        {0x001CF4C0U, 0xE1A00005U}, // mov r0, r5 (the director)
-        {0x001CF4C4U, 0xEB014984U}, // bl 0x221ADC (the right-eye list)
-        {0x00221AFCU, 0xE3100001U}, // tst r0, #1 (flags bit 0)
-        {0x00221B20U, 0xE5950044U}, // ldr r0, [r5, #0x44] (the flags)
-        {0x00221B24U, 0xE1B00F00U}, // lsls r0, r0, #30 (flags bit 1)
+    // The game's code this was read from, per build: {address, word}.
+    using Signature = std::array<std::array<uint32_t, 2>, 5>;
+    static constexpr std::array<Signature, 2> kSignatures{{
+        // Europe v0 (CTR-P-AREP) and Japan v0 (CTR-P-AREJ).
+        {{
+            {0x001CF4C0U, 0xE1A00005U}, // mov r0, r5 (the director)
+            {0x001CF4C4U, 0xEB014984U}, // bl 0x221ADC (the right-eye list)
+            {0x00221AFCU, 0xE3100001U}, // tst r0, #1 (flags bit 0)
+            {0x00221B20U, 0xE5950044U}, // ldr r0, [r5, #0x44] (the flags)
+            {0x00221B24U, 0xE1B00F00U}, // lsls r0, r0, #30 (flags bit 1)
+        }},
+        // North America v0.3.0 (CTR-P-AREE): the same words 8 bytes lower.
+        {{
+            {0x001CF4B8U, 0xE1A00005U},
+            {0x001CF4BCU, 0xEB014984U}, // bl 0x221AD4
+            {0x00221AF4U, 0xE3100001U},
+            {0x00221B18U, 0xE5950044U},
+            {0x00221B1CU, 0xE1B00F00U},
+        }},
     }};
+    static constexpr const Signature& kSignature = kSignatures[0];
+
+    // Whether every word of one of the known builds' signatures is in memory.
+    template <typename Memory>
+    [[nodiscard]] static bool MatchesKnownBuild(Memory& memory) {
+        for (const Signature& signature : kSignatures) {
+            bool matches = true;
+            for (const auto& [address, expected] : signature) {
+                uint32_t word = 0;
+                if (!memory.Read32(address, &word) || word != expected) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     struct Stats {
         bool SignatureChecked = false;
@@ -130,11 +164,7 @@ class CtrRightEyeSkip {
         mLastFrame = frame;
         if (!mStats.SignatureChecked) {
             mStats.SignatureChecked = true;
-            mStats.SignatureMatches = true;
-            for (const auto& [address, expected] : kSignature) {
-                uint32_t word = 0;
-                if (!memory.Read32(address, &word) || word != expected) mStats.SignatureMatches = false;
-            }
+            mStats.SignatureMatches = MatchesKnownBuild(memory);
         }
         mStats.Skipping = false;
         if (!mStats.SignatureMatches) return;

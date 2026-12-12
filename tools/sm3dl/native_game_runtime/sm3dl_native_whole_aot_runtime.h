@@ -294,14 +294,19 @@ constexpr Sm3dlAotExternalStateAccess Sm3dlAotExternalStateAccessFor(
     constexpr uint16_t R3 = 1U << 3U;
     constexpr uint16_t Sp = 1U << 13U;
     constexpr uint16_t Lr = 1U << 14U;
+    // Europe v0 and Japan v0, then North America v0.3.0 (the same functions 8
+    // bytes lower): none of these addresses starts a function in the other build.
     switch (entry) {
     case 0x00307BD8U: // PicaCommandWriterWriteRegisterRange
+    case 0x00307BD0U:
         return {static_cast<uint16_t>(R0 | R1 | R2 | R3 | Sp | Lr),
                 0U, false, false};
     case 0x0036C174U: // Mtx3x4Multiply
+    case 0x0036C16CU:
         return {static_cast<uint16_t>(R0 | R1 | R2 | Lr),
                 static_cast<uint16_t>(R1 | R2), false, false};
     case 0x00372224U: // Mtx3x4CopyIfDistinct
+    case 0x0037221CU:
         return {static_cast<uint16_t>(R0 | R1 | Lr),
                 0U, false, false};
     default:
