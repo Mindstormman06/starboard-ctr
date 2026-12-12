@@ -375,6 +375,12 @@ struct Scene {
                 auto plan = Base(emitter.VertexKey, 140);
                 plan.Composition.Layer = Sm3dlPicaCompositionLayer::Unknown;
                 Put(plan, 4, view);
+                // Each particle its own value: with equal uniforms, when the count changes every place for
+                // the added or removed draw costs the same up to the draw-order term, which ties exactly
+                // for a gap in the middle of the list (seed 6, frame 6: gap 18 or 19 of 26). Floating-point
+                // rounding then picks the gap, and the reference and the current code round alike only by
+                // chance.
+                plan.VertexShader.Uniforms.Floats[12] = {std::fmod(static_cast<float>(i) * 0.618034F, 1.0F), 0, 0, 0};
                 Sm3dlPicaVulkanVertexBinding quad;
                 quad.Binding = 0;
                 quad.ByteStride = 16;
