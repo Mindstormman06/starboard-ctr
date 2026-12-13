@@ -269,11 +269,18 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
                               {"object", objectId(mAptParameter->Object)},
                               {"buffer", nlohmann::json::binary(mAptParameter->Buffer)}}
              : nlohmann::json(nullptr)},
-        {"apt_library_applet",
-         {{"applet_id", mAptLibraryApplet.AppletId},
-          {"parent", mAptLibraryApplet.Parent},
-          {"registered", mAptLibraryApplet.Registered},
-          {"loaded", mAptLibraryApplet.Loaded}}},
+        {"apt_library_applet", [&] {
+             nlohmann::json applet{{"applet_id", mAptLibraryApplet.AppletId},
+                                   {"parent", mAptLibraryApplet.Parent},
+                                   {"registered", mAptLibraryApplet.Registered},
+                                   {"loaded", mAptLibraryApplet.Loaded}};
+             // Only while a keyboard waits for its callback (older states stay as they were).
+             if (mAptLibraryApplet.AwaitingCallback) {
+                 applet["awaiting_callback"] = true;
+                 applet["text_address"] = mAptLibraryApplet.TextAddress;
+             }
+             return applet;
+         }()},
         {"dsp_component", nlohmann::json::binary(mDspComponent)},
         {"dsp_program_mask", mDspProgramMask},
         {"dsp_data_mask", mDspDataMask},
@@ -720,7 +727,9 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             staged.mAptLibraryApplet = {applet->at("applet_id").get<uint32_t>(),
                                         applet->at("parent").get<uint32_t>(),
                                         applet->at("registered").get<bool>(),
-                                        applet->at("loaded").get<bool>()};
+                                        applet->at("loaded").get<bool>(),
+                                        applet->value("awaiting_callback", false),
+                                        applet->value("text_address", uint32_t{0})};
         }
         const auto& dspComponent = state.at("dsp_component");
         if (!dspComponent.is_binary()) {

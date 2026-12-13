@@ -31,7 +31,10 @@ std::optional<std::vector<uint8_t>> AzaharDefaultConfigBlock(uint32_t blockId, u
     // name; a neutral one here.
     case 0x000A0000U:
         value.assign(0x1CU, 0U);
-        for (size_t index = 0; index < 6U; ++index) value[index * 2U] = static_cast<uint8_t>("Player"[index]);
+        for (size_t index = 0; index < kDefaultConsoleUsername.size() && index < 10U; ++index) {
+            value[index * 2U] = static_cast<uint8_t>(kDefaultConsoleUsername[index] & 0xFFU);
+            value[index * 2U + 1U] = static_cast<uint8_t>(kDefaultConsoleUsername[index] >> 8U);
+        }
         break;
     case 0x000A0001U: value = {11U, 7U}; break;        // Birthday: month, day
     // CountryInfo: two unknown bytes, state, country (Azahar: Washington DC,

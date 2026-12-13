@@ -1,4 +1,6 @@
 // CTR host services: applet de biblioteca do APT:U e o seletor de Mii em HLE.
+// The software keyboard (applets/swkbd.cpp) closes the same way with the
+// console username, as Azahar's default keyboard frontend does.
 //
 // Segue o Azahar (service/apt/applet_manager.cpp, apt.cpp e
 // applets/mii_selector.cpp): PreloadLibraryApplet/PrepareToStartLibraryApplet
@@ -19,8 +21,22 @@ namespace Sm3dlNativeGame {
 
 namespace {
 
-constexpr uint32_t kAptMiiSelectorEd1 = 0x401U;
+// Azahar applet_manager.h: SoftwareKeyboard1/2 = 0x201/0x401, Ed1/Ed2 (the
+// Mii selector) = 0x202/0x402.
+constexpr uint32_t kAptSoftwareKeyboard1 = 0x201U;
+constexpr uint32_t kAptSoftwareKeyboard2 = 0x401U;
+constexpr uint32_t kAptMiiSelectorEd1 = 0x202U;
 constexpr uint32_t kAptMiiSelectorEd2 = 0x402U;
+// SoftwareKeyboardConfig (applets/swkbd.h, libctru SwkbdState): 0x400 bytes.
+constexpr uint32_t kSwkbdConfigSize = 0x400U;
+constexpr size_t kSwkbdButtonsMinusOne = 0x04U;
+constexpr size_t kSwkbdFilterFlags = 0x18U;
+constexpr size_t kSwkbdMaxTextLength = 0x20U;
+constexpr size_t kSwkbdReturnCode = 0x138U;
+constexpr size_t kSwkbdTextOffset = 0x144U;
+constexpr size_t kSwkbdTextLength = 0x148U;
+constexpr size_t kSwkbdCallbackResult = 0x14CU;
+constexpr uint32_t kSwkbdFilterCallback = 1U << 5U;
 constexpr uint32_t kAptCaptureBufferInfoSize = 0x20U;
 constexpr uint32_t kAptMiiConfigSize = 0x104U;
 // AppletPos::Library: o applet foi lançado pela aplicação (GetLockHandle do
@@ -39,12 +55,67 @@ bool IsMiiSelector(uint32_t appletId) {
     return appletId == kAptMiiSelectorEd1 || appletId == kAptMiiSelectorEd2;
 }
 
+bool IsSoftwareKeyboard(uint32_t appletId) {
+    return appletId == kAptSoftwareKeyboard1 || appletId == kAptSoftwareKeyboard2;
+}
+
+bool IsHleLibraryApplet(uint32_t appletId) {
+    return IsMiiSelector(appletId) || IsSoftwareKeyboard(appletId);
+}
+
+const char* LibraryAppletName(uint32_t appletId) {
+    return IsSoftwareKeyboard(appletId) ? "SoftwareKeyboard" : "MiiSelector";
+}
+
+uint32_t ReadLe32(const std::vector<uint8_t>& bytes, size_t offset) {
+    return static_cast<uint32_t>(bytes[offset]) | (static_cast<uint32_t>(bytes[offset + 1U]) << 8U) |
+           (static_cast<uint32_t>(bytes[offset + 2U]) << 16U) |
+           (static_cast<uint32_t>(bytes[offset + 3U]) << 24U);
+}
+
+void WriteLe32(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {
+    for (size_t index = 0; index < 4U; ++index) {
+        bytes[offset + index] = static_cast<uint8_t>(value >> (index * 8U));
+    }
+}
+
+// The keyboard's text (the console username, cut to max_text_length) with its
+// terminator, and the config fields Azahar's SoftwareKeyboard::Update sets:
+// the right-most button, the text at offset 0 of the shared memory.
+std::vector<uint8_t> KeyboardText(std::vector<uint8_t>& config) {
+    std::u16string text(kDefaultConsoleUsername);
+    const uint32_t maximum = config[kSwkbdMaxTextLength] | (config[kSwkbdMaxTextLength + 1U] << 8U);
+    if (maximum != 0U && text.size() > maximum) text.resize(maximum);
+    // num_buttons_m1: 0 -> D0Click, 1 -> D1Click1, 2 -> D2Click2, 3 (none) -> -1.
+    const uint32_t buttons = ReadLe32(config, kSwkbdButtonsMinusOne);
+    const uint32_t returnCode = buttons == 0U ? 0U : buttons == 1U ? 2U : buttons == 2U ? 5U : 0xFFFFFFFFU;
+    WriteLe32(config, kSwkbdReturnCode, returnCode);
+    WriteLe32(config, kSwkbdTextOffset, 0U);
+    config[kSwkbdTextLength] = static_cast<uint8_t>(text.size());
+    config[kSwkbdTextLength + 1U] = static_cast<uint8_t>(text.size() >> 8U);
+    std::vector<uint8_t> bytes((text.size() + 1U) * 2U, 0U);
+    for (size_t index = 0; index < text.size(); ++index) {
+        bytes[index * 2U] = static_cast<uint8_t>(text[index] & 0xFFU);
+        bytes[index * 2U + 1U] = static_cast<uint8_t>(text[index] >> 8U);
+    }
+    return bytes;
+}
+
 // Title do seletor de Mii por região do cfg (JPN, USA, EUR, AUS, CHN, KOR, TWN).
 uint64_t MiiSelectorTitleId(uint32_t region) {
     constexpr std::array<uint64_t, 7> titles{
         0x000400300000C102ULL, 0x000400300000C902ULL, 0x000400300000D102ULL,
         0x000400300000C102ULL, 0x000400300000D902ULL, 0x000400300000DF02ULL,
         0x000400300000E502ULL};
+    return titles[region < titles.size() ? region : 2U];
+}
+
+// The software keyboard's title by region (Azahar applet_titleids).
+uint64_t SoftwareKeyboardTitleId(uint32_t region) {
+    constexpr std::array<uint64_t, 7> titles{
+        0x000400300000C002ULL, 0x000400300000C802ULL, 0x000400300000D002ULL,
+        0x000400300000C002ULL, 0x000400300000D802ULL, 0x000400300000DE02ULL,
+        0x000400300000E402ULL};
     return titles[region < titles.size() ? region : 2U];
 }
 
@@ -160,7 +231,9 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
     switch (header) {
     case kAptGetAppletInfoRequest: {
         if (slot.Registered && appletId == slot.AppletId) {
-            const uint64_t title = MiiSelectorTitleId(mConfig.SystemRegion);
+            const uint64_t title = IsSoftwareKeyboard(appletId)
+                                       ? SoftwareKeyboardTitleId(mConfig.SystemRegion)
+                                       : MiiSelectorTitleId(mConfig.SystemRegion);
             return reply(kAptGetAppletInfoResponse,
                          {kResultSuccess, static_cast<uint32_t>(title),
                           static_cast<uint32_t>(title >> 32U), 0U /* NAND */, 1U,
@@ -190,11 +263,11 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         if (slot.Registered) {
             return result(kAptResultAlreadyExists, name + id + ":AlreadyExists");
         }
-        if (!IsMiiSelector(appletId)) {
+        if (!IsHleLibraryApplet(appletId)) {
             return result(kAptResultAppletNotSupported, name + id + ":sem-HLE");
         }
-        slot = {appletId, mAptApplicationId, true, preload};
-        return result(kResultSuccess, name + id + ":MiiSelector");
+        slot = {appletId, mAptApplicationId, true, preload, false, 0U};
+        return result(kResultSuccess, name + id + ":" + LibraryAppletName(appletId));
     }
     case kAptFinishPreloadingLibraryAppletRequest:
         // O Azahar marca o slot sem conferir o estado (TODO dele).
@@ -238,12 +311,42 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         if (parameterPending) {
             return result(kAptResultParameterPresent, name + ":ParameterPresent");
         }
-        if (slot.Registered && destination == slot.AppletId && IsMiiSelector(destination)) {
-            // MiiSelector::ReceiveParameterImpl: só Request com o
+        if (slot.Registered && destination == slot.AppletId && slot.AwaitingCallback &&
+            signal == kAptSignalMessage && parameter.Buffer.size() == kSwkbdConfigSize) {
+            // SoftwareKeyboard::ReceiveParameterImpl, Message: the callback's
+            // verdict on the text. OK closes; Close closes with BannedInput
+            // and no text; Continue asks the keyboard again (the same text).
+            std::vector<uint8_t> config = std::move(parameter.Buffer);
+            const uint32_t verdict = ReadLe32(config, kSwkbdCallbackResult);
+            const uint32_t parent = slot.Parent;
+            if (verdict == 2U) {
+                const std::vector<uint8_t> text = KeyboardText(config);
+                if (!memory.WriteBytes(slot.TextAddress, text)) {
+                    event.Name += ":SendParameter:SoftwareKeyboard:unwritable-text";
+                    return std::nullopt;
+                }
+                SendAptParameter({slot.AppletId, parent, kAptSignalMessage, nullptr, std::move(config)});
+                return result(kResultSuccess, name + ":SoftwareKeyboard:Continue");
+            }
+            if (verdict == 1U) {
+                WriteLe32(config, kSwkbdReturnCode, 30U);  // BannedInput
+                WriteLe32(config, kSwkbdTextOffset, 0U);
+                config[kSwkbdTextLength] = 0U;
+                config[kSwkbdTextLength + 1U] = 0U;
+            }
+            const uint32_t applet = slot.AppletId;
+            slot = {};
+            SendAptParameter({applet, parent, kAptSignalWakeupByExit, nullptr, std::move(config)});
+            return result(kResultSuccess,
+                          name + (verdict == 1U ? ":SoftwareKeyboard:Close" : ":SoftwareKeyboard:OK"));
+        }
+        if (slot.Registered && destination == slot.AppletId && IsHleLibraryApplet(destination)) {
+            // MiiSelector/SoftwareKeyboard::ReceiveParameterImpl: Request com o
             // CaptureBufferInfo; responde com o bloco de captura.
+            const std::string applet = LibraryAppletName(destination);
             if (signal != kAptSignalRequest ||
                 parameter.Buffer.size() != kAptCaptureBufferInfoSize) {
-                event.Name += ":SendParameter:MiiSelector:unsupported:signal=" +
+                event.Name += ":SendParameter:" + applet + ":unsupported:signal=" +
                               std::to_string(signal) +
                               ":size=" + std::to_string(parameter.Buffer.size());
                 return std::nullopt;
@@ -256,7 +359,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             // vazio; o MapMemoryBlock recusa mapear um bloco de tamanho 0.
             capture->FileSize = (static_cast<uint64_t>(captureSize) + 0xFFFU) & ~0xFFFULL;
             SendAptParameter({slot.AppletId, slot.Parent, kAptSignalResponse, capture, {}});
-            return result(kResultSuccess, name + ":MiiSelector:Response");
+            return result(kResultSuccess, name + ":" + applet + ":Response");
         }
         SendAptParameter(std::move(parameter));
         return result(kResultSuccess, name);
@@ -264,19 +367,48 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
     case kAptStartLibraryAppletRequest: {
         uint32_t size = 0, handleDescriptor = 0, handle = 0;
         uint32_t bufferDescriptor = 0, bufferAddress = 0;
+        const bool keyboard = IsSoftwareKeyboard(appletId);
         if (!memory.Read32(commandBuffer + 8U, &size) ||
             !memory.Read32(commandBuffer + 12U, &handleDescriptor) ||
             !memory.Read32(commandBuffer + 16U, &handle) ||
             !memory.Read32(commandBuffer + 20U, &bufferDescriptor) ||
             !memory.Read32(commandBuffer + 24U, &bufferAddress) ||
-            !slot.Registered || appletId != slot.AppletId || !IsMiiSelector(appletId) ||
-            size != kAptMiiConfigSize || (bufferDescriptor & 0xFU) != 2U ||
-            (bufferDescriptor >> 14U) < size) {
+            !slot.Registered || appletId != slot.AppletId || !IsHleLibraryApplet(appletId) ||
+            size != (keyboard ? kSwkbdConfigSize : kAptMiiConfigSize) ||
+            (bufferDescriptor & 0xFU) != 2U || (bufferDescriptor >> 14U) < size) {
             return std::nullopt;
         }
         if (parameterPending) {
             return result(kAptResultParameterPresent,
                           ":StartLibraryApplet" + id + ":ParameterPresent");
+        }
+        if (keyboard) {
+            // SoftwareKeyboard::Start + Update: the text goes to the shared
+            // memory the application passed (a block of its own memory).
+            const HandleRecord* record = handle != 0U ? LookupHandle(handle) : nullptr;
+            std::vector<uint8_t> config(size);
+            if (record == nullptr || !record->Object->MappedAddress ||
+                !memory.ReadBytes(bufferAddress, config)) {
+                event.Name += ":StartLibraryApplet" + id + ":SoftwareKeyboard:no-text-memory";
+                return std::nullopt;
+            }
+            const uint32_t textAddress = *record->Object->MappedAddress;
+            const std::vector<uint8_t> text = KeyboardText(config);
+            if (text.size() > record->Object->FileSize || !memory.WriteBytes(textAddress, text)) {
+                event.Name += ":StartLibraryApplet" + id + ":SoftwareKeyboard:unwritable-text";
+                return std::nullopt;
+            }
+            const uint32_t parent = slot.Parent;
+            if ((ReadLe32(config, kSwkbdFilterFlags) & kSwkbdFilterCallback) != 0U) {
+                // The application checks the text in its callback first.
+                slot.AwaitingCallback = true;
+                slot.TextAddress = textAddress;
+                SendAptParameter({appletId, parent, kAptSignalMessage, nullptr, std::move(config)});
+                return result(kResultSuccess, ":StartLibraryApplet" + id + ":SoftwareKeyboard:Message");
+            }
+            slot = {};
+            SendAptParameter({appletId, parent, kAptSignalWakeupByExit, nullptr, std::move(config)});
+            return result(kResultSuccess, ":StartLibraryApplet" + id + ":SoftwareKeyboard:WakeupByExit");
         }
         // Wakeup com o MiiConfig -> o seletor fecha logo (frontend padrão
         // do Azahar): WakeupByExit para quem lançou, com o MiiResult.

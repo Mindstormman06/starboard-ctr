@@ -123,6 +123,7 @@ constexpr uint32_t kAptStartLibraryAppletRequest = 0x001E0084U;
 constexpr uint32_t kAptSignalWakeup = 0x1U;
 constexpr uint32_t kAptSignalRequest = 0x2U;
 constexpr uint32_t kAptSignalResponse = 0x3U;
+constexpr uint32_t kAptSignalMessage = 0x5U;
 constexpr uint32_t kAptSignalWakeupByExit = 0xAU;
 constexpr uint32_t kAptSignalWakeupByCancel = 0xCU;
 // Result: descrição | módulo Applet (51) << 10 | resumo << 21 | nível << 27.
@@ -298,6 +299,9 @@ constexpr uint32_t kMoveHandleDescriptor = 0x10U;
 // err:f ThrowFatalError: header + the 0x80-byte ERRF_FatalErrInfo.
 constexpr uint32_t kErrfThrowFatalErrorRequest = 0x00010800U;
 constexpr uint32_t kCallingPidDescriptor = 0x20U;
+// The console user name: the cfg:u username block and the text the software
+// keyboard returns (Azahar's default keyboard returns the username).
+constexpr std::u16string_view kDefaultConsoleUsername = u"Player";
 constexpr uint32_t kCfgGetConfigRequest = 0x00010082U;
 constexpr uint32_t kCfgGetConfigResponse = 0x00010042U;
 constexpr uint32_t kCfgSoundOutputModeBlockId = 0x00070001U;

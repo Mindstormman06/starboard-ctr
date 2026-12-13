@@ -446,6 +446,11 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         uint32_t Parent = 0;
         bool Registered = false;
         bool Loaded = false;
+        // Software keyboard started with a filter callback: it waits for the
+        // application's Message with the callback result; the text goes to
+        // the guest address of the application's shared memory block.
+        bool AwaitingCallback = false;
+        uint32_t TextAddress = 0;
     };
 
     struct ArbiterWaiter {

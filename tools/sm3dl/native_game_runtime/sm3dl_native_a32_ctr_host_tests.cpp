@@ -1581,6 +1581,150 @@ void TestAptLibraryAppletMiiSelector() {
             "the Mii selector cannot be preloaded again after closing");
 }
 
+// --- Software keyboard (0x401) ------------------------------------------------
+// A Link Between Worlds asks for the player's name with the software keyboard;
+// the host took 0x401 for the Mii selector (that is 0x402/0x202) and the stub
+// StartLibraryApplet left the title waiting for the keyboard forever. Azahar
+// (applets/swkbd.cpp, default frontend): the keyboard answers at once with the
+// console username and the right-most button; with a filter callback it first
+// sends the config to the application as a Message and waits for its verdict.
+void TestAptSoftwareKeyboard() {
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.KernelWaitTimeouts = true;
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    std::string error;
+    Require(process.Memory().MapRegion({"heap", 0x00500000U, 0x2000, true, false, {}}, &error), error);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t apt = 0;
+    Require(GetServiceHandle(guest, srv, "APT:U", &apt) == NativeA32HostAction::Resume && apt != 0,
+            "APT:U was not opened");
+    constexpr uint32_t command = 0x1FF82080;
+    constexpr uint32_t input = 0x0FF00400;
+    constexpr uint32_t output = 0x0FF00800;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write APT command");
+        }
+        Require(memory.Write32(0x1FF82180, (0x1000U << 14U) | 2U) &&
+                    memory.Write32(0x1FF82184, output),
+                "cannot write static buffer table");
+        guest.State(0).r[0] = apt;
+        return guest.Svc(0, 0x32);
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read APT reply");
+        return value;
+    };
+    Require(call({0x00020080U, 0x300U, 0U}) == NativeA32HostAction::Resume && word(1) == 0U,
+            "APT:Initialize failed");
+    Require(call({0x000D0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume && word(3) == 1U,
+            "the initial Wakeup was not received");
+    // The text memory: a block of the application's own heap.
+    auto& state = guest.State(0);
+    state.r[0] = 3;
+    state.r[1] = 0x00501000U;
+    state.r[2] = 0x1000;
+    state.r[3] = 3;
+    Require(guest.Svc(0, 0x1E) == NativeA32HostAction::Resume && state.r[0] == 0,
+            "CreateMemoryBlock of the text memory failed");
+    const uint32_t textMemory = state.r[1];
+    // A keyboard config: two buttons (num_buttons_m1 = 1), max_text_length 4.
+    const auto keyboardConfig = [](uint32_t filterFlags) {
+        std::vector<uint8_t> bytes(0x400, 0);
+        bytes[0x04] = 1;
+        bytes[0x18] = static_cast<uint8_t>(filterFlags);
+        bytes[0x20] = 4;
+        return bytes;
+    };
+    const auto start = [&](uint32_t appletId, uint32_t filterFlags) {
+        Require(call({0x00180040U, appletId}) == NativeA32HostAction::Resume && word(1) == 0U,
+                "PrepareToStartLibraryApplet of the keyboard failed");
+        std::vector<uint8_t> capture(0x20, 0);
+        Require(memory.WriteBytes(input, capture) &&
+                    call({0x000C0104U, 0x300U, appletId, 2U, 0x20U, 0U, 0U, (0x20U << 14U) | 2U, input}) ==
+                        NativeA32HostAction::Resume &&
+                    word(1) == 0U,
+                "SendParameter(Request) to the keyboard failed");
+        Require(call({0x000D0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume &&
+                    word(1) == 0U && word(2) == appletId && word(3) == 3U && word(6) != 0U,
+                "the keyboard did not answer the Request with the capture block");
+        Require(memory.WriteBytes(0x00501000U, std::vector<uint8_t>(0x20, 0xAA)) &&
+                    memory.WriteBytes(input, keyboardConfig(filterFlags)) &&
+                    call({0x001E0084U, appletId, 0x400U, 0U, textMemory, (0x400U << 14U) | 2U, input}) ==
+                        NativeA32HostAction::Resume &&
+                    word(0) == 0x001E0040U && word(1) == 0U,
+                "StartLibraryApplet of the keyboard failed");
+    };
+    const auto text = [&] {
+        std::vector<uint8_t> bytes(10);
+        Require(memory.ReadBytes(0x00501000U, bytes), "cannot read the keyboard text");
+        return bytes;
+    };
+    const std::vector<uint8_t> player4{'P', 0, 'l', 0, 'a', 0, 'y', 0, 0, 0};
+    const auto receive = [&](uint32_t appletId, uint32_t signal) {
+        Require(memory.WriteBytes(output, std::vector<uint8_t>(0x400, 0xAA)) &&
+                    call({0x000D0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume &&
+                    word(1) == 0U && word(2) == appletId && word(3) == signal && word(4) == 0x400U,
+                "the application did not receive the keyboard's config");
+        std::vector<uint8_t> bytes(0x400);
+        Require(memory.ReadBytes(output, bytes), "cannot read the returned config");
+        return bytes;
+    };
+    const auto le32 = [](const std::vector<uint8_t>& bytes, size_t offset) {
+        return static_cast<uint32_t>(bytes[offset] | (bytes[offset + 1] << 8U) | (bytes[offset + 2] << 16U) |
+                                     (static_cast<uint32_t>(bytes[offset + 3]) << 24U));
+    };
+
+    // No callback: WakeupByExit with the text "Play" (cut to 4) and D1Click1.
+    Require(call({0x00090040U, 0x401U}) == NativeA32HostAction::Resume && word(2) == 0U,
+            "the keyboard is registered before it was started");
+    start(0x401U, 0U);
+    std::vector<uint8_t> returned = receive(0x401U, 0xAU);
+    Require(text() == player4, "the keyboard did not write the username to the text memory");
+    Require(le32(returned, 0x138) == 2U && le32(returned, 0x144) == 0U && returned[0x148] == 4U &&
+                returned[0x149] == 0U && returned[0x20] == 4U,
+            "the returned config has no D1Click1 / text offset 0 / length 4");
+    Require(call({0x00090040U, 0x401U}) == NativeA32HostAction::Resume && word(2) == 0U,
+            "the keyboard is still registered after closing");
+
+    // Filter callback: Message first; Continue asks again; OK closes.
+    start(0x201U, 1U << 5U);
+    returned = receive(0x201U, 0x5U);
+    Require(text() == player4 && le32(returned, 0x138) == 2U, "the callback Message has no text");
+    const auto saved = host.CaptureState();
+    const auto verdict = [&](std::vector<uint8_t> config, uint32_t result) {
+        config[0x14C] = static_cast<uint8_t>(result);
+        Require(memory.WriteBytes(input, config) &&
+                    call({0x000C0104U, 0x300U, 0x201U, 5U, 0x400U, 0U, 0U, (0x400U << 14U) | 2U, input}) ==
+                        NativeA32HostAction::Resume &&
+                    word(1) == 0U,
+                "SendParameter(Message) with the callback verdict failed");
+    };
+    Require(memory.WriteBytes(0x00501000U, std::vector<uint8_t>(0x20, 0xAA)), "cannot clear the text");
+    verdict(returned, 2U);
+    returned = receive(0x201U, 0x5U);
+    Require(text() == player4, "Continue did not ask the keyboard again");
+    verdict(returned, 0U);
+    returned = receive(0x201U, 0xAU);
+    Require(le32(returned, 0x138) == 2U && returned[0x148] == 4U, "OK did not close with the text");
+    // A savestate taken while the keyboard waits for the callback: Close then
+    // gives BannedInput and no text.
+    Require(host.RestoreState(saved, process, &error), "the keyboard savestate did not restore: " + error);
+    Require(call({0x00090040U, 0x201U}) == NativeA32HostAction::Resume && word(2) == 1U,
+            "the restored keyboard is not registered");
+    verdict(returned, 1U);
+    returned = receive(0x201U, 0xAU);
+    Require(le32(returned, 0x138) == 30U && le32(returned, 0x144) == 0U && returned[0x148] == 0U,
+            "Close did not return BannedInput without text");
+}
+
 // --- fs:USER OpenDirectory e a sessão de diretório ------------------------
 // Depois do seletor de Mii o SM3DL abre um diretório (0x080B0102) e caía no
 // err:f com "comando sem suporte". Semântica do Azahar (SaveDataArchive::
@@ -2172,6 +2316,7 @@ int main() {
     TestCreateMemoryBlockOfGuestMemory();
     TestAptGetSharedFont();
     TestAptLibraryAppletMiiSelector();
+    TestAptSoftwareKeyboard();
     TestFsOpenDirectory();
     TestDeferredDeviceMemory();
     TestDeferredDeviceFailureAndOverwrite();
