@@ -1235,7 +1235,10 @@ void ConfigureGitHubCurl(CURL* curl,
                          const std::atomic<bool>* cancelFlag) noexcept {
     curl_easy_setopt(curl, CURLOPT_URL, urlStr.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "sm3dl-switch-updater/1");
-    curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 65536L);
+    // Keep libcurl's socket recv buffer at 16 KiB: larger values (e.g. 64 KiB)
+    // exceed bsd:u's recv IPC/buffer limits and cause spurious CURLE_GOT_NOTHING
+    // (curl=52). Disk writes are still coalesced in 64 KiB chunks via WriteBuf.
+    curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 16384L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     long protocols = static_cast<long>(CURLPROTO_HTTPS);
