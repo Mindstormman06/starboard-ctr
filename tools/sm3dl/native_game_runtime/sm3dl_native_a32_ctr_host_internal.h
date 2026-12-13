@@ -96,6 +96,18 @@ constexpr size_t kResourceThread = 2;
 constexpr uint32_t kMemoryOperationMask = 0xFFU;
 constexpr uint32_t kMemoryOperationCommit = 3U;
 constexpr uint32_t kMemoryOperationLinear = 0x10000U;
+// The other ControlMemory operations and their results (Azahar svc.cpp,
+// process.cpp and errors.h).
+constexpr uint32_t kMemoryOperationFree = 1U;
+constexpr uint32_t kMemoryOperationMap = 4U;
+constexpr uint32_t kMemoryOperationUnmap = 5U;
+constexpr uint32_t kMemoryOperationProtect = 6U;
+constexpr uint32_t kResultMisalignedAddress = 0xE0E01BF1U;
+constexpr uint32_t kResultMisalignedSize = 0xE0E01BF2U;
+constexpr uint32_t kResultInvalidAddressState = 0xE0A01BF5U;
+// Heap virtual range of an application (Azahar Memory::HEAP_VADDR, _END).
+constexpr uint32_t kCtrHeapVirtualAddress = 0x08000000U;
+constexpr uint32_t kCtrHeapVirtualEnd = 0x10000000U;
 constexpr uint64_t kCtrArm11TicksPerSecond = 268111856ULL;
 constexpr uint64_t kNanosecondsPerSecond = 1'000'000'000ULL;
 constexpr uint32_t kSrvRegisterClientRequest = 0x00010002U;

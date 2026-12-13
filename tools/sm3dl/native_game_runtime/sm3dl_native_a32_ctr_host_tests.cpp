@@ -1479,6 +1479,124 @@ void TestQueryMemory() {
             "QueryMemory past the address space did not fail with an invalid address");
 }
 
+// Tomodachi Life's SDK maps heap memory to a second address, protects the
+// source while the alias is in use, then unmaps it; its heap shrinks with
+// FREE. Guest regions stay mapped: what is freed or unmapped is listed as free.
+void TestControlMemoryMapAndFree() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    auto& state = guest.State(0);
+    const auto control = [&](uint32_t operation, uint32_t address0, uint32_t address1, uint32_t size,
+                             uint32_t permissions) {
+        state.r[0] = operation;
+        state.r[1] = address0;
+        state.r[2] = address1;
+        state.r[3] = size;
+        state.r[4] = permissions;
+        return guest.Svc(0, 0x01);
+    };
+    const auto query = [&](uint32_t address) {
+        state.r[0] = 0xFFFFFFFFU;
+        state.r[2] = address;
+        Require(guest.Svc(0, 0x02) == NativeA32HostAction::Resume && state.r[0] == 0U,
+                "QueryMemory(0x" + Hex(address) + ") failed");
+        return std::array<uint32_t, 4>{state.r[1], state.r[2], state.r[3], state.r[4]};
+    };
+    const auto expect = [&](uint32_t address, std::array<uint32_t, 4> block, std::string_view what) {
+        const auto got = query(address);
+        Require(got == block, std::string(what) + ": QueryMemory(0x" + Hex(address) + ") gave base 0x" +
+                                  Hex(got[0]) + " size 0x" + Hex(got[1]) + " permissions " +
+                                  std::to_string(got[2]) + " state " + std::to_string(got[3]));
+    };
+    const auto read = [&](uint32_t address) {
+        uint32_t value = 0;
+        Require(memory.Read32(address, &value), "cannot read 0x" + Hex(address));
+        return value;
+    };
+    Require(control(3, 0x08000000, 0, 0x4000, 3) == NativeA32HostAction::Resume && state.r[0] == 0,
+            "the heap commit failed");
+    Require(memory.Write32(0x08001000, 0x11111111U) && memory.Write32(0x08002FFC, 0x22222222U) &&
+                memory.Write32(0x08003000, 0x33333333U),
+            "cannot write the heap");
+
+    // MAP: the alias holds the source's bytes; states Alias and Aliased.
+    Require(control(4, 0x10100000, 0x08001000, 0x2000, 3) == NativeA32HostAction::Resume &&
+                state.r[0] == 0 && read(0x10100000) == 0x11111111U && read(0x10101FFC) == 0x22222222U,
+            "MAP did not give the alias the source's bytes");
+    expect(0x10100800, {0x10100000, 0x2000, 3, 9}, "the alias");
+    expect(0x08001000, {0x08001000, 0x2000, 3, 8}, "the mapped source");
+    Require(control(6, 0x08001000, 0, 0x2000, 0) == NativeA32HostAction::Resume && state.r[0] == 0,
+            "PROTECT of the source failed");
+    expect(0x08002000, {0x08001000, 0x2000, 0, 8}, "the protected source");
+    Require(control(4, 0x10100000, 0x08003000, 0x1000, 3) == NativeA32HostAction::Resume &&
+                state.r[0] == 0xE0A01BF5U,
+            "MAP over a mapped alias did not fail with an invalid address state");
+
+    // UNMAP copies the alias back; the range becomes free, the source private.
+    Require(memory.Write32(0x10100004, 0x44444444U), "cannot write the alias");
+    Require(control(5, 0x10100000, 0x08001000, 0x2000, 3) == NativeA32HostAction::Resume &&
+                state.r[0] == 0 && read(0x08001004) == 0x44444444U && read(0x08001000) == 0x11111111U,
+            "UNMAP did not copy the alias back to its source");
+    expect(0x08002000, {0x08000000, 0x4000, 3, 5}, "the source after UNMAP");
+    Require(query(0x10100000)[3] == 0U && query(0x10100000)[0] <= 0x10100000U &&
+                query(0x10100000)[0] + query(0x10100000)[1] >= 0x10102000U,
+            "the unmapped alias is not free");
+    Require(control(5, 0x10100000, 0x08001000, 0x2000, 3) == NativeA32HostAction::Resume &&
+                state.r[0] == 0xE0A01BF5U,
+            "a second UNMAP did not fail with an invalid address state");
+    // The same range maps again on its kept backing.
+    Require(control(4, 0x10100000, 0x08001000, 0x1000, 1) == NativeA32HostAction::Resume &&
+                state.r[0] == 0 && read(0x10100004) == 0x44444444U,
+            "MAP on the kept backing of an old alias failed");
+    expect(0x10100000, {0x10100000, 0x1000, 1, 9}, "the second alias");
+
+    // FREE: the range turns free; committed again, it reads zero.
+    Require(control(1, 0x08001000, 0, 0x1000, 0) == NativeA32HostAction::Resume &&
+                state.r[0] == 0xE0A01BF5U,
+            "FREE of a mapped source did not fail with an invalid address state");
+    Require(control(1, 0x08003000, 0, 0x1000, 0) == NativeA32HostAction::Resume && state.r[0] == 0 &&
+                state.r[1] == 0x08003000U,
+            "FREE of the heap top failed");
+    Require(query(0x08003000)[3] == 0U, "the freed heap is not free");
+    Require(control(3, 0x08003000, 0, 0x1000, 3) == NativeA32HostAction::Resume && state.r[0] == 0 &&
+                read(0x08003000) == 0U,
+            "the heap committed again on freed backing was not zeroed");
+    expect(0x08003000, {0x08002000, 0x2000, 3, 5}, "the heap committed again");
+
+    // Argument errors as in Azahar.
+    Require(control(1, 0x08000800, 0, 0x1000, 0) == NativeA32HostAction::Resume &&
+                state.r[0] == 0xE0E01BF1U,
+            "a misaligned FREE did not fail with a misaligned address");
+    Require(control(4, 0x10200000, 0x00102000, 0x1000, 3) == NativeA32HostAction::Resume &&
+                state.r[0] == 0xE0E01BF5U,
+            "MAP of a source outside the heap did not fail with an invalid address");
+    Require(control(6, 0x08000000, 0, 0x1000, 4) == NativeA32HostAction::Resume && state.r[0] == 0xE0E01BEEU,
+            "PROTECT with execute permission did not fail with an invalid combination");
+
+    // A savestate keeps the free ranges and the mapping.
+    const auto saved = host.CaptureState();
+    Require(control(5, 0x10100000, 0x08001000, 0x1000, 3) == NativeA32HostAction::Resume && state.r[0] == 0,
+            "UNMAP before the restore failed");
+    std::string error;
+    Require(host.RestoreState(saved, process, &error), "the host state did not restore: " + error);
+    expect(0x10100000, {0x10100000, 0x1000, 1, 9}, "the alias after a restore");
+    Require(control(5, 0x10100000, 0x08001000, 0x1000, 3) == NativeA32HostAction::Resume && state.r[0] == 0,
+            "the mapping did not survive the savestate");
+
+    // An operation the host does not know stops the guest and names its arguments.
+    NativeA32HostAction unknown{};
+    CaptureStderr([&] { unknown = control(2, 0x08000000, 0, 0x1000, 3); });
+    Require(unknown == NativeA32HostAction::Fault &&
+                host.SvcEvents().back().Name ==
+                    "ControlMemory:op=0x2:addr0=0x8000000:addr1=0x0:size=0x1000:perm=0x3",
+            "an unknown ControlMemory operation did not name its arguments: " + host.SvcEvents().back().Name);
+}
+
+
 // Super Mario 3D Land: CreateMemoryBlock de uma página do próprio .bss
 // (depois de 3365 SVCs).
 void TestCreateMemoryBlockOfGuestMemory() {
@@ -2602,6 +2720,7 @@ int main() {
     TestHostReportsGspFrameBoundaries();
     TestGspLibraryAppletCommands();
     TestQueryMemory();
+    TestControlMemoryMapAndFree();
     TestSharedPageDateTime();
     TestGuestMutexSemaphoreAndTimeouts();
     TestGuestKernelTimers();

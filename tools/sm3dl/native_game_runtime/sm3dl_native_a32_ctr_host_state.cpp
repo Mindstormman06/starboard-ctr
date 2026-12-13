@@ -245,6 +245,22 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
         {"fallback_raw_operation", mFallbackRawOperation},
         {"linear_heap_cursor", mLinearHeapCursor},
         {"allocation_index", mAllocationIndex},
+        {"memory_overrides",
+         [&] {
+             nlohmann::json ranges = nlohmann::json::array();
+             for (const auto& range : mMemoryOverrides) {
+                 ranges.push_back({range.BaseAddress, range.Size, range.Permissions, range.State});
+             }
+             return ranges;
+         }()},
+        {"memory_aliases",
+         [&] {
+             nlohmann::json aliases = nlohmann::json::array();
+             for (const auto& alias : mMemoryAliases) {
+                 aliases.push_back({alias.Target, alias.Source, alias.Size});
+             }
+             return aliases;
+         }()},
         {"next_archive_handle", mNextArchiveHandle},
         {"system_ticks", mSystemTicks},
         {"apt_lock", objectId(mAptLock)},
@@ -652,6 +668,17 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
         staged.mLinearHeapCursor =
             state.at("linear_heap_cursor").get<uint32_t>();
         staged.mAllocationIndex = state.at("allocation_index").get<uint32_t>();
+        // Older states have neither list: no range was freed or mapped then.
+        staged.mMemoryOverrides.clear();
+        for (const auto& range : state.value("memory_overrides", nlohmann::json::array())) {
+            staged.mMemoryOverrides.push_back({range.at(0).get<uint32_t>(), range.at(1).get<uint32_t>(),
+                                               range.at(2).get<uint32_t>(), range.at(3).get<uint32_t>()});
+        }
+        staged.mMemoryAliases.clear();
+        for (const auto& alias : state.value("memory_aliases", nlohmann::json::array())) {
+            staged.mMemoryAliases.push_back(
+                {alias.at(0).get<uint32_t>(), alias.at(1).get<uint32_t>(), alias.at(2).get<uint32_t>()});
+        }
         staged.mNextArchiveHandle =
             state.at("next_archive_handle").get<uint64_t>();
         staged.mSystemTicks = state.at("system_ticks").get<uint64_t>();

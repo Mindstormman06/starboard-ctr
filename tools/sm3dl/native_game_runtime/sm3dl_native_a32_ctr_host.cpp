@@ -78,15 +78,11 @@ constexpr uint32_t kCtrMemoryCode = 4U;
 constexpr uint32_t kCtrMemoryPrivate = 5U;
 constexpr uint32_t kCtrMemoryShared = 6U;
 constexpr uint32_t kCtrMemoryContinuous = 7U;
+constexpr uint32_t kCtrMemoryAliased = 8U;
+constexpr uint32_t kCtrMemoryAlias = 9U;
 constexpr uint32_t kCtrMemoryLocked = 11U;
+constexpr uint32_t kCtrPageSize = 0x1000U;
 constexpr uint64_t kCtrAddressSpaceEnd = 0x40000000ULL;
-
-struct CtrMemoryBlock {
-    uint32_t BaseAddress = 0;
-    uint32_t Size = 0;
-    uint32_t Permissions = 0;
-    uint32_t State = kCtrMemoryFree;
-};
 
 std::pair<uint32_t, uint32_t> CtrMemoryKind(const NativeA32MemoryRegionInfo& region) {
     const uint32_t permissions = 1U | (region.Writable ? 2U : 0U) | (region.Executable ? 4U : 0U);
@@ -111,49 +107,177 @@ std::pair<uint32_t, uint32_t> CtrMemoryKind(const NativeA32MemoryRegionInfo& reg
     return {permissions, state};
 }
 
-std::optional<CtrMemoryBlock> QueryCtrMemoryBlock(
-    const std::vector<NativeA32MemoryRegionInfo>& regions, uint32_t address) {
-    const auto holds = [address](const NativeA32MemoryRegionInfo& region) {
-        return address >= region.BaseAddress && address - region.BaseAddress < region.Size;
+// The address space as QueryMemory sees it, sorted by address: the regions'
+// kinds, then the ControlMemory ranges in order (a later range replaces what
+// it covers; a free range leaves a gap, though its backing stays mapped).
+std::vector<CtrMemoryRange> CtrMemoryMap(const std::vector<NativeA32MemoryRegionInfo>& regions,
+                                         const std::vector<CtrMemoryRange>& overrides) {
+    std::vector<CtrMemoryRange> ranges;
+    ranges.reserve(regions.size() + overrides.size() * 2U);
+    for (const auto& region : regions) {
+        const auto kind = CtrMemoryKind(region);
+        ranges.push_back({region.BaseAddress, static_cast<uint32_t>(region.Size), kind.first, kind.second});
+    }
+    for (const auto& override : overrides) {
+        const uint64_t base = override.BaseAddress;
+        const uint64_t end = base + override.Size;
+        std::vector<CtrMemoryRange> next;
+        next.reserve(ranges.size() + 2U);
+        for (const auto& range : ranges) {
+            const uint64_t rangeEnd = static_cast<uint64_t>(range.BaseAddress) + range.Size;
+            if (rangeEnd <= base || range.BaseAddress >= end) {
+                next.push_back(range);
+                continue;
+            }
+            if (range.BaseAddress < base) {
+                next.push_back({range.BaseAddress, static_cast<uint32_t>(base - range.BaseAddress),
+                                range.Permissions, range.State});
+            }
+            if (rangeEnd > end) {
+                next.push_back({static_cast<uint32_t>(end), static_cast<uint32_t>(rangeEnd - end),
+                                range.Permissions, range.State});
+            }
+        }
+        if (override.State != kCtrMemoryFree) {
+            next.push_back(override);
+        }
+        std::sort(next.begin(), next.end(), [](const CtrMemoryRange& left, const CtrMemoryRange& right) {
+            return left.BaseAddress < right.BaseAddress;
+        });
+        ranges = std::move(next);
+    }
+    return ranges;
+}
+
+// The block QueryMemory reports for `address`: the range holding it merged
+// with neighbours of the same state and permissions, or the free gap.
+std::optional<CtrMemoryRange> QueryCtrMemoryBlock(const std::vector<CtrMemoryRange>& ranges,
+                                                  uint32_t address) {
+    const auto holds = [address](const CtrMemoryRange& range) {
+        return address >= range.BaseAddress && address - range.BaseAddress < range.Size;
     };
-    const auto found = std::find_if(regions.begin(), regions.end(), holds);
-    if (found == regions.end()) {
+    const auto found = std::find_if(ranges.begin(), ranges.end(), holds);
+    if (found == ranges.end()) {
         if (address >= kCtrAddressSpaceEnd) {
             return std::nullopt;
         }
         uint64_t base = 0U;
         uint64_t end = kCtrAddressSpaceEnd;
-        for (const auto& region : regions) {
-            const uint64_t regionEnd = static_cast<uint64_t>(region.BaseAddress) + region.Size;
-            if (regionEnd <= address) {
-                base = std::max(base, regionEnd);
-            } else if (region.BaseAddress > address) {
-                end = std::min<uint64_t>(end, region.BaseAddress);
+        for (const auto& range : ranges) {
+            const uint64_t rangeEnd = static_cast<uint64_t>(range.BaseAddress) + range.Size;
+            if (rangeEnd <= address) {
+                base = std::max(base, rangeEnd);
+            } else if (range.BaseAddress > address) {
+                end = std::min<uint64_t>(end, range.BaseAddress);
             }
         }
-        return CtrMemoryBlock{static_cast<uint32_t>(base), static_cast<uint32_t>(end - base), 0U,
+        return CtrMemoryRange{static_cast<uint32_t>(base), static_cast<uint32_t>(end - base), 0U,
                               kCtrMemoryFree};
     }
-    const auto kind = CtrMemoryKind(*found);
-    const size_t index = static_cast<size_t>(found - regions.begin());
+    const auto same = [&](const CtrMemoryRange& range) {
+        return range.Permissions == found->Permissions && range.State == found->State;
+    };
+    const size_t index = static_cast<size_t>(found - ranges.begin());
     uint64_t base = found->BaseAddress;
     uint64_t end = base + found->Size;
     for (size_t below = index; below > 0U; --below) {
-        const auto& region = regions[below - 1U];
-        if (static_cast<uint64_t>(region.BaseAddress) + region.Size != base || CtrMemoryKind(region) != kind) {
+        const auto& range = ranges[below - 1U];
+        if (static_cast<uint64_t>(range.BaseAddress) + range.Size != base || !same(range)) {
             break;
         }
-        base = region.BaseAddress;
+        base = range.BaseAddress;
     }
-    for (size_t above = index + 1U; above < regions.size(); ++above) {
-        const auto& region = regions[above];
-        if (region.BaseAddress != end || CtrMemoryKind(region) != kind) {
+    for (size_t above = index + 1U; above < ranges.size(); ++above) {
+        const auto& range = ranges[above];
+        if (range.BaseAddress != end || !same(range)) {
             break;
         }
-        end += region.Size;
+        end += range.Size;
     }
-    return CtrMemoryBlock{static_cast<uint32_t>(base), static_cast<uint32_t>(end - base), kind.first,
-                          kind.second};
+    return CtrMemoryRange{static_cast<uint32_t>(base), static_cast<uint32_t>(end - base), found->Permissions,
+                          found->State};
+}
+
+// The blocks of [address, address + size), cut to that span; empty when part
+// of it lies past the address space.
+std::vector<CtrMemoryRange> CtrMemoryPieces(const std::vector<CtrMemoryRange>& ranges, uint32_t address,
+                                            uint32_t size) {
+    std::vector<CtrMemoryRange> pieces;
+    uint64_t cursor = address;
+    const uint64_t end = static_cast<uint64_t>(address) + size;
+    while (cursor < end) {
+        const auto block = cursor < kCtrAddressSpaceEnd
+                               ? QueryCtrMemoryBlock(ranges, static_cast<uint32_t>(cursor))
+                               : std::nullopt;
+        if (!block) {
+            return {};
+        }
+        const uint64_t blockEnd = std::min<uint64_t>(end, static_cast<uint64_t>(block->BaseAddress) + block->Size);
+        pieces.push_back({static_cast<uint32_t>(cursor), static_cast<uint32_t>(blockEnd - cursor),
+                          block->Permissions, block->State});
+        cursor = blockEnd;
+    }
+    return pieces;
+}
+
+template <typename Accept>
+bool CtrMemoryAll(const std::vector<CtrMemoryRange>& ranges, uint32_t address, uint32_t size, Accept accept) {
+    const auto pieces = CtrMemoryPieces(ranges, address, size);
+    return (size == 0U || !pieces.empty()) && std::all_of(pieces.begin(), pieces.end(), accept);
+}
+
+// Maps zeroed regions (`prefix` and a number) over the pages of
+// [address, address + size) that no region holds; `reused` tells whether some
+// page already had backing (a range freed or unmapped before).
+bool EnsureCtrBacking(NativeA32Memory& memory, uint32_t address, uint32_t size, std::string_view prefix,
+                      bool writable, uint32_t& allocationIndex, bool& reused) {
+    uint64_t cursor = address;
+    const uint64_t end = static_cast<uint64_t>(address) + size;
+    reused = false;
+    const auto mapGap = [&](uint64_t gapEnd) {
+        std::string error;
+        return memory.MapRegion({std::string(prefix) + std::to_string(allocationIndex++),
+                                 static_cast<uint32_t>(cursor), static_cast<size_t>(gapEnd - cursor),
+                                 writable, false, {}},
+                                &error);
+    };
+    for (const auto& region : memory.Regions()) {
+        const uint64_t regionEnd = static_cast<uint64_t>(region.BaseAddress) + region.Size;
+        if (regionEnd <= cursor) {
+            continue;
+        }
+        if (region.BaseAddress >= end) {
+            break;
+        }
+        if (region.BaseAddress > cursor && !mapGap(region.BaseAddress)) {
+            return false;
+        }
+        reused = true;
+        cursor = regionEnd;
+        if (cursor >= end) {
+            return true;
+        }
+    }
+    return cursor >= end || mapGap(end);
+}
+
+bool CopyCtrPages(NativeA32Memory& memory, uint32_t from, uint32_t to, uint32_t size) {
+    std::array<uint8_t, kCtrPageSize> page{};
+    for (uint32_t offset = 0; offset < size; offset += kCtrPageSize) {
+        if (!memory.ReadBytes(from + offset, page) || !memory.WriteBytes(to + offset, page)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ZeroCtrPages(NativeA32Memory& memory, uint32_t address, uint32_t size) {
+    for (uint32_t offset = 0; offset < size; offset += kCtrPageSize) {
+        if (!memory.Fill(address + offset, kCtrPageSize, 0U)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -707,6 +831,15 @@ NativeA32HostResult NativeA32CtrHostServices::HandleResourceLimitValues(
     return {NativeA32HostAction::Resume};
 }
 
+void NativeA32CtrHostServices::AddMemoryOverride(CtrMemoryRange range) {
+    const uint64_t end = static_cast<uint64_t>(range.BaseAddress) + range.Size;
+    std::erase_if(mMemoryOverrides, [&](const CtrMemoryRange& older) {
+        return older.BaseAddress >= range.BaseAddress &&
+               static_cast<uint64_t>(older.BaseAddress) + older.Size <= end;
+    });
+    mMemoryOverrides.push_back(range);
+}
+
 NativeA32HostResult NativeA32CtrHostServices::HandleControlMemory(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32CtrSvcEvent event) {
@@ -717,14 +850,148 @@ NativeA32HostResult NativeA32CtrHostServices::HandleControlMemory(
     const uint32_t size = state.r[3];
     const uint32_t permissions = state.r[4];
     const bool linear = (operation & kMemoryOperationLinear) != 0;
-    if ((operation & kMemoryOperationMask) != kMemoryOperationCommit ||
-        secondAddress != 0 || size == 0 || size % 0x1000U != 0 ||
-        permissions > 3U ||
-        (linear ? mConfig.LinearHeapSize : mConfig.HeapSize) == 0) {
+    const uint32_t kind = operation & kMemoryOperationMask;
+    // What the host cannot serve stops the guest, with every argument in the
+    // fault line.
+    const auto unserved = [&] {
+        std::ostringstream arguments;
+        arguments << ":op=0x" << std::hex << operation << ":addr0=0x" << requestedAddress
+                  << ":addr1=0x" << secondAddress << ":size=0x" << size << ":perm=0x" << permissions;
+        event.Name += arguments.str();
         mSvcEvents.push_back(std::move(event));
-        return {NativeA32HostAction::Wait};
+        return NativeA32HostResult{NativeA32HostAction::Wait};
+    };
+    const auto answer = [&](uint32_t result, uint32_t outAddress, std::string_view name) {
+        state.r[0] = result;
+        state.r[1] = outAddress;
+        event.Name += name;
+        event.Detail = size;
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return NativeA32HostResult{NativeA32HostAction::Resume};
+    };
+    const auto isFree = [](const CtrMemoryRange& range) { return range.State == kCtrMemoryFree; };
+
+    if (kind != kMemoryOperationCommit) {
+        // FREE, MAP, UNMAP and PROTECT check their arguments as Azahar's
+        // svc.cpp and process.cpp do and answer its errors.
+        const char* name = kind == kMemoryOperationFree      ? ":free"
+                           : kind == kMemoryOperationMap     ? ":map"
+                           : kind == kMemoryOperationUnmap   ? ":unmap"
+                           : kind == kMemoryOperationProtect ? ":protect"
+                                                             : nullptr;
+        if (name == nullptr) {
+            return unserved();
+        }
+        if ((requestedAddress | secondAddress) % kCtrPageSize != 0U) {
+            return answer(kResultMisalignedAddress, 0U, name);
+        }
+        if (size % kCtrPageSize != 0U) {
+            return answer(kResultMisalignedSize, 0U, name);
+        }
+        if ((permissions & 3U) != permissions) {
+            return answer(kResultInvalidCombinationKernel, 0U, name);
+        }
+        const auto map = CtrMemoryMap(memory.Regions(), mMemoryOverrides);
+        if (kind == kMemoryOperationFree) {
+            const uint64_t end = static_cast<uint64_t>(requestedAddress) + size;
+            const bool heap = requestedAddress >= kCtrHeapVirtualAddress && end <= kCtrHeapVirtualEnd;
+            const bool linearHeap =
+                mConfig.LinearHeapSize != 0U && requestedAddress >= mConfig.LinearHeapBaseAddress &&
+                end <= static_cast<uint64_t>(mConfig.LinearHeapBaseAddress) + mConfig.LinearHeapSize;
+            if (!heap && !linearHeap) {
+                return answer(kResultInvalidAddress, 0U, name);
+            }
+            const uint32_t committed = heap ? kCtrMemoryPrivate : kCtrMemoryContinuous;
+            if (!CtrMemoryAll(map, requestedAddress, size,
+                              [&](const CtrMemoryRange& range) { return range.State == committed; })) {
+                return answer(kResultInvalidAddressState, 0U, name);
+            }
+            if (size != 0U) {
+                AddMemoryOverride({requestedAddress, size, 0U, kCtrMemoryFree});
+                auto& commit = mConfig.ResourceCurrentValues[kResourceCommit];
+                commit -= std::min<uint64_t>(commit, size);
+                if (linearHeap && end == mLinearHeapCursor) {
+                    mLinearHeapCursor = requestedAddress;
+                }
+            }
+            return answer(kResultSuccess, requestedAddress, name);
+        }
+        if (kind == kMemoryOperationProtect) {
+            if (!CtrMemoryAll(map, requestedAddress, size,
+                              [&](const CtrMemoryRange& range) { return !isFree(range); })) {
+                return answer(kResultInvalidAddressState, 0U, name);
+            }
+            // Recorded for QueryMemory; the host does not enforce it (the SDK
+            // takes away access to the source of a mapping it no longer uses).
+            for (auto piece : CtrMemoryPieces(map, requestedAddress, size)) {
+                piece.Permissions = permissions;
+                AddMemoryOverride(piece);
+            }
+            return answer(kResultSuccess, 0U, name);
+        }
+        const uint32_t target = requestedAddress;
+        const uint32_t source = secondAddress;
+        if (source < kCtrHeapVirtualAddress || static_cast<uint64_t>(source) + size > kCtrHeapVirtualEnd) {
+            return answer(kResultInvalidAddress, 0U, name);
+        }
+        if (source - target < size || target - source < size) {
+            return answer(kResultInvalidAddressState, 0U, name);
+        }
+        if (size == 0U) {
+            return answer(kResultSuccess, 0U, name);
+        }
+        if (kind == kMemoryOperationMap) {
+            if (!CtrMemoryAll(map, target, size, isFree) ||
+                !CtrMemoryAll(map, source, size, [](const CtrMemoryRange& range) {
+                    return range.State == kCtrMemoryPrivate && range.Permissions == 3U;
+                })) {
+                return answer(kResultInvalidAddressState, 0U, name);
+            }
+            bool reused = false;
+            if (!EnsureCtrBacking(memory, target, size, "ctr_alias_", true, mAllocationIndex, reused) ||
+                !CopyCtrPages(memory, source, target, size)) {
+                return unserved();
+            }
+            AddMemoryOverride({source, size, 3U, kCtrMemoryAliased});
+            AddMemoryOverride({target, size, permissions, kCtrMemoryAlias});
+            mMemoryAliases.push_back({target, source, size});
+            return answer(kResultSuccess, 0U, name);
+        }
+        // UNMAP: the range lies in one mapping, at the same offset in its source.
+        const auto alias = std::find_if(mMemoryAliases.begin(), mMemoryAliases.end(), [&](const MemoryAlias& mapped) {
+            return target >= mapped.Target &&
+                   static_cast<uint64_t>(target) + size <= static_cast<uint64_t>(mapped.Target) + mapped.Size &&
+                   source - mapped.Source == target - mapped.Target;
+        });
+        if (alias == mMemoryAliases.end()) {
+            return answer(kResultInvalidAddressState, 0U, name);
+        }
+        if (!CopyCtrPages(memory, target, source, size)) {
+            return unserved();
+        }
+        const MemoryAlias whole = *alias;
+        mMemoryAliases.erase(alias);
+        if (target > whole.Target) {
+            mMemoryAliases.push_back({whole.Target, whole.Source, target - whole.Target});
+        }
+        const uint64_t cutEnd = static_cast<uint64_t>(target) + size;
+        const uint64_t wholeEnd = static_cast<uint64_t>(whole.Target) + whole.Size;
+        if (cutEnd < wholeEnd) {
+            mMemoryAliases.push_back({static_cast<uint32_t>(cutEnd),
+                                      whole.Source + static_cast<uint32_t>(cutEnd - whole.Target),
+                                      static_cast<uint32_t>(wholeEnd - cutEnd)});
+        }
+        AddMemoryOverride({target, size, 0U, kCtrMemoryFree});
+        AddMemoryOverride({source, size, permissions, kCtrMemoryPrivate});
+        return answer(kResultSuccess, 0U, name);
     }
 
+    if (secondAddress != 0 || size == 0 || size % 0x1000U != 0 ||
+        permissions > 3U ||
+        (linear ? mConfig.LinearHeapSize : mConfig.HeapSize) == 0) {
+        return unserved();
+    }
     const uint32_t heapBase =
         linear ? mConfig.LinearHeapBaseAddress : mConfig.HeapBaseAddress;
     const size_t heapSize = linear ? mConfig.LinearHeapSize : mConfig.HeapSize;
@@ -736,21 +1003,19 @@ NativeA32HostResult NativeA32CtrHostServices::HandleControlMemory(
         static_cast<uint64_t>(address) + size > heapEnd ||
         mConfig.ResourceCurrentValues[kResourceCommit] + size >
             mConfig.ResourceLimitValues[kResourceCommit]) {
-        mSvcEvents.push_back(std::move(event));
-        return {NativeA32HostAction::Wait};
+        return unserved();
     }
-    std::string mapError;
-    if (!memory.MapRegion(
-            {std::string(linear ? "ctr_linear_heap_" : "ctr_heap_") +
-                 std::to_string(mAllocationIndex++),
-             address,
-             size,
-             (permissions & 2U) != 0,
-             false,
-             {}},
-            &mapError)) {
-        mSvcEvents.push_back(std::move(event));
-        return {NativeA32HostAction::Wait};
+    // A range freed before keeps its backing: committed again, it is zeroed
+    // like new memory.
+    bool reused = false;
+    if (!CtrMemoryAll(CtrMemoryMap(memory.Regions(), mMemoryOverrides), address, size, isFree) ||
+        !EnsureCtrBacking(memory, address, size, linear ? "ctr_linear_heap_" : "ctr_heap_",
+                          (permissions & 2U) != 0, mAllocationIndex, reused) ||
+        (reused && !ZeroCtrPages(memory, address, size))) {
+        return unserved();
+    }
+    if (reused) {
+        AddMemoryOverride({address, size, permissions, linear ? kCtrMemoryContinuous : kCtrMemoryPrivate});
     }
     if (linear) {
         mLinearHeapCursor = std::max(mLinearHeapCursor, address + size);
@@ -890,7 +1155,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
     case 0x02: {
         event.Name = "QueryMemory";
         event.Detail = state.r[2];
-        const auto block = QueryCtrMemoryBlock(memory.Regions(), state.r[2]);
+        const auto block =
+            QueryCtrMemoryBlock(CtrMemoryMap(memory.Regions(), mMemoryOverrides), state.r[2]);
         if (!block) {
             state.r[0] = kResultInvalidAddress;
             event.Name += ":invalid-address";

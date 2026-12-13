@@ -291,6 +291,14 @@ bool CtrSvcTraceMatches(const std::vector<std::string>& rules, std::string_view 
 // Any thread; written to guest memory at the next shared-page refresh.
 void SetNativeA32CtrHost3dSlider(float value) noexcept;
 
+// A range of the CTR address space as QueryMemory reports it.
+struct CtrMemoryRange {
+    uint32_t BaseAddress = 0;
+    uint32_t Size = 0;
+    uint32_t Permissions = 0;
+    uint32_t State = 0;
+};
+
 class NativeA32CtrHostServices final : public NativeA32HostServices {
   public:
     static constexpr uint64_t DspAudioFrameTicks = 160ULL * 4096ULL * 2ULL;
@@ -682,6 +690,20 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     uint32_t mFallbackRawOperation = 0;
     uint32_t mLinearHeapCursor = 0;
     uint32_t mAllocationIndex = 0;
+    // ControlMemory FREE, MAP, UNMAP and PROTECT. Guest regions are never
+    // dropped (translated code keeps their pointers), so a freed or unmapped
+    // range keeps its backing and is listed here as free; QueryMemory applies
+    // these ranges, oldest first, on top of the regions' own kinds.
+    std::vector<CtrMemoryRange> mMemoryOverrides;
+    // MAP copies the source into the alias and UNMAP copies it back: the SDK
+    // protects the source (no access) while the alias is mapped.
+    struct MemoryAlias {
+        uint32_t Target = 0;
+        uint32_t Source = 0;
+        uint32_t Size = 0;
+    };
+    std::vector<MemoryAlias> mMemoryAliases;
+    void AddMemoryOverride(CtrMemoryRange range);
     uint64_t mNextArchiveHandle = 1;
     uint64_t mSystemTicks = 0;
     // Host-side cadence of the shared-page RTC; not serialized, so a
