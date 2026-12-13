@@ -6,6 +6,7 @@
 #include "sm3dl_native_a32_ctr_save_safety.h"
 #include "sm3dl_native_a32_window_session.h"
 #include "sm3dl_native_deferred_read_stats.h"
+#include "sm3dl_native_pica_framebuffer_transfer.h"
 #include "sm3dl_native_input_frame_delay.h"
 #include "sm3dl_whole_aot_gcov.h"
 #include <fstream>
@@ -3180,11 +3181,12 @@ void NativeA32WindowSession::RunGuestRefresh(
         [&](const Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission
                 &transfer) {
           const auto topFramebuffer = hostServices.TopFramebuffer();
-          const bool selectedForTop = topFramebuffer.has_value() &&
-                                      (transfer.Transfer.OutputAddress ==
-                                           topFramebuffer->AddressLeft ||
-                                       transfer.Transfer.OutputAddress ==
-                                           topFramebuffer->AddressRight);
+          const bool selectedForTop =
+              topFramebuffer.has_value() &&
+              (Sm3dlNativeGame::Sm3dlPicaDisplayTransferCovers(
+                   transfer.Transfer, topFramebuffer->AddressLeft) ||
+               Sm3dlNativeGame::Sm3dlPicaDisplayTransferCovers(
+                   transfer.Transfer, topFramebuffer->AddressRight));
           picaSemanticTrace.RecordDisplayTransfer(
               presentationFrameCount, frameCount, transfer,
               selectedForTop, suppressTopScreenFrontendBackdrop);
@@ -3894,12 +3896,14 @@ void NativeA32WindowSession::PresentVisualFrame(
   const Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission
       *traceSelectedTopTransfer = nullptr;
   if (topFramebuffer.has_value()) {
-    auto traceSelected =
-        displayTransfersByOutput.find(topFramebuffer->AddressLeft);
+    // The transfer whose output holds the framebuffer: it may start inside
+    // the output (sm3dl_native_pica_framebuffer_transfer.h).
+    auto traceSelected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+        displayTransfersByOutput, topFramebuffer->AddressLeft);
     if (traceSelected == displayTransfersByOutput.end() &&
         topFramebuffer->AddressRight != topFramebuffer->AddressLeft) {
-      traceSelected =
-          displayTransfersByOutput.find(topFramebuffer->AddressRight);
+      traceSelected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+          displayTransfersByOutput, topFramebuffer->AddressRight);
     }
     if (traceSelected != displayTransfersByOutput.end()) {
       traceSelectedTopTransfer = &traceSelected->second;
@@ -3916,12 +3920,12 @@ void NativeA32WindowSession::PresentVisualFrame(
       traceSelectedTopTransfer);
   if (!lcdForceBlack) {
     if (topFramebuffer.has_value()) {
-      auto selected =
-          displayTransfersByOutput.find(topFramebuffer->AddressLeft);
+      auto selected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+          displayTransfersByOutput, topFramebuffer->AddressLeft);
       if (selected == displayTransfersByOutput.end() &&
           topFramebuffer->AddressRight != topFramebuffer->AddressLeft) {
-        selected =
-            displayTransfersByOutput.find(topFramebuffer->AddressRight);
+        selected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+            displayTransfersByOutput, topFramebuffer->AddressRight);
       }
       if (selected != displayTransfersByOutput.end()) {
         // Guest side: transfer selection, frame completion and the
@@ -4353,14 +4357,14 @@ void NativeA32WindowSession::PresentVisualFrame(
 
     const auto bottomFramebuffer = hostServices.BottomFramebuffer();
     const auto findBottomTransfer = [&] {
-      auto selected =
-          displayTransfersByOutput.find(bottomFramebuffer->AddressLeft);
+      auto selected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+          displayTransfersByOutput, bottomFramebuffer->AddressLeft);
       if (selected == displayTransfersByOutput.end() &&
           bottomFramebuffer->AddressRight != 0U &&
           bottomFramebuffer->AddressRight !=
               bottomFramebuffer->AddressLeft) {
-        selected = displayTransfersByOutput.find(
-            bottomFramebuffer->AddressRight);
+        selected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+            displayTransfersByOutput, bottomFramebuffer->AddressRight);
       }
       return selected;
     };

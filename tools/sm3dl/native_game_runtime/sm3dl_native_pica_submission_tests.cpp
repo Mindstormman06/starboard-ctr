@@ -1,4 +1,5 @@
 #include "sm3dl_native_pica_submission.h"
+#include "sm3dl_native_pica_framebuffer_transfer.h"
 #include "sm3dl_native_a32_memory.h"
 #include "fast/backends/pica_ab_cycle.h"
 
@@ -8,6 +9,7 @@
 #include <array>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <string_view>
 
 namespace {
@@ -70,8 +72,54 @@ void TestMovedScissor() {
     Require(part.X1 == 140U && part.X2 == 211U && part.Y1 == 204U && part.Y2 == 299U, "partial scissor scaled and moved");
 }
 
+// The transfer whose output holds a framebuffer
+// (sm3dl_native_pica_framebuffer_transfer.h).
+void TestFramebufferTransfer() {
+    using namespace Sm3dlNativeGame;
+    const auto transfer = [](uint32_t output, uint32_t size, uint32_t flags, uint32_t copyBytes = 0U) {
+        Sm3dlPicaDisplayTransferSubmission submission;
+        submission.Transfer.OutputAddress = output;
+        submission.Transfer.OutputSize = size;
+        submission.Transfer.Flags = flags;
+        submission.Transfer.TextureCopyBytes = copyBytes;
+        return submission;
+    };
+    // Mario Kart 7: 256x416 RGB565 transfers; the top framebuffer starts 16
+    // lines in (0x1F002000), the lower one at its transfer's output.
+    std::map<uint32_t, Sm3dlPicaDisplayTransferSubmission> transfers;
+    transfers[0x1F000000U] = transfer(0x1F000000U, 0x01A00100U, 0x00002200U);
+    transfers[0x1F034000U] = transfer(0x1F034000U, 0x01A00100U, 0x00002200U);
+    transfers[0x1F068000U] = transfer(0x1F068000U, 0x01400100U, 0x00002204U);
+    Require(Sm3dlPicaDisplayTransferOutputBytes(transfers[0x1F000000U].Transfer) == 0x34000U,
+            "a 256x416 RGB565 transfer writes 0x34000 bytes");
+    const auto find = [&](uint32_t address) {
+        const auto found = FindSm3dlFramebufferTransfer(transfers, address);
+        return found == transfers.end() ? 0U : found->first;
+    };
+    Require(find(0x1F002000U) == 0x1F000000U && find(0x1F036000U) == 0x1F034000U,
+            "a framebuffer 16 lines into a transfer's output was not found");
+    Require(find(0x1F068000U) == 0x1F068000U, "a framebuffer at a transfer's output was not found");
+    Require(find(0x1F0A8000U) == 0U && find(0x1EFFF000U) == 0U && find(0U) == 0U,
+            "an address outside every output found a transfer");
+    // The end of an output is outside it: 0x1F034000 is the next transfer.
+    transfers.erase(0x1F034000U);
+    Require(find(0x1F034000U) == 0U, "the first byte past an output was inside it");
+    // A TextureCopy covers no picture; only an exact output match finds it.
+    transfers[0x1F100000U] = transfer(0x1F100000U, 0x00000100U, 0U, 0x2000U);
+    Require(find(0x1F100000U) == 0x1F100000U && find(0x1F100010U) == 0U,
+            "a TextureCopy was found by range");
+    // 2:1 (X) scaling halves the output: Tomodachi Life's 480x400 RGB8
+    // transfer writes 240x400x3 bytes.
+    const auto scaled = transfer(0x14370000U, 0x019001E0U, 0x01001000U);
+    Require(Sm3dlPicaDisplayTransferOutputBytes(scaled.Transfer) == 240U * 400U * 3U &&
+                Sm3dlPicaDisplayTransferCovers(scaled.Transfer, 0x14370000U + 240U * 400U * 3U - 1U) &&
+                !Sm3dlPicaDisplayTransferCovers(scaled.Transfer, 0x14370000U + 240U * 400U * 3U),
+            "a 2:1 scaled transfer's output size is wrong");
+}
+
 int main() {
     TestMovedScissor();
+    TestFramebufferTransfer();
     Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Require(memory.MapRegion({"linear", 0x14000000U, 0x2000U, true, false, {}},
