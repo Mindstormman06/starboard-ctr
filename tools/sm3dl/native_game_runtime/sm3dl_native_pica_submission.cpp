@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -1200,8 +1201,23 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
         }
         const auto byteCount = Sm3dlPicaTextureMipChainByteSize(texture);
         if (!byteCount.has_value()) {
-            SetError(error, "PICA texture has an invalid native format or size");
-            return false;
+            // An enabled unit without texels (zero width or height, format 14
+            // or 15, more mip levels than a texture has) reads as Azahar's null
+            // surface: the draw goes on with the unit disabled instead of
+            // failing the command list and the GX queue behind it (Tomodachi
+            // Life enables one at boot).
+            if (!mInvalidTextureLogged) {
+                mInvalidTextureLogged = true;
+                std::fprintf(stderr,
+                             "SM3DL_PICA_TEXTURE_WITHOUT_TEXELS unit=%zu address=0x%08X width=%u height=%u "
+                             "format=%u type=%u max_level=%u (drawn as disabled; logged once)\n",
+                             textureIndex, texture.PhysicalAddress, unsigned{texture.Width},
+                             unsigned{texture.Height}, unsigned{texture.Format}, unsigned{texture.Type},
+                             unsigned{texture.MaxMipLevel});
+            }
+            ++mInvalidTexturesDisabled;
+            submission.State.Textures[textureIndex].Enabled = false;
+            continue;
         }
         Sm3dlPicaResourceSnapshot resource;
         resource.Kind = Sm3dlPicaResourceKind::Texture;

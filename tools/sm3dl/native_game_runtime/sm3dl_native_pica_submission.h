@@ -719,6 +719,9 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     void EndCommandListBatch() override;
 
     std::span<const Sm3dlPicaDrawSubmission> PendingDraws() const;
+    // Enabled texture units drawn as disabled because they have no texels
+    // (zero width or height, format 14 or 15).
+    uint64_t InvalidTexturesDisabled() const noexcept { return mInvalidTexturesDisabled; }
     std::vector<Sm3dlPicaDrawSubmission> TakePendingDraws();
     void TakePendingDraws(
         std::vector<Sm3dlPicaDrawSubmission>& destination);
@@ -1062,6 +1065,8 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     uint64_t mGeometrySnapshotSequence = 0;
     uint64_t mNextSubmissionId = 1;
     uint64_t mNextCompletionId = 1;
+    uint64_t mInvalidTexturesDisabled = 0;
+    bool mInvalidTextureLogged = false;
     struct ScaledUniformPageCache {
         uint64_t SlabId = 0;
         size_t Page = 0;

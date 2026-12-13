@@ -419,6 +419,25 @@ int main() {
                 mipResource.ResolvedBytes()[1024] == 0x72U,
             "native PICA mip chain was not captured as one texture resource");
 
+    // An enabled unit without texels (zero size, format 14) is drawn as a
+    // disabled unit (Azahar's null surface) instead of failing the draw.
+    for (const uint32_t format : {0U, 14U}) {
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView emptyMemory(
+            memory, {{0x20000000U, 0x14000000U, 0x2000U}});
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue emptyQueue(
+            std::move(emptyMemory), true);
+        auto emptyPacket = packet;
+        emptyPacket.Registers[0x082] = format == 0U ? 0U : ((8U << 16U) | 8U);
+        emptyPacket.Registers[0x08E] = format;
+        Require(emptyQueue.SubmitDrawPacket(emptyPacket, &error), error);
+        const auto& emptyDraw = emptyQueue.PendingDraws().front();
+        Require(!emptyDraw.State.Textures[0].Enabled && emptyDraw.Resources.size() == 2U &&
+                    emptyDraw.Resources.back().Kind !=
+                        Sm3dlNativeGame::Sm3dlPicaResourceKind::Texture &&
+                    emptyQueue.InvalidTexturesDisabled() == 1U,
+                "a texture without texels is drawn as a disabled unit");
+    }
+
     const auto hashBytes = [](std::span<const uint8_t> bytes) {
         uint64_t hash = 1469598103934665603ULL;
         for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ULL;
