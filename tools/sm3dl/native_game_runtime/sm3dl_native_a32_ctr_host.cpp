@@ -2401,6 +2401,9 @@ bool IsStubEventHandleCommand(std::string_view service, uint32_t command) noexce
     // ir_user.cpp): no Circle Pad Pro connects. Kid Icarus: Uprising waits on the
     // connection status event.
     if (service == "ir:USER") return command >= 0x000AU && command <= 0x000CU;
+    // nfc GetActivateEvent and GetDeactivateEvent (Azahar nfc.cpp): no amiibo is
+    // placed. Xenoblade Chronicles 3D asks for the activate event.
+    if (service == "nfc:u" || service == "nfc:m") return command == 0x000BU || command == 0x000CU;
     return false;
 }
 

@@ -1142,6 +1142,25 @@ void TestUnknownServicesAreLoggedStubs() {
                 "ir:USER GetReceiveEvent, GetSendEvent and GetConnectionStatusEvent return an "
                 "event handle, Disconnect does not");
     }
+    // nfc:u (amiibo): GetActivateEvent and GetDeactivateEvent answer the same way.
+    uint32_t nfc = 0;
+    CaptureStderr([&] { GetServiceHandle(guest, srv, "nfc:u", &nfc); });
+    Require(nfc != 0, "nfc:u was not opened");
+    for (const uint32_t command : {0x000BU, 0x000CU, 0x000DU}) {
+        Require(memory.Write32(0x1FF82080, command << 16U) && memory.Write32(0x1FF8208C, 0xDEADBEEFU),
+                "cannot write the nfc:u request");
+        guest.State(0).r[0] = nfc;
+        uint32_t eventHandle = 0;
+        CaptureStderr([&] { stubbed = guest.Svc(0, 0x32); });
+        const bool getter = command != 0x000DU;
+        Require(stubbed == NativeA32HostAction::Resume && memory.Read32(0x1FF82080, &header) &&
+                    header == ((command << 16U) | (getter ? 0x42U : 0x40U)) &&
+                    memory.Read32(0x1FF8208C, &eventHandle) &&
+                    (getter ? eventHandle != 0 && eventHandle != 0xDEADBEEFU : eventHandle == 0) &&
+                    host.SvcEvents().back().Name.ends_with(":event") == getter,
+                "nfc:u GetActivateEvent and GetDeactivateEvent return an event handle, GetStatus "
+                "does not");
+    }
     // Threads 0 and 2 park on the two events: valid, and never signaled.
     for (const uint32_t thread : {0U, 2U}) {
         Require(guest.Wait1(thread, cecdEvents[thread == 0U ? 0U : 1U], -1) == NativeA32HostAction::Wait &&
