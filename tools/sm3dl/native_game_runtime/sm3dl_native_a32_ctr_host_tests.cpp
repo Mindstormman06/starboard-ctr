@@ -4691,6 +4691,25 @@ int main() {
                 missedPdc1 == 0 && memory.Write8(0x10000003, 0) &&
                 memory.Write8(0x10000001, 3),
             "GSP ignore-PDC configuration was not honored");
+    // The index byte counts up in some games: bit 0 picks the entry, so 2
+    // selects entry 0 (Azahar reads index & 1).
+    constexpr uint32_t topFramebufferInfo0 = topFramebufferUpdate + 4U;
+    Require(memory.Write8(topFramebufferUpdate, 2) &&
+                memory.Write8(topFramebufferUpdate + 1U, 1) &&
+                memory.Write32(topFramebufferInfo0, 0) &&
+                memory.Write32(topFramebufferInfo0 + 4U, 0x14004000) &&
+                memory.Write32(topFramebufferInfo0 + 8U, 0x14004000) &&
+                memory.Write32(topFramebufferInfo0 + 12U, 720) &&
+                memory.Write32(topFramebufferInfo0 + 16U, 2) &&
+                memory.Write32(topFramebufferInfo0 + 20U, 0) &&
+                memory.Write32(topFramebufferInfo0 + 24U, 0) &&
+                host.SignalVBlank(memory) && host.TopFramebuffer().has_value() &&
+                host.TopFramebuffer()->AddressLeft == 0x14004000 &&
+                host.TopFramebuffer()->BufferIndex == 0 &&
+                memory.Read8(topFramebufferUpdate + 1U, &framebufferDirty) &&
+                framebufferDirty == 0 && memory.Write8(0x10000001, 3) &&
+                memory.Write32(0x10000004, 0) && memory.Write32(0x10000008, 0),
+            "a framebuffer update with index byte 2 did not apply entry 0");
 
     constexpr uint32_t dmaSource = 0x14000100;
     constexpr uint32_t dmaDestination = 0x14000200;

@@ -756,10 +756,11 @@ bool NativeA32CtrHostServices::ApplyGspFramebufferUpdate(
     if ((dirty & 1U) == 0U) {
         return true;
     }
-    if (index >= 2U) {
-        return false;
-    }
-    const uint32_t infoAddress = updateAddress + 4U + index * 0x1CU;
+    // Bit 0 of the index byte picks one of the two entries; games may count
+    // the byte up instead of toggling it (Azahar reads index & 1). Refusing
+    // an index of 2 or more left the framebuffer addresses of the first
+    // update in place and skipped the PDC interrupt.
+    const uint32_t infoAddress = updateAddress + 4U + (index & 1U) * 0x1CU;
     std::array<uint32_t, 7> info{};
     for (size_t word = 0; word < info.size(); ++word) {
         if (!memory.Read32(infoAddress + static_cast<uint32_t>(word * 4U),
