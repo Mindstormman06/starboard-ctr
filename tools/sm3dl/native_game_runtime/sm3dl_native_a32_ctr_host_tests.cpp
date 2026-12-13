@@ -3272,8 +3272,16 @@ void TestSelfNcchArchive() {
             "a short SelfNCCH binary path was not InvalidPath");
     Require(openFile(3, 2, "icon", 12, &other) == 0xE0E046BEU,
             "a non-binary SelfNCCH path was not InvalidPath");
-    Require(openFile(2, 5, "", 12, &other) == 0xC8804464U,
-            "the update RomFS (absent) was not RomFSNotFound");
+    // Update RomFS with no update installed: the title's own RomFS, as Azahar's
+    // AppLoader_NCCH::ReadUpdateRomFS (Super Smash Bros. for Nintendo 3DS stopped
+    // in err:f on RomFSNotFound).
+    uint32_t updateRomFsFile = 0;
+    std::array<uint8_t, 4> updateRomFsRead{};
+    Require(openFile(2, 5, "", 12, &updateRomFsFile) == 0 && updateRomFsFile != 0 &&
+                read(updateRomFsFile, 2, 4, &returned) == 0 && returned == 4 &&
+                memory.ReadBytes(readAddress, updateRomFsRead) &&
+                updateRomFsRead == std::array<uint8_t, 4>{0xA2, 0xA3, 0xA4, 0xA5},
+            "SelfNCCH OpenFile(update RomFS) did not open the title RomFS view");
     uint32_t romFsFile = 0;
     std::array<uint8_t, 4> romFsRead{};
     Require(openFile(2, 0, "", 12, &romFsFile) == 0 && romFsFile != 0 &&

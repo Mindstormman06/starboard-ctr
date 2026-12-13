@@ -158,6 +158,32 @@ struct FsFixture {
     GuestState State{};
     uint32_t Fs = 0U, Rom = 0U, Save = 0U, Archive = 0U;
 };
+// FS:OpenFileDirectly of SelfNCCH file type 5 (update RomFS): Super Smash Bros. for
+// Nintendo 3DS opens it at boot and stopped in err:f on InvalidPath. With no update
+// installed it is the title's own RomFS (Azahar AppLoader_NCCH::ReadUpdateRomFS).
+void TestOpenFileDirectlyUpdateRomFs() {
+    TestFs fs;
+    FsFixture f(fs);
+    const auto open = [&](uint32_t type) {
+        Require(f.Memory.Fill(FsFixture::Buffer, 12U, 0U) &&
+                    f.Memory.Write32(FsFixture::Buffer, type),
+                "SelfNCCH file path");
+        f.Call(f.Fs, {0x08030204U, 0U, 3U, 1U, 1U, 2U, 12U, 1U, 0U, 0x4002U, FsFixture::Buffer,
+                      0x30002U, FsFixture::Buffer});
+        Require(f.State.r[0] == 0U && f.Word(0) == 0x08030042U, "OpenFileDirectly reply header");
+        return f.Word(1) == 0U ? f.Word(3) : 0U;
+    };
+    const uint32_t update = open(5U);
+    Require(update != 0U && update != f.Rom, "the update RomFS did not open");
+    Require(f.Memory.Fill(FsFixture::Buffer, 4U, 0U), "clear");
+    f.Read(update, 0U, 4U);
+    uint32_t value = 0U;
+    Require(f.Word(1) == 0U && f.Word(2) == 4U && f.Memory.Read32(FsFixture::Buffer, &value) &&
+                value == 0x04030201U,
+            "the update RomFS did not read the title RomFS bytes");
+    Require(open(7U) == 0U && f.Word(1) == 0xE0E046BEU, "an unknown SelfNCCH file type was not InvalidPath");
+}
+
 // FSFILE OpenLinkFile (0x080C): A Link Between Worlds opens its RomFS file, then asks
 // for a second handle to it. The link reads the same bytes, survives Close of the
 // original and a savestate, and Close of the last handle releases the backing.
@@ -2138,6 +2164,7 @@ int main(int argc, char** argv) {
         {"TestFullHistoryIntentionalWait", TestFullHistoryIntentionalWait},
         {"TestFsSdkInitializeAndPriority", TestFsSdkInitializeAndPriority},
         {"TestFsFailuresAndRestore", TestFsFailuresAndRestore},
+        {"TestOpenFileDirectlyUpdateRomFs", TestOpenFileDirectlyUpdateRomFs},
         {"TestOpenLinkFile", TestOpenLinkFile},
         {"TestFilePriority", TestFilePriority},
         {"TestFsRootedRoundTrip", TestFsRootedRoundTrip},

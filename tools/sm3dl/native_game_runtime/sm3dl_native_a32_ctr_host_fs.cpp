@@ -575,15 +575,16 @@ NativeA32HostResult NativeA32CtrHostServices::OpenSelfNcchFile(
     uint32_t type = 0;
     std::memcpy(&type, path.data(), sizeof(type));
     switch (type) {
-    case 0U: { // title RomFS
+    case 0U:   // title RomFS
+    case 5U: { // update RomFS: with no update installed, the title's own RomFS
+               // (Azahar AppLoader_NCCH::ReadUpdateRomFS falls back to the base NCCH).
+        const char* const name = type == 0U ? "RomFS" : "UpdateRomFS(base)";
         const uint32_t handle = OpenTitleRomFsFile();
-        return handle != 0U ? reply(kResultSuccess, handle, "RomFS")
-                            : reply(kFsRomFsNotFound, 0U, "RomFS:NotFound");
+        return handle != 0U ? reply(kResultSuccess, handle, name)
+                            : reply(kFsRomFsNotFound, 0U, std::string(name) + ":NotFound");
     }
     case 1U: // .code: Azahar refuses (only through archive 0x2345678E).
         return reply(kFsCommandNotAllowed, 0U, "Code:NotAllowed");
-    case 5U: // update RomFS: the host has no update installed.
-        return reply(kFsRomFsNotFound, 0U, "UpdateRomFS:NotFound");
     case 2U: { // ExeFS
         const auto end = std::find(path.begin() + 4, path.end(), uint8_t{0});
         const std::string name(path.begin() + 4, end);
@@ -757,7 +758,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 memory.Read32(words[11], &pathType) &&
                 memory.Read32(words[11] + 4U, &pathReserved0) &&
                 memory.Read32(words[11] + 8U, &pathReserved1) &&
-                pathType == 0U && pathReserved0 == 0U &&
+                // 0: RomFS; 5: update RomFS, the title's own one with no
+                // update installed (Super Smash Bros. for Nintendo 3DS opens it).
+                (pathType == 0U || pathType == 5U) && pathReserved0 == 0U &&
                 pathReserved1 == 0U;
             const bool opensRomFs = requestsRomFs &&
                                     mConfig.RomFsImageSize != 0U &&
