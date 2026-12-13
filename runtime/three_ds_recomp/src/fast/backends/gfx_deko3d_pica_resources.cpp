@@ -1090,29 +1090,31 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         return fail(out.Vertices.Error);
     }
     // Textures first: an unsupported one rejects the draw before any upload.
-    out.Textures.fill(dkMakeTextureHandle(kFallbackColorImage, kNearestSampler));
-    for (const auto& texture : draw.Textures) {
-        if (texture.Slot >= out.Textures.size()) {
-            return fail("PICA texture slot is invalid");
+    if (!draw.DepthOnly) {
+        out.Textures.fill(dkMakeTextureHandle(kFallbackColorImage, kNearestSampler));
+        for (const auto& texture : draw.Textures) {
+            if (texture.Slot >= out.Textures.size()) {
+                return fail("PICA texture slot is invalid");
+            }
+            switch (ClassifyPicaTexture(texture)) {
+                case PicaTextureUse::Unsupported: return fail("PICA texture type is unsupported");
+                case PicaTextureUse::Shadow2D:
+                    ++mStats.ShadowFallbacks;
+                    out.Textures[texture.Slot] = dkMakeTextureHandle(kFallbackIntegerImage, kNearestSampler);
+                    break;
+                case PicaTextureUse::Color:
+                    if (preResolvedTextures != nullptr && (*preResolvedTextures)[texture.Slot] != 0U) {
+                        out.Textures[texture.Slot] = (*preResolvedTextures)[texture.Slot];
+                    } else {
+                        out.Textures[texture.Slot] = TextureHandle(texture);
+                    }
+                    break;
+            }
         }
-        switch (ClassifyPicaTexture(texture)) {
-            case PicaTextureUse::Unsupported: return fail("PICA texture type is unsupported");
-            case PicaTextureUse::Shadow2D:
-                ++mStats.ShadowFallbacks;
-                out.Textures[texture.Slot] = dkMakeTextureHandle(kFallbackIntegerImage, kNearestSampler);
-                break;
-            case PicaTextureUse::Color:
-                if (preResolvedTextures != nullptr && (*preResolvedTextures)[texture.Slot] != 0U) {
-                    out.Textures[texture.Slot] = (*preResolvedTextures)[texture.Slot];
-                } else {
-                    out.Textures[texture.Slot] = TextureHandle(texture);
-                }
-                break;
-        }
+        out.LightingLut = draw.LightingLut.PackedEntries.empty()
+                              ? dkMakeTextureHandle(kFallbackIntegerImage, kNearestSampler)
+                              : LightingLutHandle(draw.LightingLut);
     }
-    out.LightingLut = draw.LightingLut.PackedEntries.empty()
-                          ? dkMakeTextureHandle(kFallbackIntegerImage, kNearestSampler)
-                          : LightingLutHandle(draw.LightingLut);
 
     // Persistent geometry cache first; dynamic/transient draws stream per frame.
     if (!fastGeometryHit && !(geometryCacheEnabled && PrepareCachedGeometry(draw, out))) {
@@ -1186,9 +1188,10 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         return true;
     };
     if (!uniforms(draw.VertexUniformBytes, vertexUsedBytes, mLastVertexUniforms, out.VertexUniforms,
-                  out.VertexUniformBytes, /*multiSlot=*/false) ||
-        !uniforms(draw.FragmentUniformBytes, fragmentUsedBytes, mLastFragmentUniforms, out.FragmentUniforms,
-                  out.FragmentUniformBytes, /*multiSlot=*/true)) {
+                  out.VertexUniformBytes, /*multiSlot=*/true) ||
+        (!draw.DepthOnly &&
+         !uniforms(draw.FragmentUniformBytes, fragmentUsedBytes, mLastFragmentUniforms, out.FragmentUniforms,
+                   out.FragmentUniformBytes, /*multiSlot=*/true))) {
         return fail("deko3d uniform stream memory");
     }
     return true;

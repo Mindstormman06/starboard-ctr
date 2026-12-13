@@ -326,24 +326,23 @@ bool WithSm3dlPicaVulkanDrawView(
         vertexUniforms = std::span<const uint8_t>(
             vertexPtr, Fast::Sm3dl::kPicaPackedVertexUniformSize);
     }
-    const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
-                                 ? fragmentUniformState.ProgramRevision
-                                 : fragmentUniformState.LightingRevision;
-    constexpr size_t fragmentSlotMask = 7U;
-    auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
-    uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
-    if (fragmentState) {
+    const bool needFragmentUniforms = fragmentState && !plainDepthOnly;
+    std::span<const uint8_t> fragmentUniforms;
+    if (needFragmentUniforms) {
+        const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
+                                     ? fragmentUniformState.ProgramRevision
+                                     : fragmentUniformState.LightingRevision;
+        constexpr size_t fragmentSlotMask = 15U;
+        auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
+        uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
         PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,
                                  fragmentSlot.ProcTexLutDirty,
                                  fragmentSlot.LastFogLutIdentity,
                                  fragmentSlot.LastLightingRevision,
                                  fragmentSlot.LastProgramRevision);
+        fragmentUniforms = std::span<const uint8_t>(
+            fragmentPtr, Fast::Sm3dl::kPicaPackedFragmentUniformSize);
     }
-    const std::span<const uint8_t> fragmentUniforms =
-        fragmentState
-            ? std::span<const uint8_t>(
-                  fragmentPtr, Fast::Sm3dl::kPicaPackedFragmentUniformSize)
-            : std::span<const uint8_t>{};
     if (timing != nullptr) {
         const auto now = Clock::now();
         timing->UniformPackingSeconds +=

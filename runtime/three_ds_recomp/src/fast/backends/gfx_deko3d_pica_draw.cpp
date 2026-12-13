@@ -866,23 +866,25 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         mDrawState.VertexUboGpu = res.VertexUniforms;
         mDrawState.VertexUboBytes = res.VertexUniformBytes;
     }
-    if (res.FragmentUniforms != DK_GPU_ADDR_INVALID &&
-        (!mDrawState.FragmentUboValid || mDrawState.FragmentUboGpu != res.FragmentUniforms ||
-         mDrawState.FragmentUboBytes != res.FragmentUniformBytes)) {
-        dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 4, res.FragmentUniforms, res.FragmentUniformBytes);
-        mDrawState.FragmentUboValid = true;
-        mDrawState.FragmentUboGpu = res.FragmentUniforms;
-        mDrawState.FragmentUboBytes = res.FragmentUniformBytes;
+    if (!draw.DepthOnly) {
+        if (res.FragmentUniforms != DK_GPU_ADDR_INVALID &&
+            (!mDrawState.FragmentUboValid || mDrawState.FragmentUboGpu != res.FragmentUniforms ||
+             mDrawState.FragmentUboBytes != res.FragmentUniformBytes)) {
+            dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 4, res.FragmentUniforms, res.FragmentUniformBytes);
+            mDrawState.FragmentUboValid = true;
+            mDrawState.FragmentUboGpu = res.FragmentUniforms;
+            mDrawState.FragmentUboBytes = res.FragmentUniformBytes;
+        }
+        if (!mDrawState.TexturesValid || mDrawState.Textures != res.Textures) {
+            dkCmdBufBindTextures(cmd, DkStage_Fragment, 1, res.Textures.data(), static_cast<uint32_t>(res.Textures.size()));
+            mDrawState.Textures = res.Textures;
+        }
+        if (!mDrawState.TexturesValid || mDrawState.LightingLut != res.LightingLut) {
+            dkCmdBufBindTexture(cmd, DkStage_Fragment, 13, res.LightingLut);
+            mDrawState.LightingLut = res.LightingLut;
+        }
+        mDrawState.TexturesValid = true;
     }
-    if (!mDrawState.TexturesValid || mDrawState.Textures != res.Textures) {
-        dkCmdBufBindTextures(cmd, DkStage_Fragment, 1, res.Textures.data(), static_cast<uint32_t>(res.Textures.size()));
-        mDrawState.Textures = res.Textures;
-    }
-    if (!mDrawState.TexturesValid || mDrawState.LightingLut != res.LightingLut) {
-        dkCmdBufBindTexture(cmd, DkStage_Fragment, 13, res.LightingLut);
-        mDrawState.LightingLut = res.LightingLut;
-    }
-    mDrawState.TexturesValid = true;
     mDevice.Checkpoint("draw.uniforms");
 
     // Vertices: compact buffer slots [0 .. ActiveBufferCount), with absent

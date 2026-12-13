@@ -761,6 +761,19 @@ class PicaUniformDedupCache {
             }
             if (len >= 88U) {
                 std::memcpy(&p.Probe, data + 80U, 8U);
+                if (len >= 128U) {
+                    // Vertex uniforms pack 4x3 world-view matrix rows in c0..c2 ([80..127]),
+                    // all on the same 64-byte L1 cache line `[64..127]` already loaded by `data + 80`.
+                    // Mixing the translation column (`c0.w`, `c1.w`, `c2.w`) into `p.Mid` prevents
+                    // axis-aligned rigid objects from colliding on `(Head, Probe, Mid, Tail)`.
+                    uint64_t p1 = 0U;
+                    uint64_t p2 = 0U;
+                    uint64_t p3 = 0U;
+                    std::memcpy(&p1, data + 88U, 8U);
+                    std::memcpy(&p2, data + 104U, 8U);
+                    std::memcpy(&p3, data + 120U, 8U);
+                    p.Mid ^= std::rotl(p1, 7) ^ std::rotl(p2, 23) ^ std::rotl(p3, 41);
+                }
             }
         }
         return p;

@@ -966,6 +966,39 @@ void TestUniformDedupCache() {
   cache.Reset();
   Require(!cache.Find(2U, kInvalid, 512U, b, 0U, 256U).Found, "Reset clears all slots");
 
+  // Vertex uniforms differing only in the 4x3 world-view translation column (c0.w=88, c1.w=104,
+  // c2.w=120) must produce distinct Mid probes and stay hit-able across a 64-slot cache.
+  {
+    PicaUniformDedupCache<64U, 1664U> vtxCache;
+    std::array<uint8_t, 1664U> base{};
+    for (size_t i = 0; i < base.size(); ++i) {
+      base[i] = static_cast<uint8_t>((i * 5U + 3U) & 0xFFU);
+    }
+    const auto baseProbe = PicaUniformDedupCache<64U, 1664U>::ExtractProbes(base.data(), 1664U);
+    for (const size_t off : {size_t{88U}, size_t{104U}, size_t{120U}}) {
+      auto moved = base;
+      moved[off] ^= 0x55U;
+      const auto movedProbe = PicaUniformDedupCache<64U, 1664U>::ExtractProbes(moved.data(), 1664U);
+      Require(movedProbe.Mid != baseProbe.Mid, "translation column offsets differentiate Mid probe");
+    }
+    for (uint32_t i = 0U; i < 64U; ++i) {
+      auto prop = base;
+      prop[88U] = static_cast<uint8_t>(i);
+      prop[104U] = static_cast<uint8_t>(i * 3U);
+      prop[120U] = static_cast<uint8_t>(i * 7U);
+      vtxCache.Remember(1U, 0x10000U + uint64_t{i} * 0x1000U, 1664U, 1664U, prop, 1664U);
+    }
+    for (uint32_t i = 0U; i < 64U; ++i) {
+      auto prop = base;
+      prop[88U] = static_cast<uint8_t>(i);
+      prop[104U] = static_cast<uint8_t>(i * 3U);
+      prop[120U] = static_cast<uint8_t>(i * 7U);
+      const auto hit = vtxCache.Find(1U, kInvalid, 1664U, prop, 1664U, 1664U);
+      Require(hit.Found && hit.Address == 0x10000U + uint64_t{i} * 0x1000U,
+              "64 rigid props with distinct world-view translations all hit");
+    }
+  }
+
   // Cache with lazy OverflowMaxBytes caches rare oversized blocks and allows prefix reuse.
   PicaUniformDedupCache<4U, 256U, 640U> withOverflow;
   for (size_t i = 0; i < big.size(); ++i) {

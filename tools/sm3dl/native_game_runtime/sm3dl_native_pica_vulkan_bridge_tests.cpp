@@ -1206,6 +1206,39 @@ int main() {
                     meta.LightDefault,
                 "null TemporalProgram/default-light reset mismatch");
     }
+    // Depth-only prepass copies omit fragment uniforms, textures and lighting LUTs.
+    {
+        struct CaptureDepthOnlyBackend final : Sm3dl::Renderer::PicaRenderBackend {
+            size_t FragmentUniformBytes = 999U;
+            size_t TextureCount = 999U;
+            size_t LutEntries = 999U;
+            bool DepthOnly = false;
+            bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
+                                std::string*) override {
+                FragmentUniformBytes = draw.FragmentUniformBytes.size();
+                TextureCount = draw.Textures.size();
+                LutEntries = draw.LightingLut.PackedEntries.size();
+                DepthOnly = draw.DepthOnly;
+                return true;
+            }
+            bool ClearPicaRenderTarget(uint64_t, uint32_t,
+                                       std::string*) override { return true; }
+            bool SubmitPicaMemoryFill(
+                const Sm3dl::Renderer::PicaMemoryFillView&,
+                std::string*) override { return true; }
+            bool SubmitPicaDisplayTransfer(
+                const Sm3dl::Renderer::PicaDisplayTransferView&,
+                std::string*) override { return true; }
+        } depthOnlyCap;
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawOverrides depthOv;
+        depthOv.DepthOnly = true;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(
+                    depthOnlyCap, firstPlan, &error, 0U, &depthOv),
+                error);
+        Require(depthOnlyCap.DepthOnly && depthOnlyCap.FragmentUniformBytes == 0U &&
+                    depthOnlyCap.TextureCount == 0U && depthOnlyCap.LutEntries == 0U,
+                "plain depth-only prepass draw should omit fragment uniforms, textures and LUTs");
+    }
     std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;
 }
