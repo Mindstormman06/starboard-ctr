@@ -47,12 +47,25 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 namespace Sm3dlNativeGame {
+
+// The first of the four float-uniform rows of the matrix that makes a vertex
+// program's clip position (DP4 against uniform rows, or projection times view
+// computed in the program), and the component of each row that multiplies
+// the position's x, y, z and w (ctr_single_screen.cpp). Exposed for tests.
+struct CtrProjectionRows {
+    bool Found = false;
+    uint8_t FirstRow = 0;
+    std::array<uint8_t, 4> Selector{0, 1, 2, 3};
+};
+[[nodiscard]] CtrProjectionRows FindCtrProjectionRows(std::span<const uint32_t> program,
+                                                      std::span<const uint32_t> swizzles, uint32_t positionRegister);
 
 enum class CtrTitleParallaxMode : uint8_t {
     Off = 0,

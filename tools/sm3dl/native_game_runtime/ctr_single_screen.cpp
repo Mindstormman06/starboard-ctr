@@ -726,10 +726,146 @@ ProjectionRowsFound FindProjectionRows(std::span<const uint32_t> program, std::s
             }
         }
     }
+
+    // Projection times view in the program (A Link Between Worlds): row i of
+    // the product goes to a temporary through one MUL and three MADs, each
+    // scaling one of the same four vectors (the view rows) by one component
+    // of uniform row R + i, in the order x, y, z, w:
+    //   mul rT, cR.xxxx, rA; mad rT, rB, cR.yyyy, rT; mad rT, rC, cR.zzzz, rT; mad rT, rD, cR.wwww, rT
+    // A DP4 of the position against the four temporaries makes the clip
+    // position, in the output register or in a temporary that a MOV copies
+    // there (the MOV may be in a subroutine placed before the main code).
+    // Rows R to R + 3 then act on the view-space position as the DP4 rows
+    // above act on theirs (component selectors x, y, z, w).
+    struct ProductRow {
+        size_t At = 0;
+        uint32_t Temporary = 0;
+        uint8_t Row = 0;
+        std::array<uint32_t, 4> Vectors{};
+    };
+    constexpr uint32_t kIdentitySelector = 0x1BU;
+    const auto madDescriptor = [&](uint32_t word) {
+        const uint32_t id = word & 0x1FU;
+        return id < swizzles.size() ? swizzles[id] : 0U;
+    };
+    std::vector<ProductRow> products;
+    for (size_t at = 0; at + 4U <= program.size(); ++at) {
+        const uint32_t mul = program[at];
+        const uint32_t mulDescriptor = descriptor(mul);
+        ProductRow product;
+        product.At = at;
+        product.Temporary = (mul >> 21U) & 0x1FU;
+        const uint32_t uniform = (mul >> 12U) & 0x7FU;
+        product.Vectors[0] = (mul >> 7U) & 0x1FU;
+        // Source 1 the uniform's x four times, source 2 unswizzled, no
+        // negation, no address register.
+        if ((mul >> 26U) != 0x08U || ((mul >> 19U) & 3U) != 0U || product.Temporary < 0x10U || uniform < 0x20U ||
+            uniform - 0x20U + 3U >= 96U || (mulDescriptor & 0xFU) != 0xFU || ((mulDescriptor >> 4U) & 0x1FFU) != 0U ||
+            ((mulDescriptor >> 13U) & 0x1FFU) != (kIdentitySelector << 1U)) {
+            continue;
+        }
+        bool matches = true;
+        for (uint32_t component = 1; component < 4U && matches; ++component) {
+            const uint32_t mad = program[at + component];
+            const uint32_t madDesc = madDescriptor(mad);
+            product.Vectors[component] = (mad >> 17U) & 0x1FU;
+            // Source 1 the vector, source 2 the uniform's component four
+            // times, source 3 the running sum, all unnegated.
+            matches = (mad >> 29U) == 7U && ((mad >> 22U) & 3U) == 0U && ((mad >> 24U) & 0x1FU) == product.Temporary &&
+                      ((mad >> 10U) & 0x7FU) == uniform && ((mad >> 5U) & 0x1FU) == product.Temporary &&
+                      (madDesc & 0xFU) == 0xFU && ((madDesc >> 4U) & 0x1FFU) == (kIdentitySelector << 1U) &&
+                      ((madDesc >> 13U) & 0x1FFU) == ((component * 0x55U) << 1U) &&
+                      ((madDesc >> 22U) & 0x1FFU) == (kIdentitySelector << 1U);
+        }
+        if (!matches) continue;
+        product.Row = static_cast<uint8_t>(uniform - 0x20U);
+        products.push_back(product);
+    }
+    if (products.empty()) return result;
+    // The product row a DP4 at `at` reads from a temporary: the last one
+    // written before it, or the only one in the program.
+    const auto productOf = [&](uint32_t temporary, size_t at) -> const ProductRow* {
+        const ProductRow* before = nullptr;
+        const ProductRow* only = nullptr;
+        size_t count = 0;
+        for (const ProductRow& product : products) {
+            if (product.Temporary != temporary) continue;
+            if (product.At < at) before = &product;
+            only = &product;
+            ++count;
+        }
+        return before != nullptr ? before : (count == 1U ? only : nullptr);
+    };
+    struct ProductGroup {
+        uint32_t Destination = 0;
+        uint8_t FirstRow = 0;
+    };
+    std::vector<ProductGroup> productGroups;
+    for (size_t at = 0; at + 4U <= program.size(); ++at) {
+        ProductGroup group;
+        const ProductRow* first = nullptr;
+        bool matches = true;
+        for (unsigned row = 0; row < 4U && matches; ++row) {
+            const uint32_t word = program[at + row];
+            const uint32_t swizzle = descriptor(word);
+            const uint32_t temporary = (word >> 7U) & 0x1FU;
+            // DP4 of one unswizzled vector against an unswizzled temporary,
+            // one component per instruction in the order x, y, z, w.
+            matches = (word >> 26U) == 0x02U && ((word >> 19U) & 3U) == 0U && temporary >= 0x10U &&
+                      (swizzle & 0xFU) == (0x8U >> row) && ((swizzle >> 4U) & 0x1FFU) == (kIdentitySelector << 1U) &&
+                      ((swizzle >> 13U) & 0x1FFU) == (kIdentitySelector << 1U);
+            if (!matches) break;
+            const uint32_t destination = (word >> 21U) & 0x1FU;
+            const ProductRow* product = productOf(temporary, at + row);
+            matches = product != nullptr;
+            if (!matches) break;
+            if (row == 0U) {
+                group.Destination = destination;
+                group.FirstRow = product->Row;
+                first = product;
+            } else {
+                matches = destination == group.Destination && product->Row == group.FirstRow + row &&
+                          product->Vectors == first->Vectors &&
+                          ((word >> 12U) & 0x7FU) == ((program[at] >> 12U) & 0x7FU);
+            }
+        }
+        if (matches) productGroups.push_back(group);
+    }
+    const auto takeProduct = [&](const ProductGroup& group) {
+        result.Found = true;
+        result.FirstRow = group.FirstRow;
+        result.Selector = {0, 1, 2, 3};
+    };
+    for (const ProductGroup& group : productGroups) {
+        if (group.Destination == positionRegister) {
+            takeProduct(group);
+            return result;
+        }
+    }
+    for (size_t at = 0; at < program.size(); ++at) {
+        const uint32_t word = program[at];
+        const uint32_t source1 = (word >> 12U) & 0x7FU;
+        if ((word >> 26U) != 0x13U || ((word >> 21U) & 0x1FU) != positionRegister ||
+            (descriptor(word) & 0xFU) != 0xFU || source1 < 0x10U || source1 >= 0x20U) {
+            continue;
+        }
+        for (const ProductGroup& group : productGroups) {
+            if (group.Destination == source1) {
+                takeProduct(group);
+                return result;
+            }
+        }
+    }
     return result;
 }
 
 } // namespace
+
+CtrProjectionRows FindCtrProjectionRows(std::span<const uint32_t> program, std::span<const uint32_t> swizzles,
+                                        uint32_t positionRegister) {
+    const auto found = FindProjectionRows(program, swizzles, positionRegister);
+    return {found.Found, found.FirstRow, found.Selector};
+}
 
 namespace {
 // config/fade_capture (Switch) or SM3DL_FADE_CAPTURE (desktop): lower-

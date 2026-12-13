@@ -2069,6 +2069,71 @@ void TestMapAppearRamp() {
     Require(!composer.MapSettled(), "MapSettled stayed true after ResetPrediction");
 }
 
+// Projection rows of a program that multiplies the projection (c86-c89) by
+// the view (c90-c92) itself, as A Link Between Worlds' particle programs do:
+// MUL/MAD rows into r6-r9, DP4 of the position against them into r10, and a
+// MOV to o0 in a subroutine placed before the main code.
+void TestProjectionTimesViewRows() {
+    gSection = "projection times view rows";
+    using namespace Asm;
+    const std::vector<uint32_t> swizzles{
+        Descriptor("xyzw"),
+        Descriptor("xyzw", "xyzw", "yyyy", "xyzw"),
+        Descriptor("xyzw", "xyzw", "zzzz", "xyzw"),
+        Descriptor("xyzw", "xyzw", "wwww", "xyzw"),
+        Descriptor("xyzw", "xxxx", "xyzw"),
+        Descriptor("x", "xyzw", "xyzw"),
+        Descriptor("y", "xyzw", "xyzw"),
+        Descriptor("z", "xyzw", "xyzw"),
+        Descriptor("w", "xyzw", "xyzw"),
+    };
+    const auto makeProgram = [](uint32_t yRow, bool movToOutput, uint32_t clipRegister) {
+        std::vector<uint32_t> program{
+            F1(MOV, O(0), R(10), 0, 0),
+            F2(NOP, 0, 0),
+            F1(MOV, R(0), V(0), 0, 0),
+            F1(MOV, R(2), C(90), 0, 0),
+            F1(MOV, R(3), C(91), 0, 0),
+            F1(MOV, R(4), C(92), 0, 0),
+            F1(MOV, R(5), C(0), 0, 0),
+        };
+        for (uint32_t row = 0; row < 4U; ++row) {
+            const uint32_t uniform = C(row == 1U ? yRow : 86U + row);
+            program.push_back(F1(MUL, R(6 + row), uniform, R(2), 4));
+            program.push_back(Mad(R(6 + row), R(3), uniform, R(6 + row), 1));
+            program.push_back(Mad(R(6 + row), R(4), uniform, R(6 + row), 2));
+            program.push_back(Mad(R(6 + row), R(5), uniform, R(6 + row), 3));
+        }
+        for (uint32_t row = 0; row < 4U; ++row) program.push_back(F1(DP4, clipRegister, R(0), R(6 + row), 5 + row));
+        if (movToOutput) program.push_back(F2(CALL, 0, 1));
+        program.push_back(F2(END, 0, 0));
+        if (!movToOutput) program[0] = F2(NOP, 0, 0);
+        return program;
+    };
+    const auto viaMove = makeProgram(87U, true, R(10));
+    const auto found = FindCtrProjectionRows(viaMove, swizzles, 0U);
+    Require(found.Found && found.FirstRow == 86U && found.Selector == std::array<uint8_t, 4>{0, 1, 2, 3},
+            "projection times view through a MOV in a subroutine was not found at c86");
+    const auto direct = makeProgram(87U, false, O(0));
+    const auto foundDirect = FindCtrProjectionRows(direct, swizzles, 0U);
+    Require(foundDirect.Found && foundDirect.FirstRow == 86U,
+            "projection times view written to the output was not found at c86");
+    // Rows that do not follow each other, or a clip position that never
+    // reaches the output, are not a projection.
+    Require(!FindCtrProjectionRows(makeProgram(90U, true, R(10)), swizzles, 0U).Found,
+            "product rows c86, c90, c88, c89 were taken as a projection");
+    Require(!FindCtrProjectionRows(makeProgram(87U, false, R(10)), swizzles, 0U).Found,
+            "a product that never reaches the output was taken as a projection");
+    Require(!FindCtrProjectionRows(viaMove, swizzles, 1U).Found,
+            "a product was taken for an output register it does not reach");
+    // DP4 against uniform rows keeps its rows (the first search).
+    const std::vector<uint32_t> uniformRows{
+        F1(DP4, O(0), C(4), R(0), 5), F1(DP4, O(0), C(5), R(0), 6), F1(DP4, O(0), C(6), R(0), 7),
+        F1(DP4, O(0), C(7), R(0), 8), F2(END, 0, 0)};
+    const auto foundUniform = FindCtrProjectionRows(uniformRows, swizzles, 0U);
+    Require(foundUniform.Found && foundUniform.FirstRow == 4U, "DP4 against uniform rows was not found at c4");
+}
+
 void TestMapStoredItemUpperRule() {
     gSection = "map stored item upper rule";
     Fixture fixture;
@@ -3578,6 +3643,7 @@ int main() {
     // by default and moves the scissor instead of turning it off.
     setenv("SM3DL_SINGLE_SCREEN_CLIP", "0", 1);
     TestQueueHoldAndViewport();
+    TestProjectionTimesViewRows();
     TestMenuFrames(true, false);
     TestMenuFrames(false, false);
     TestMenuFrames(true, true);
