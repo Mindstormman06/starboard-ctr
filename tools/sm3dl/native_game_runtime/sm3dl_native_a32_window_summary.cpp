@@ -999,6 +999,12 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
             {"draws_submitted", picaStats.DrawCount},
             {"refreshes_with_native_draws", picaStats.RefreshesWithNativeDraws},
             {"display_transfers_submitted", picaStats.DisplayTransferCount},
+            // A generic title's lower screen in a corner (two-screen mode):
+            // transfers found for its framebuffer, pictures shown, and
+            // frames whose transfer had no executed sample yet.
+            {"lower_screen_transfer_hits", picaStats.BottomScreenTransferHitCount},
+            {"lower_screen_pictures", picaStats.BottomScreenPictureInPictureCount},
+            {"lower_screen_snapshot_misses", picaStats.BottomScreenSnapshotMissCount},
             {"gpu_completions_queued", 0},
             {"pica_completions_recorded", picaStats.RecordedCompletionCount},
             {"p3d_completions_delivered", picaStats.CompletedP3dCount},
