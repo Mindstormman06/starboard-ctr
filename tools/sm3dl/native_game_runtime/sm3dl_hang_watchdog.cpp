@@ -1,4 +1,4 @@
-// Watchdog de travamento: ver sm3dl_hang_watchdog.h.
+// Hang watchdog: see sm3dl_hang_watchdog.h.
 #include "sm3dl_hang_watchdog.h"
 
 #include <chrono>
@@ -16,7 +16,7 @@
 
 namespace Sm3dlNativeGame::HangWatch {
 
-// ---- relógio -----------------------------------------------------------------
+// ---- clock -------------------------------------------------------------------
 
 uint64_t NowTicks() noexcept {
 #if defined(__SWITCH__)
@@ -36,7 +36,7 @@ uint64_t TicksToMicroseconds(uint64_t ticks) noexcept {
 #endif
 }
 
-// ---- texto -------------------------------------------------------------------
+// ---- text --------------------------------------------------------------------
 
 Text& Text::Char(char value) noexcept {
     if (mSize + 1U < mCapacity) {
@@ -87,7 +87,7 @@ Text& Text::Hex(uint64_t value) noexcept {
     return *this;
 }
 
-// ---- política ----------------------------------------------------------------
+// ---- policy ------------------------------------------------------------------
 
 StallTracker::Result StallTracker::Observe(const Observation& observation) noexcept {
     constexpr size_t kThreads = static_cast<size_t>(Thread::Count);
@@ -95,7 +95,7 @@ StallTracker::Result StallTracker::Observe(const Observation& observation) noexc
     const uint64_t now = observation.NowMilliseconds;
     const bool resumed = mStarted && now - mLastObservation > mPolicy.SuspendGapMilliseconds;
     if (!mStarted || !observation.Active || resumed || now < mLastObservation) {
-        // Começo, fora de foco ou volta de uma suspensão: nada parado conta.
+        // Start, out of focus or return from a suspension: no stall counts.
         for (size_t index = 0; index < kThreads; ++index) {
             mLastProgress[index] = observation.Progress[index];
             mLastChange[index] = now;
@@ -120,7 +120,7 @@ StallTracker::Result StallTracker::Observe(const Observation& observation) noexc
         }
     }
     if (mReported) {
-        // Recuperou quando toda thread que estava parada no relatório andou.
+        // Recovered when every thread that was stalled in the report moved.
         for (size_t index = 0; index < kThreads; ++index) {
             if ((mReportedMask & (1U << index)) != 0U &&
                 observation.Progress[index] == mProgressAtReport[index]) {
@@ -174,7 +174,7 @@ uint64_t gStartTicks = 0;
 uintptr_t gTextBegin = 0;
 uintptr_t gTextEnd = 0;
 
-// Um relatório por vez (watchdog ou ReportEvent), sem lock que bloqueie.
+// One report at a time (watchdog or ReportEvent), without a lock that blocks.
 std::atomic<bool> gWriting{false};
 char gReportBuffer[64 * 1024];
 
@@ -182,7 +182,7 @@ uint64_t UptimeMilliseconds() noexcept {
     return TicksToMicroseconds(NowTicks() - gStartTicks) / 1000U;
 }
 
-// ---- memória do próprio processo ----------------------------------------------
+// ---- memory of the process itself ---------------------------------------------
 
 struct Region {
     uintptr_t Begin = 0;
@@ -228,9 +228,9 @@ void AppendCode(Text& text, uint64_t address) {
     if (InText(address)) text.Str("(+").Hex(address - gTextBegin).Char(')');
 }
 
-// ---- estado de uma thread ------------------------------------------------------
+// ---- state of a thread ---------------------------------------------------------
 
-// Cadeia de frame pointers e varredura da pilha atrás de endereços de código.
+// Frame pointer chain and stack scan for code addresses.
 struct FrameTrace {
     uint64_t Chain[16] = {};
     size_t ChainCount = 0U;
@@ -295,7 +295,7 @@ void AppendThreadContext(Text& text, Handle handle) {
     }
     ThreadContext context{};
     result = svcGetThreadContext3(&context, handle);
-    // Lido com a thread parada; ela volta a rodar logo depois.
+    // Read while the thread is stopped; it resumes right after.
     FrameTrace trace;
     if (R_SUCCEEDED(result)) trace.Collect(context.fp, context.sp);
     svcSetThreadActivity(handle, ThreadActivity_Runnable);
@@ -341,8 +341,8 @@ void AppendThreads(Text& text, const StallTracker::Result* verdict) {
         text.Str(" handle=").Hex(handle).Char('\n');
         AppendThreadContext(text, handle);
     }
-    // As demais threads registradas (serviço: Mesa, spdlog, carregadores...):
-    // quem segura um lock que o jogo espera aparece aqui.
+    // The other registered threads (service: Mesa, spdlog, loaders...):
+    // whoever holds a lock the game is waiting on appears here.
     uint32_t handles[kMaximumThreads];
     SwitchThreadRole roles[kMaximumThreads];
     const size_t count = SnapshotSwitchThreads(handles, roles, kMaximumThreads);
@@ -414,7 +414,7 @@ bool AppendToFile(const char* data, size_t size) noexcept {
         path[pos++] = ch;
     }
     path[pos] = '\0';
-    fsFsCreateFile(gSdmc, path, 0, 0);  // já existe: erro ignorado
+    fsFsCreateFile(gSdmc, path, 0, 0);  // already exists: error ignored
     FsFile file;
     if (R_FAILED(fsFsOpenFile(gSdmc, path, FsOpenMode_Write | FsOpenMode_Append, &file))) {
         return false;
@@ -427,7 +427,7 @@ bool AppendToFile(const char* data, size_t size) noexcept {
     return R_SUCCEEDED(result);
 }
 
-// Exclusão do buffer de relatório; espera até ~1 s pelo outro escritor.
+// Exclusion of the report buffer; waits up to ~1 s for the other writer.
 bool AcquireWriter() noexcept {
     for (int attempt = 0; attempt < 100; ++attempt) {
         bool expected = false;
@@ -474,7 +474,7 @@ bool InFocus() noexcept {
 void WatchdogLoop() {
     StallTracker tracker;
     while (!gStop.load(std::memory_order_acquire)) {
-        // ~1 s, em fatias, para o Stop não esperar.
+        // ~1 s, in slices, so Stop does not wait.
         for (int slice = 0; slice < 10 && !gStop.load(std::memory_order_acquire); ++slice) {
             svcSleepThread(100'000'000LL);
         }
@@ -485,9 +485,9 @@ void WatchdogLoop() {
         for (size_t index = 0; index < static_cast<size_t>(Thread::Count); ++index) {
             const Slot& slot = gSlots[index];
             const bool bound = slot.Bound.load(std::memory_order_acquire) != 0U;
-            // Vigiadas: o jogo e a render thread (as outras só aparecem no
-            // relatório). A render thread ociosa (sem comando na fila) não
-            // está travada: espera o jogo.
+            // Watched: the game and the render thread (the others only appear in the
+            // report). An idle render thread (no command in the queue) is not
+            // stuck: it is waiting for the game.
             const bool renderIdle =
                 index == static_cast<size_t>(Thread::Render) &&
                 slot.CurrentStage.load(std::memory_order_relaxed) ==
@@ -535,7 +535,7 @@ void Start(ExtraReporter extra, void* user) noexcept {
     gExtraUser = user;
     gStop.store(false, std::memory_order_release);
     try {
-        // Nasce como thread de serviço (0x3B, núcleos 1|2: sm3dl_switch_threads.cpp).
+        // Starts as a service thread (0x3B, cores 1|2: sm3dl_switch_threads.cpp).
         gThread = std::thread(WatchdogLoop);
         gRunning.store(true, std::memory_order_release);
     } catch (...) {

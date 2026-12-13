@@ -1,29 +1,29 @@
 #pragma once
 
-// Uniforms enxutos do caminho PICA (config/gl_uniform_trim, ligado por
-// padrao; arquivo com "0" desliga; desktop: SM3DL_GL_UNIFORM_TRIM).
+// Trimmed uniforms for the PICA path (config/gl_uniform_trim, on by
+// default; a file with "0" turns it off; desktop: SM3DL_GL_UNIFORM_TRIM).
 //
-// Cada draw manda dois blocos std140 ao anel de uniforms: o de vertice
-// (1616 bytes: b, flip_viewport, i[4], f[96]) e o de fragmento (6112 bytes,
-// pica_uniform_layout.h). Muitos programas so leem o comeco do bloco (um
-// fragment shader sem iluminacao nem programa parametrico para em
-// texture_lod_bias, byte 1184). Na criacao do programa, o GLSL final
-// (depois de TranslatePicaShaderToOpenGl43) e varrido e guarda-se o prefixo
-// [0, N) que ele pode ler; o draw copia ao anel so esse prefixo, mas reserva
-// e liga (glBindBufferRange) o bloco inteiro como antes, entao o estado GL e
-// o mesmo e os bytes que o shader le sao identicos aos do caminho antigo (o
-// resto da faixa ligada fica com o que o anel tinha; ninguem le).
+// Each draw sends two std140 blocks to the uniform ring: the vertex one
+// (1616 bytes: b, flip_viewport, i[4], f[96]) and the fragment one (6112 bytes,
+// pica_uniform_layout.h). Many programs read only the start of the block (a
+// fragment shader with no lighting and no parametric program stops at
+// texture_lod_bias, byte 1184). When the program is created, the final GLSL
+// (after TranslatePicaShaderToOpenGl43) is scanned and the prefix
+// [0, N) that it can read is stored; the draw copies only that prefix to the ring, but reserves
+// and binds (glBindBufferRange) the whole block as before, so the GL state is
+// the same and the bytes the shader reads are identical to those of the old path (the
+// rest of the bound range keeps what the ring had; nobody reads it).
 //
-// Conservador: indice nao literal (ou array usado inteiro) vale o membro
-// inteiro; o que o varredor nao entende (membro desconhecido, a instancia
-// sem ".membro", #define, indice literal fora do array) vale o bloco
-// inteiro. Comentarios contam como referencia (so superestima).
-// Enderecamento relativo do PICA (a0/aL) aparece como get_offset_register()
-// lendo uniforms.f[index]: chamado, vale f[] inteiro (o indice e
-// (base + a) & 0x7F, qualquer registrador); so definido e nunca chamado, nao
-// conta.
+// Conservative: a non-literal index (or an array used as a whole) counts as the whole
+// member; whatever the scanner does not understand (unknown member, the instance
+// without ".member", #define, a literal index outside the array) counts as the whole
+// block. Comments count as references (this only overestimates).
+// PICA relative addressing (a0/aL) appears as get_offset_register()
+// reading uniforms.f[index]: if called, the whole f[] counts (the index is
+// (base + a) & 0x7F, any register); if only defined and never called, it does not
+// count.
 //
-// Livre de GL e sem estado: testado offline
+// GL-free and stateless: tested offline
 // (tests/gfx_opengl_pica_uniform_trim_tests.cpp).
 
 #include <algorithm>
@@ -39,11 +39,11 @@
 
 namespace Fast::PicaGlUniformTrim {
 
-// Le o bloco inteiro (ou nao foi possivel provar menos).
+// Reads the whole block (or it was not possible to prove less).
 inline constexpr size_t kAll = static_cast<size_t>(-1);
 
-// Membro de um bloco std140: Count == 0 e escalar/struct de Stride bytes;
-// senao array de Count elementos de Stride bytes.
+// Member of a std140 block: Count == 0 is a scalar/struct of Stride bytes;
+// otherwise an array of Count elements of Stride bytes.
 struct Member {
     std::string_view Name;
     size_t Offset = 0U;
@@ -88,7 +88,7 @@ inline constexpr std::array<Member, 25> kFragmentMembers{{
     {"shadow_orthographic", Sm3dl::kPicaPackedFragmentShadowOrthographicOffset, 4U, 0U},
     {"shadow_bias_constant", Sm3dl::kPicaPackedFragmentShadowBiasConstantOffset, 4U, 0U},
     {"shadow_bias_linear", Sm3dl::kPicaPackedFragmentShadowBiasLinearOffset, 4U, 0U},
-    // Programa parametrico: structs (tamanho = distancia ao proximo membro).
+    // Parametric program: structs (size = distance to the next member).
     {"tev_program", Sm3dl::kPicaPackedFragmentTevProgramOffset,
      Sm3dl::kPicaPackedFragmentLightingProgramOffset - Sm3dl::kPicaPackedFragmentTevProgramOffset, 0U},
     {"lighting_program", Sm3dl::kPicaPackedFragmentLightingProgramOffset,
@@ -111,7 +111,7 @@ inline size_t SkipSpace(std::string_view s, size_t at) noexcept {
     while (at < s.size() && IsSpace(s[at])) ++at;
     return at;
 }
-// Posicao de `word` como token inteiro a partir de `from`, ou npos.
+// Position of `word` as a whole token starting at `from`, or npos.
 inline size_t FindToken(std::string_view s, std::string_view word,
                         size_t from) noexcept {
     while (true) {
@@ -125,9 +125,9 @@ inline size_t FindToken(std::string_view s, std::string_view word,
     }
 }
 
-// Faixa [Begin, End) do corpo de uma funcao definida e nunca chamada, ou
-// vazia. A definicao e "<tipo> nome(...) {": o token anterior ao nome e um
-// identificador.
+// Range [Begin, End) of the body of a function that is defined and never called, or
+// empty. The definition is "<type> name(...) {": the token before the name is an
+// identifier.
 struct Range {
     size_t Begin = 0U;
     size_t End = 0U;
@@ -141,7 +141,7 @@ inline Range UncalledHelperBody(std::string_view s, std::string_view name) {
          at = FindToken(s, name, at + name.size())) {
         if (definition != std::string_view::npos && at >= bodyBegin &&
             at < bodyEnd) {
-            ++uses; // recursao: conservador, conta como chamada
+            ++uses; // recursion: conservative, counts as a call
             continue;
         }
         size_t before = at;
@@ -161,7 +161,7 @@ inline Range UncalledHelperBody(std::string_view s, std::string_view name) {
                     if (s[cursor] == '{') ++depth;
                     if (s[cursor] == '}' && --depth == 0U) break;
                 }
-                if (cursor >= s.size()) return {}; // corpo sem fim: conta tudo
+                if (cursor >= s.size()) return {}; // body without an end: counts everything
                 definition = at;
                 bodyBegin = brace;
                 bodyEnd = cursor + 1U;
@@ -174,8 +174,8 @@ inline Range UncalledHelperBody(std::string_view s, std::string_view name) {
     return {bodyBegin, bodyEnd};
 }
 
-// Indice literal decimal "[ 12 ]" (sufixo u aceito) a partir de `at` (que
-// aponta para '['). Devolve false quando nao e literal.
+// Decimal literal index "[ 12 ]" (u suffix accepted) starting at `at` (which
+// points to '['). Returns false when it is not a literal.
 inline bool LiteralIndex(std::string_view s, size_t at, size_t* index) {
     size_t cursor = SkipSpace(s, at + 1U);
     size_t value = 0U;
@@ -195,9 +195,9 @@ inline bool LiteralIndex(std::string_view s, size_t at, size_t* index) {
 
 } // namespace detail
 
-// Bytes [0, N) do bloco de instancia `instance` que `source` pode ler; kAll
-// quando nao da para provar. `helper`: funcao cujo corpo nao conta se ela
-// nunca for chamada.
+// Bytes [0, N) of the block of instance `instance` that `source` can read; kAll
+// when it cannot be proven. `helper`: function whose body does not count if it is
+// never called.
 inline size_t UsedBytes(std::string_view source, std::string_view instance,
                         std::span<const Member> members,
                         std::string_view helper = {}) {
@@ -210,7 +210,7 @@ inline size_t UsedBytes(std::string_view source, std::string_view instance,
         if (at >= skip.Begin && at < skip.End) continue;
         size_t cursor = SkipSpace(source, at + instance.size());
         if (cursor < source.size() && source[cursor] == ';') {
-            // A declaracao "} instance;" (nada mais vem antes de ';').
+            // The declaration "} instance;" (nothing else comes before ';').
             size_t before = at;
             while (before > 0U && IsSpace(source[before - 1U])) --before;
             if (before > 0U && source[before - 1U] == '}') continue;
@@ -244,20 +244,20 @@ inline size_t UsedBytes(std::string_view source, std::string_view instance,
     return used;
 }
 
-// GLSL de vertice (bloco "uniforms").
+// Vertex GLSL (block "uniforms").
 inline size_t VertexUsedBytes(std::string_view source) {
     return UsedBytes(source, "uniforms", detail::kVertexMembers,
                      "get_offset_register");
 }
 
-// GLSL de fragmento (bloco "fragment_uniforms").
+// Fragment GLSL (block "fragment_uniforms").
 inline size_t FragmentUsedBytes(std::string_view source) {
     return UsedBytes(source, "fragment_uniforms", detail::kFragmentMembers);
 }
 
-// Prefixos de um programa (vertice + fragmento): cada bloco vale o maior
-// prefixo lido por qualquer dos dois estagios (hoje cada estagio so declara
-// o seu bloco; a uniao so protege contra um estagio que passe a ler o outro).
+// Prefixes of a program (vertex + fragment): each block takes the largest
+// prefix read by either of the two stages (today each stage declares only
+// its own block; the union only protects against a stage that starts reading the other).
 struct ProgramUsage {
     size_t Vertex = kAll;
     size_t Fragment = kAll;
@@ -271,8 +271,8 @@ struct ProgramUsage {
             unite(FragmentUsedBytes(vertex), FragmentUsedBytes(fragment))};
 }
 
-// Bytes a copiar de um bloco de `blockSize` bytes: o prefixo usado em
-// multiplos de vec4, nunca mais que o bloco; trim desligado: o bloco inteiro.
+// Bytes to copy from a block of `blockSize` bytes: the used prefix in
+// multiples of vec4, never more than the block; trim off: the whole block.
 [[nodiscard]] constexpr size_t SendBytes(bool trim, size_t used,
                                          size_t blockSize) noexcept {
     if (!trim || used == kAll) return blockSize;
@@ -280,8 +280,8 @@ struct ProgramUsage {
     return std::min(rounded, blockSize);
 }
 
-// O que o anel ja tem de um bloco: os bytes copiados (prefixo), o tamanho
-// do bloco ligado e onde (geracao do anel, deslocamento).
+// What the ring already holds for a block: the copied bytes (prefix), the size
+// of the bound block and where (ring generation, offset).
 struct LastUpload {
     std::vector<uint8_t> Bytes;
     size_t BlockSize = 0U;
@@ -295,9 +295,9 @@ struct LastUpload {
     }
 };
 
-// Dedup: o bloco anterior pode ser religado quando tem o mesmo tamanho, a
-// mesma geracao do anel e os `send` primeiros bytes (tudo que o programa
-// le) iguais. Com send == block.size() e a regra antiga (bloco igual).
+// Dedup: the previous block can be rebound when it has the same size, the
+// same ring generation and the first `send` bytes (everything the program
+// reads) are equal. With send == block.size() it is the old rule (equal block).
 [[nodiscard]] inline bool Reusable(const LastUpload& last, uint64_t generation,
                                    std::span<const uint8_t> block,
                                    size_t send) noexcept {
@@ -308,10 +308,10 @@ struct LastUpload {
             std::memcmp(last.Bytes.data(), block.data(), send) == 0);
 }
 
-// Decisao de um bloco num draw (o backend e o teste usam a mesma):
-// Reuse religa last.Offset; senao copiar Send bytes a uma faixa nova de
-// block.size() bytes. trim: config/gl_uniform_trim e o bloco vai ao anel;
-// dedup: config/gl_lean e o bloco vai ao anel.
+// Decision for a block in a draw (the backend and the test use the same one):
+// Reuse rebinds last.Offset; otherwise copy Send bytes to a new range of
+// block.size() bytes. trim: config/gl_uniform_trim and the block goes to the ring;
+// dedup: config/gl_lean and the block goes to the ring.
 struct Plan {
     bool Reuse = false;
     size_t Send = 0U;
@@ -326,7 +326,7 @@ struct Plan {
     plan.Reuse = dedup && Reusable(last, generation, block, plan.Send);
     return plan;
 }
-// Depois de copiar `send` bytes de `block` para `offset` (com dedup).
+// After copying `send` bytes of `block` to `offset` (with dedup).
 inline void Remember(LastUpload& last, std::span<const uint8_t> block,
                      size_t send, uint64_t generation, uint64_t offset) {
     last.Bytes.assign(block.begin(), block.begin() + static_cast<std::ptrdiff_t>(send));

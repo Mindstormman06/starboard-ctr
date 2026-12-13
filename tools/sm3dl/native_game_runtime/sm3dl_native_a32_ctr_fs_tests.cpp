@@ -354,9 +354,9 @@ void TestFsFailuresAndRestore() {
     f.Host.WriteFsRequestSummary();
 }
 
-// MK7 chamava err:f (erro fatal) logo no boot: fs:USER InitializeWithSdkVersion
-// (0x0861) e SetPriority (0x0862) davam "não implementado". No Azahar
-// (fs_user.cpp) os dois só respondem sucesso.
+// MK7 called err:f (fatal error) right at boot: fs:USER InitializeWithSdkVersion
+// (0x0861) and SetPriority (0x0862) gave "not implemented". In Azahar
+// (fs_user.cpp) both only answer success.
 void TestFsSdkInitializeAndPriority() {
     TestFs fs;
     FsFixture f(fs);
@@ -365,8 +365,8 @@ void TestFsSdkInitializeAndPriority() {
             "InitializeWithSdkVersion was not served");
     f.Call(f.Fs, {0x08610042U, 0x0F0001C8U, 0x4002U, 0U});
     Require(f.State.r[0] == 0xD9001830U, "InitializeWithSdkVersion without PID descriptor");
-    // GetPriority (0x0863) devolve o valor do SetPriority; sem SetPriority,
-    // 0xFFFFFFFF como no Azahar. O valor vai no savestate.
+    // GetPriority (0x0863) returns the value of SetPriority; without SetPriority,
+    // 0xFFFFFFFF as in Azahar. The value goes in the savestate.
     TestFs freshFs;
     FsFixture fresh(freshFs);
     fresh.Call(fresh.Fs, {0x08630000U});
@@ -465,14 +465,14 @@ void TestFsRootedRoundTrip() {
     std::filesystem::remove_all(directory);
 }
 
-// config/unlock_master_quest: system.dat (34 bytes; +0x00 0xBE = MQ liberado,
-// +0x1F 0xEF = modo MQ, +0x20 CRC-16/ARC) sai liberado na leitura e o disco
-// nunca recebe esse 0xBE.
+// config/unlock_master_quest: system.dat (34 bytes; +0x00 0xBE = MQ unlocked,
+// +0x1F 0xEF = MQ mode, +0x20 CRC-16/ARC) comes out unlocked on read and the disk
+// never receives that 0xBE.
 } // namespace
 
 
-// Super Mario 3D Land: GetFormatInfo (0x0845) antes de abrir o save e
-// FormatSaveData (0x084C) na primeira vez; sem isso o jogo ia para err:f.
+// Super Mario 3D Land: GetFormatInfo (0x0845) before opening the save and
+// FormatSaveData (0x084C) the first time; without this the game went to err:f.
 void TestSaveDataFormatInfo() {
     const auto directory =
         std::filesystem::temp_directory_path() / "sm3dl_fs_format_test" / "save";
@@ -530,8 +530,8 @@ void TestSaveDataFormatInfo() {
     std::filesystem::remove_all(directory.parent_path());
 }
 
-// Extdata compartilhado de Play Coins (SharedExtSaveData 7, NAND, 0xF000000B):
-// Super Mario 3D Land abre no boot. Backend de pasta ao lado do save.
+// Shared extdata of Play Coins (SharedExtSaveData 7, NAND, 0xF000000B):
+// Super Mario 3D Land opens it at boot. Folder backend next to the save.
 void TestSharedExtDataPlayCoins() {
     const auto root = std::filesystem::temp_directory_path() / "sm3dl_fs_extdata_test";
     const auto directory = root / "save";
@@ -577,7 +577,7 @@ void TestSharedExtDataPlayCoins() {
                 "extdata path");
     };
 
-    // Extdata compartilhado desconhecido: NotFound, sem criar nada.
+    // Unknown shared extdata: NotFound, creating nothing.
     extPath(0xF000000AU);
     call(fs, {0x080C00C2U, 7U, 2U, 12U, (12U << 14U) | 2U, buffer});
     Require(word(0) == 0x080C00C0U && word(1) == 0xC8804478U && word(2) == 0U,
@@ -592,7 +592,7 @@ void TestSharedExtDataPlayCoins() {
     Require(std::filesystem::file_size(extdata / "gamecoin.dat") == 0x14U,
             "default gamecoin.dat was not created");
 
-    // gamecoin.dat padrão pelo IPC: magic 0x4F00, 42 moedas, 2014-12-29.
+    // Default gamecoin.dat over IPC: magic 0x4F00, 42 coins, 2014-12-29.
     const std::array<uint8_t, 13> coinName{'/', 'g', 'a', 'm', 'e', 'c', 'o', 'i', 'n', '.', 'd', 'a', 't'};
     Require(memory.Fill(buffer, 16U, 0U) && memory.WriteBytes(buffer, coinName), "coin path");
     call(fs, {0x080201C2U, 0U, archive, 0U, 3U, 14U, 1U, 0U, (14U << 14U) | 2U, buffer});
@@ -607,7 +607,7 @@ void TestSharedExtDataPlayCoins() {
                 coin[0x12] == 12U && coin[0x13] == 29U,
             "gamecoin.dat default layout");
 
-    // CreateFile + Write num arquivo novo do extdata.
+    // CreateFile + Write on a new extdata file.
     const std::array<uint8_t, 7> testName{'/', 't', '.', 'b', 'i', 'n', 0};
     Require(memory.Fill(buffer, 16U, 0U) && memory.WriteBytes(buffer, testName), "test path");
     call(fs, {0x08080202U, 0U, archive, 0U, 3U, 7U, 0U, 4U, 0U, (7U << 14U) | 2U, buffer});
@@ -625,7 +625,7 @@ void TestSharedExtDataPlayCoins() {
         Require(input.read(disk.data(), 4) && disk[0] == 1 && disk[3] == 4, "extdata write on disk");
     }
 
-    // GetFormatInfo do extdata existente responde sucesso; o desconhecido, NotFound.
+    // GetFormatInfo of the existing extdata answers success; of the unknown one, NotFound.
     extPath(0xF000000BU);
     call(fs, {0x084500C2U, 7U, 2U, 12U, (12U << 14U) | 2U, buffer});
     Require(word(0) == 0x08450140U && word(1) == 0U, "extdata GetFormatInfo");
@@ -635,10 +635,10 @@ void TestSharedExtDataPlayCoins() {
     std::filesystem::remove_all(root);
 }
 
-// 05/11: o Super Mario 3D Land abria o archive NCCH 0x2345678A (Mii
-// 0004009B00010202) e o host respondia unsupported-romfs-path -> err:f. Os
-// system data archives substitutos (fonte compartilhada, Mii, países, NG
-// word) são servidos sem arquivos do console, e sobrevivem ao savestate.
+// 05/11: Super Mario 3D Land opened the NCCH archive 0x2345678A (Mii
+// 0004009B00010202) and the host answered unsupported-romfs-path -> err:f. The
+// substitute system data archives (shared font, Mii, countries, NG
+// word) are served without console files, and survive the savestate.
 void TestSystemDataArchiveRomFs() {
     TestFs fs;
     FsFixture f(fs);
@@ -655,7 +655,7 @@ void TestSystemDataArchiveRomFs() {
         Require(f.State.r[0] == 0U && f.Word(0) == 0x08030042U, "system archive reply header");
         return f.Word(1) == 0U ? f.Word(3) : 0U;
     };
-    // Mii (o pedido do Mario) e a fonte de todas as regiões.
+    // Mii (the Mario request) and the font of all regions.
     const uint32_t mii = open(0x0004009B00010202ULL);
     Require(mii != 0U, "Mii system archive not served");
     Require(f.Call(mii, {0x08040000U}).Action == NativeA32HostAction::Resume &&
@@ -672,7 +672,7 @@ void TestSystemDataArchiveRomFs() {
                                 0x0004009B00014202ULL, 0x0004009B00014302ULL}) {
         const uint32_t handle = open(font);
         Require(handle != 0U, "shared font archive not served");
-        // cbf_std.bcfnt.lz em +0xA0: LZ11 de 0x2FD4E6 bytes.
+        // cbf_std.bcfnt.lz at +0xA0: LZ11 of 0x2FD4E6 bytes.
         f.Read(handle, 0xA0U, 4U, (4U << 4U) | 0xCU);
         uint32_t lz = 0U;
         Require(f.Word(2) == 4U && f.Memory.Read32(FsFixture::Buffer, &lz) && lz == 0x2FD4E611U,
@@ -680,16 +680,16 @@ void TestSystemDataArchiveRomFs() {
     }
     Require(open(0x0004009B00010402ULL) != 0U && open(0x000400DB00010302ULL) != 0U,
             "country list / NG word archives not served");
-    // Título sem substituto e ExeFS: "não encontrado", sem prender a thread.
+    // Title without a substitute and ExeFS: "not found", without blocking the thread.
     Require(open(0x0004009B00010702ULL) == 0U && f.Word(1) == 0xC8804464U,
             "unknown system title result");
     Require(open(0x0004009B00010202ULL, true) == 0U && f.Word(1) == 0xC8804464U,
             "system archive ExeFS result");
-    // Arquivo só de leitura.
+    // Read-only file.
     Require(f.Call(mii, {0x08030102U, 0U, 0U, 4U, 0U, (4U << 4U) | 0xAU, FsFixture::Buffer})
                     .Action == NativeA32HostAction::Resume && f.Word(1) == 0xC92044E6U,
             "system archive accepted a write");
-    // Savestate: o handle continua lendo os mesmos bytes; título forjado falha.
+    // Savestate: the handle keeps reading the same bytes; a forged title fails.
     auto snapshot = f.Host.CaptureState();
     std::string error;
     Require(f.Host.RestoreState(snapshot, f.Process, &error), error);
@@ -709,7 +709,7 @@ void TestSystemDataArchiveRomFs() {
 }
 
 void TestSharedFontRomFsAndRelocation() {
-    // cbf_std.bcfnt.lz -> BCFNT, e o bloco do APT:GetSharedFont relocado.
+    // cbf_std.bcfnt.lz -> BCFNT, and the relocated APT:GetSharedFont block.
     const auto archive = FindCtrSystemArchive(0x0004009B00014002ULL);
     Require(archive && archive->Name == "shared_font" && !archive->Substitute,
             "shared font archive lookup");
@@ -730,8 +730,8 @@ void TestSharedFontRomFsAndRelocation() {
     std::memcpy(&value, memory.data(), 4U);
     Require(value == 2U && std::memcmp(memory.data() + 0x80U, "CFNU", 4U) == 0,
             "shared font header");
-    // FINF está logo após o cabeçalho CFNT; seus ponteiros apontam para
-    // seções dentro do bloco mapeado em 0x18000000.
+    // FINF is right after the CFNT header; its pointers point to
+    // sections inside the block mapped at 0x18000000.
     uint16_t cfntHeader = 0U;
     std::memcpy(&cfntHeader, memory.data() + 0x86U, 2U);
     const size_t finf = 0x80U + cfntHeader;
@@ -743,7 +743,7 @@ void TestSharedFontRomFsAndRelocation() {
                     std::memcmp(memory.data() + (value - 0x18000000U) - 8U, sections[index], 4U) == 0,
                 "relocated FINF pointer");
     }
-    // Relocar de novo para outra base desloca todos os ponteiros juntos.
+    // Relocating again to another base shifts all the pointers together.
     Require(RelocateCtrSharedFont(memory, 0x30000000U), "second relocation");
     std::memcpy(&value, memory.data() + finf + 0x10U, 4U);
     Require(value >= 0x30000008U && std::memcmp(memory.data() + (value - 0x30000000U) - 8U,
@@ -752,10 +752,10 @@ void TestSharedFontRomFsAndRelocation() {
 }
 
 // ---------------------------------------------------------------------------
-// 05/11: saves à prova de perda (docs/pesquisas/2026-11-05-saves-seguros.md).
-// Backend de pasta (o do NRO do Switch: SaveDataDirectory sem Filesystem).
-// Layout sintético que imita o save real do Zelda no Switch: save00.bin,
-// save03.bin e save04.bin de 5340 bytes, system.dat de 34 bytes, sem .format.
+// 05/11: loss-proof saves (docs/pesquisas/2026-11-05-saves-seguros.md).
+// Folder backend (that of the Switch NRO: SaveDataDirectory without Filesystem).
+// Synthetic layout that imitates the real Zelda save on the Switch: save00.bin,
+// save03.bin and save04.bin of 5340 bytes, system.dat of 34 bytes, no .format.
 namespace {
 namespace fs = std::filesystem;
 constexpr size_t kZeldaSaveSize = 5340U;
@@ -776,7 +776,7 @@ std::vector<uint8_t> Pattern(size_t size, uint8_t seed) {
         bytes[index] = static_cast<uint8_t>(seed + index * 31U + (index >> 7U));
     return bytes;
 }
-// Arquivos (relativos, com '/') de uma árvore; vazio se não existe.
+// Files (relative, with '/') of a tree; empty if it does not exist.
 std::vector<std::string> ListTree(const fs::path& root) {
     std::vector<std::string> names;
     std::error_code error;
@@ -805,7 +805,7 @@ fs::path FreshRoot(std::string_view name) {
     fs::create_directories(root);
     return root;
 }
-// Gerações de backup (AAAAMMDD-HHMMSS[-n]) dentro de <save>-backups.
+// Backup generations (YYYYMMDD-HHMMSS[-n]) inside <save>-backups.
 std::vector<fs::path> Generations(const fs::path& backups) {
     std::vector<fs::path> found;
     std::error_code error;
@@ -830,7 +830,7 @@ std::vector<fs::path> DirectoriesStartingWith(const fs::path& backups, std::stri
     return found;
 }
 
-// fs:USER sobre uma pasta de save, pelo mesmo caminho de IPC do jogo.
+// fs:USER over a save folder, through the same IPC path as the game.
 struct DirFs {
     static constexpr uint32_t Tls = FsFixture::Tls, Cmd = FsFixture::Cmd, Path = FsFixture::Buffer;
     static constexpr uint32_t Data = 0x10000000U, DataSize = 0x4000U;
@@ -871,7 +871,7 @@ struct DirFs {
         Require(Memory.Read32(Cmd + index * 4U, &value), "reply word");
         return value;
     }
-    uint32_t PutPath(std::string_view name) {  // ASCII com '/' inicial e NUL
+    uint32_t PutPath(std::string_view name) {  // ASCII with leading '/' and NUL
         std::vector<uint8_t> bytes{'/'};
         bytes.insert(bytes.end(), name.begin(), name.end());
         bytes.push_back(0U);
@@ -895,7 +895,7 @@ struct DirFs {
         Call(Fs, {0x08040142U, 0U, archive, 0U, 3U, size, (size << 14U) | 2U, Path});
         return Word(1);
     }
-    // Escreve em pedaços de 1 KiB, como um jogo que salva por partes.
+    // Writes in pieces of 1 KiB, like a game that saves in parts.
     void Write(uint32_t file, uint64_t offset, const std::vector<uint8_t>& bytes) {
         Require(bytes.size() <= DataSize, "write too large");
         Require(Memory.WriteBytes(Data, bytes), "write payload");
@@ -921,7 +921,7 @@ struct DirFs {
         Require(Word(1) == 0U, "GetSize");
         return Word(2) | (static_cast<uint64_t>(Word(3)) << 32U);
     }
-    // Versões que devolvem o resultado sem exigir sucesso (disco cheio etc.).
+    // Versions that return the result without requiring success (full disk etc.).
     uint32_t TryWrite(uint32_t file, uint64_t at, const std::vector<uint8_t>& bytes) {
         Require(bytes.size() <= DataSize && Memory.WriteBytes(Data, bytes), "write payload");
         const uint32_t length = static_cast<uint32_t>(bytes.size());
@@ -939,7 +939,7 @@ struct DirFs {
         Call(Fs, {0x080D0144U, archive, 0U, 0U, 1U, 1U, 0x1AU, Path + 0x40U, 0x1CU, Path + 0x44U});
         return Word(1);
     }
-    // svcCloseHandle direto na sessão do arquivo, sem FSFILE_Close.
+    // svcCloseHandle directly on the file session, without FSFILE_Close.
     void SvcClose(uint32_t handle) {
         State.r[0] = handle;
         NativeA32HostContext context{Process, 0U};
@@ -949,7 +949,7 @@ struct DirFs {
     }
     void Flush(uint32_t file) { Call(file, {0x08090000U}); Require(Word(1) == 0U, "Flush"); }
     void Close(uint32_t file) { Call(file, {0x08080000U}); Require(Word(1) == 0U, "Close"); }
-    void Commit(uint32_t archive) {  // ControlArchive(commit), como o SM3DL faz ao salvar
+    void Commit(uint32_t archive) {  // ControlArchive(commit), as SM3DL does when saving
         Call(Fs, {0x080D0144U, archive, 0U, 0U, 1U, 1U, 0x1AU, Path + 0x40U, 0x1CU, Path + 0x44U});
         Require(Word(1) == 0U, "ControlArchive");
     }
@@ -972,8 +972,8 @@ struct DirFs {
 };
 } // namespace
 
-// Compatibilidade: o save existente do Zelda (sem .format) abre e é lido byte
-// a byte igual, e abrir/ler não cria nada dentro nem ao lado da pasta.
+// Compatibility: the existing Zelda save (without .format) opens and is read byte
+// for byte the same, and opening/reading creates nothing inside or next to the folder.
 void TestLegacyZeldaSaveOpensUnchanged() {
     const auto root = FreshRoot("legado");
     const auto save = root / "savedata";
@@ -993,7 +993,7 @@ void TestLegacyZeldaSaveOpensUnchanged() {
                     "legacy file not read byte for byte");
             f.Close(file);
         }
-        // O SM3DL abre os slots para leitura e escrita (modo 3) no menu.
+        // SM3DL opens the slots for reading and writing (mode 3) in the menu.
         const uint32_t slot = f.OpenFile(archive, "save00.bin", 3U);
         Require(f.Read(slot, 0U, kZeldaSaveSize) == zelda.Save00, "mode 3 read");
         f.Close(slot);
@@ -1004,9 +1004,9 @@ void TestLegacyZeldaSaveOpensUnchanged() {
     fs::remove_all(root);
 }
 
-// Escrita atômica: o jogo escreve por partes; até o Flush/Close/ControlArchive
-// o save no disco continua o antigo, e uma queda no meio não deixa o arquivo
-// meio novo meio velho. Durante a sessão o Read vê as escritas.
+// Atomic write: the game writes in parts; until Flush/Close/ControlArchive
+// the save on disk stays the old one, and a crash in the middle does not leave the file
+// half new and half old. During the session Read sees the writes.
 void TestSaveWriteIsAtomic() {
     const auto root = FreshRoot("atomico");
     const auto save = root / "savedata";
@@ -1025,16 +1025,16 @@ void TestSaveWriteIsAtomic() {
         std::copy(firstHalf.begin(), firstHalf.end(), expected.begin());
         Require(f.Size(file) == kZeldaSaveSize, "size during the session");
         Require(f.Read(file, 0U, kZeldaSaveSize) == expected, "Read did not see the session writes");
-        // Outro handle no mesmo arquivo também vê as escritas.
+        // Another handle on the same file also sees the writes.
         const uint32_t other = f.OpenFile(archive, "save00.bin", 1U);
         Require(f.Read(other, 0U, kZeldaSaveSize) == expected, "second handle did not see the writes");
-        // "Queda": o host morre sem Flush/Close.
+        // "Crash": the host dies without Flush/Close.
     }
     Require(ReadAll(save / "save00.bin") == zelda.Save00, "crash left save00.bin changed");
     {
         DirFs f(save);
         const uint32_t archive = f.OpenArchive();
-        // A recuperação tira o temporário de dentro do save (sem apagar: vai para os backups).
+        // Recovery takes the temporary out of the save (without deleting: it goes to the backups).
         Require(ListTree(save) == std::vector<std::string>{"save00.bin", "save03.bin", "save04.bin", "system.dat"},
                 "journal files left inside the save after recovery");
         Require(DirectoriesStartingWith(save.parent_path() / "savedata-backups", "incompleto-").size() == 1U,
@@ -1044,7 +1044,7 @@ void TestSaveWriteIsAtomic() {
         f.Write(file, 0U, fresh);
         f.Flush(file);
         Require(ReadAll(save / "save00.bin") == fresh, "Flush did not commit");
-        // ControlArchive também confirma (sequência do SM3DL: escreve, flush, commit).
+        // ControlArchive also commits (SM3DL sequence: write, flush, commit).
         const auto again = Pattern(kZeldaSaveSize, 0xB7U);
         f.Write(file, 0U, again);
         f.Commit(archive);
@@ -1059,19 +1059,19 @@ void TestSaveWriteIsAtomic() {
     fs::remove_all(root);
 }
 
-// Queda entre "temporário completo" e "trocar o arquivo": no Switch o rename
-// não sobrescreve (EEXIST), então a troca é remove + rename; quem abre depois
-// termina a troca com a versão completa.
+// Crash between "temporary complete" and "swap the file": on the Switch rename
+// does not overwrite (EEXIST), so the swap is remove + rename; whoever opens afterwards
+// finishes the swap with the complete version.
 void TestInterruptedCommitIsFinished() {
     const auto root = FreshRoot("troca");
     const auto save = root / "savedata";
     const ZeldaSave zelda;
     zelda.Write(save);
     const auto committed = Pattern(kZeldaSaveSize, 0x5AU);
-    // (a) caiu depois de apagar o antigo e antes do rename final.
+    // (a) crashed after deleting the old one and before the final rename.
     fs::remove(save / "save00.bin");
     WriteAll(save / "save00.bin.sm3dl-new", committed);
-    // (b) caiu antes de apagar o antigo.
+    // (b) crashed before deleting the old one.
     WriteAll(save / "save03.bin.sm3dl-new", committed);
     {
         DirFs f(save);
@@ -1086,8 +1086,8 @@ void TestInterruptedCommitIsFinished() {
     fs::remove_all(root);
 }
 
-// Backup rotativo: antes da primeira escrita de cada arquivo numa execução, a
-// versão anterior vai para <save>-backups/<AAAAMMDD-HHMMSS>/.
+// Rotating backup: before the first write of each file in a run, the
+// previous version goes to <save>-backups/<YYYYMMDD-HHMMSS>/.
 void TestSaveBackupBeforeFirstWrite() {
     const auto root = FreshRoot("backup");
     const auto save = root / "savedata";
@@ -1129,8 +1129,8 @@ void TestSaveBackupBeforeFirstWrite() {
     fs::remove_all(root);
 }
 
-// Formatação sem perda: save legado (arquivos, sem .format) não responde
-// NotFormatted, e FormatSaveData move a pasta para os backups antes de recriar.
+// Lossless formatting: legacy save (files, no .format) does not answer
+// NotFormatted, and FormatSaveData moves the folder to the backups before recreating it.
 void TestFormatNeverDeletesSave() {
     const auto root = FreshRoot("formato");
     const auto save = root / "savedata";
@@ -1151,14 +1151,14 @@ void TestFormatNeverDeletesSave() {
         Require(f.GetFormatInfo() == 0U && f.Word(2) == 0x10U * 512U && f.Word(4) == 16U,
                 "formatted layout");
     }
-    // Pasta vazia continua NotFormatted (como o Azahar).
+    // Empty folder stays NotFormatted (as in Azahar).
     const auto empty = root / "vazio";
     fs::create_directories(empty);
     {
         DirFs f(empty);
         Require(f.GetFormatInfo() == 0xC8A04554U, "empty save must stay NotFormatted");
     }
-    // --save-data com '/' no fim: o .format fica fora da pasta, sem barra.
+    // --save-data with trailing '/': the .format stays outside the folder, without a slash.
     const auto slash = root / "barra";
     {
         DirFs f(fs::path(slash.string() + "/"));
@@ -1169,7 +1169,7 @@ void TestFormatNeverDeletesSave() {
     fs::remove_all(root);
 }
 
-// DeleteFile (Erase file do SM3DL): o arquivo apagado fica nos backups.
+// DeleteFile (Erase file of SM3DL): the deleted file stays in the backups.
 void TestDeleteFileKeepsBackup() {
     const auto root = FreshRoot("apagar");
     const auto save = root / "savedata";
@@ -1189,9 +1189,9 @@ void TestDeleteFileKeepsBackup() {
     fs::remove_all(root);
 }
 
-// Savestate: arquivo de save aberto é guardado relativo à raiz do save
-// (restaura com outra pasta, ex.: PC -> Switch), e arquivo de extdata aberto
-// não impede o restore.
+// Savestate: an open save file is stored relative to the save root
+// (restores with another folder, e.g. PC -> Switch), and an open extdata file
+// does not prevent the restore.
 void TestSavestateSavePathsAreRelative() {
     const auto root = FreshRoot("savestate");
     const ZeldaSave zelda;
@@ -1221,8 +1221,8 @@ void TestSavestateSavePathsAreRelative() {
     fs::remove_all(root);
 }
 
-// Restore de savestate com arquivo de extdata (Play Coins) aberto falhava:
-// validFilePath só aceitava caminhos dentro do save.
+// Savestate restore with an open extdata file (Play Coins) used to fail:
+// validFilePath only accepted paths inside the save.
 void TestSavestateWithExtDataFileOpen() {
     const auto root = FreshRoot("savestate_extdata");
     {
@@ -1244,9 +1244,9 @@ void TestSavestateWithExtDataFileOpen() {
     fs::remove_all(root);
 }
 
-// Contenção do DeleteFile sem absolute/canonical: com raiz "sdmc:/..." o
-// std::filesystem do devkitA64 trata o caminho como relativo e canonical
-// concatenava o cwd (DeleteFile/Erase respondia CommandNotAllowed no Switch).
+// Containment of DeleteFile without absolute/canonical: with root "sdmc:/..." the
+// devkitA64 std::filesystem treats the path as relative and canonical
+// concatenated the cwd (DeleteFile/Erase answered CommandNotAllowed on the Switch).
 void TestArchiveContainmentLexical() {
     for (const fs::path root : {fs::path("sdmc:/switch/x/savedata"), fs::path("sdmc:/switch/x/savedata/")}) {
         Require(CtrArchivePathContained(root, "save03.bin") && CtrArchivePathContained(root, "sub/a.bin"),
@@ -1260,7 +1260,7 @@ void TestArchiveContainmentLexical() {
                 !CtrPathWithin("sdmc:/switch/x/savedata", "sdmc:/switch/x/savedata-backups/a") &&
                 !CtrPathWithin("sdmc:/switch/x/savedata", "sdmc:/switch/x/extdata/a"),
             "CtrPathWithin");
-    // PC: subdiretório-symlink apontando para fora continua barrado.
+    // PC: a symlink subdirectory pointing outside stays blocked.
     const auto root = FreshRoot("contencao");
     fs::create_directories(root / "save");
     fs::create_directories(root / "fora");
@@ -1268,8 +1268,8 @@ void TestArchiveContainmentLexical() {
     fs::create_directory_symlink(root / "fora", root / "save" / "link", error);
     if (!error)
         Require(!CtrArchivePathContained(root / "save", "link/a.bin"), "symlinked subdirectory accepted");
-    // Ponta a ponta pelo IPC com raiz literal "sdmc:/switch/x/savedata" (no
-    // PC é relativa ao cwd, que aponta para uma pasta temporária).
+    // End to end through IPC with literal root "sdmc:/switch/x/savedata" (on
+    // PC it is relative to the cwd, which points to a temporary folder).
     const auto previous = fs::current_path();
     fs::current_path(root);
     const ZeldaSave zelda;
@@ -1291,7 +1291,7 @@ void TestArchiveContainmentLexical() {
     fs::remove_all(root);
 }
 
-// Troca no Switch: o rename não sobrescreve (EEXIST); o commit faz remove + rename.
+// Swap on the Switch: rename does not overwrite (EEXIST); the commit does remove + rename.
 void TestHorizonRenameCommit() {
     SetCtrSaveRenameFailsOnExistingForTesting(true);
     const auto root = FreshRoot("horizon");
@@ -1318,8 +1318,8 @@ void TestHorizonRenameCommit() {
     fs::remove_all(root);
 }
 
-// Rotação: ficam as últimas N gerações, mas a mais antiga com a única cópia
-// de um arquivo nunca é apagada; format-* e incompleto-* não entram na conta.
+// Rotation: the last N generations stay, but the oldest one with the only copy
+// of a file is never deleted; format-* and incompleto-* do not count.
 void TestBackupPruneKeepsOnlyCopies() {
     const auto root = FreshRoot("rotacao");
     std::vector<std::string> names;
@@ -1328,9 +1328,9 @@ void TestBackupPruneKeepsOnlyCopies() {
         std::snprintf(name, sizeof(name), "202601%02d-120000", index + 1);
         names.push_back(name);
     }
-    names.push_back("20260124-120000-2");  // mesma hora, segunda execução
+    names.push_back("20260124-120000-2");  // same hour, second run
     for (const auto& name : names) WriteAll(root / name / "save00.bin", {1});
-    WriteAll(root / names[0] / "save04.bin", {4});  // única cópia
+    WriteAll(root / names[0] / "save04.bin", {4});  // only copy
     WriteAll(root / "format-20250101-000000" / "save00.bin", {7});
     WriteAll(root / "incompleto-20250101-000000" / "save00.bin.sm3dl-tmp", {8});
     PruneCtrSaveBackups(root, 20U);
@@ -1345,8 +1345,8 @@ void TestBackupPruneKeepsOnlyCopies() {
     fs::remove_all(root);
 }
 
-// Pasta por título: o SM3DL fica em sdmc:/switch/sm3dl/savedata; nenhum
-// outro título resolve para lá (o argv padrão do NRO passa esse caminho).
+// Folder per title: SM3DL stays in sdmc:/switch/sm3dl/savedata; no
+// other title resolves there (the default argv of the NRO passes that path).
 void TestTitleSaveLayout() {
     const fs::path sm3dl("sdmc:/switch/sm3dl/savedata");
     for (const uint64_t id : {0x0004000000033400ULL, 0x0004000000033500ULL, 0x0004000000033600ULL}) {
@@ -1463,10 +1463,10 @@ void TestLegacySaveMigration() {
 }
 
 // ---------------------------------------------------------------------------
-// 05/11 (rodada 2): pendências da verificação adversarial (S1..S8).
+// 05/11 (round 2): open items from the adversarial verification (S1..S8).
 namespace {
 #if defined(__linux__)
-// "SD cheio": RLIMIT_FSIZE faz toda escrita além de bytes falhar (EFBIG).
+// "SD full": RLIMIT_FSIZE makes every write beyond `bytes` fail (EFBIG).
 struct FileSizeLimit {
     explicit FileSizeLimit(rlim_t bytes) {
         previousHandler = std::signal(SIGXFSZ, SIG_IGN);
@@ -1484,7 +1484,7 @@ struct FileSizeLimit {
 };
 #endif
 const std::vector<std::string> kZeldaFiles{"save00.bin", "save03.bin", "save04.bin", "system.dat"};
-// Todos os arquivos regulares de todas as gerações AAAAMMDD-HHMMSS[-n].
+// All regular files of all generations YYYYMMDD-HHMMSS[-n].
 std::vector<fs::path> BackupFiles(const fs::path& backups) {
     std::vector<fs::path> files;
     for (const auto& generation : Generations(backups))
@@ -1494,10 +1494,10 @@ std::vector<fs::path> BackupFiles(const fs::path& backups) {
 }
 } // namespace
 
-// S2: um Write (ou SetSize) que falha no meio, com o SD cheio, marca a
-// transação como falha: Close, Flush e ControlArchive não instalam o
-// temporário meio escrito; o save antigo fica e o temporário vai para
-// <save>-backups/incompleto-*. A transação seguinte recomeça do save antigo.
+// S2: a Write (or SetSize) that fails in the middle, with the SD full, marks the
+// transaction as failed: Close, Flush and ControlArchive do not install the
+// half-written temporary; the old save stays and the temporary goes to
+// <save>-backups/incompleto-*. The next transaction restarts from the old save.
 // B35: the write that opens a transaction, from offset 0 over the whole file,
 // starts from an empty temporary instead of a copy of the old save (three card
 // operations fewer per save); a partial write still copies. Each commits
@@ -1570,7 +1570,7 @@ void TestFailedWriteIsNotCommitted() {
     {
         DirFs f(save);
         const uint32_t archive = f.OpenArchive();
-        // (a) Write falha e o jogo fecha o arquivo.
+        // (a) Write fails and the game closes the file.
         uint32_t file = f.OpenFile(archive, "save00.bin", 3U);
         Require(f.TryWrite(file, 0U, Pattern(1024U, 0xA1U)) == 0U, "first chunk");
         {
@@ -1584,14 +1584,14 @@ void TestFailedWriteIsNotCommitted() {
         const auto aside = DirectoriesStartingWith(backups, "incompleto-");
         Require(aside.size() == 1U && fs::exists(aside[0] / "save00.bin.sm3dl-tmp"),
                 "failed transaction was not kept in incompleto-*");
-        // A transação seguinte começa do save antigo, não do temporário com erro.
+        // The next transaction starts from the old save, not from the temporary with the error.
         file = f.OpenFile(archive, "save00.bin", 3U);
         Require(f.Read(file, 0U, kZeldaSaveSize) == zelda.Save00, "new transaction saw the failed writes");
         const auto fresh = Pattern(kZeldaSaveSize, 0x2EU);
         f.Write(file, 0U, fresh);
         f.Close(file);
         Require(ReadAll(save / "save00.bin") == fresh, "transaction after a failed one did not commit");
-        // (b) Write falha e o jogo chama Flush: falha, nada instalado.
+        // (b) Write fails and the game calls Flush: it fails, nothing installed.
         file = f.OpenFile(archive, "save03.bin", 3U);
         f.Write(file, 0U, Pattern(1024U, 0x31U));
         {
@@ -1602,7 +1602,7 @@ void TestFailedWriteIsNotCommitted() {
         Require(ReadAll(save / "save03.bin") == zelda.Save03, "Flush committed a failed transaction");
         f.TryClose(file);
         Require(ReadAll(save / "save03.bin") == zelda.Save03, "Close after Flush committed a failed transaction");
-        // (c) SetSize falha e o jogo chama ControlArchive.
+        // (c) SetSize fails and the game calls ControlArchive.
         file = f.OpenFile(archive, "save04.bin", 3U);
         f.Write(file, 0U, Pattern(512U, 0x41U));
         {
@@ -1619,11 +1619,11 @@ void TestFailedWriteIsNotCommitted() {
 #endif
 }
 
-// S3: commit por handle. Close/Flush de um handle que não escreveu (só
-// leitura) não confirma a escrita pela metade de outro handle; a transação de
-// um arquivo é confirmada quando o último handle com escrita pendente fecha
-// ou dá Flush (svcCloseHandle sem FSFILE_Close conta como Close), ou no
-// ControlArchive (commit do archive, como no 3DS).
+// S3: commit per handle. Close/Flush of a handle that did not write (read
+// only) does not commit the half write of another handle; the transaction of
+// a file is committed when the last handle with a pending write closes
+// or does Flush (svcCloseHandle without FSFILE_Close counts as Close), or at
+// ControlArchive (archive commit, as on the 3DS).
 void TestReadOnlyCloseDoesNotCommit() {
     const auto root = FreshRoot("handle_leitura");
     const auto save = root / "savedata";
@@ -1644,7 +1644,7 @@ void TestReadOnlyCloseDoesNotCommit() {
         f.Close(reader);
         Require(ReadAll(save / "save00.bin") == zelda.Save00,
                 "Flush/Close of a read-only handle committed another handle's partial write");
-        // Dois handles escrevendo: só o último a fechar confirma.
+        // Two handles writing: only the last one to close commits.
         const uint32_t other = f.OpenFile(archive, "save00.bin", 3U);
         f.Write(other, 2048U, secondHalf);
         f.Close(other);
@@ -1652,12 +1652,12 @@ void TestReadOnlyCloseDoesNotCommit() {
                 "Close of one writer committed while another writer was still pending");
         f.Close(writer);
         Require(ReadAll(save / "save00.bin") == fresh, "last writer's Close did not commit");
-        // svcCloseHandle sem FSFILE_Close: conta como Close do handle.
+        // svcCloseHandle without FSFILE_Close: counts as Close of the handle.
         const uint32_t closer = f.OpenFile(archive, "save03.bin", 3U);
         f.Write(closer, 0U, a);
         f.SvcClose(closer);
         Require(ReadAll(save / "save03.bin") == a, "svcCloseHandle of the writer did not commit");
-        // Flush confirma; escrever de novo deixa o handle pendente outra vez.
+        // Flush commits; writing again leaves the handle pending once more.
         const uint32_t again = f.OpenFile(archive, "save04.bin", 3U);
         f.Write(again, 0U, a);
         f.Flush(again);
@@ -1666,7 +1666,7 @@ void TestReadOnlyCloseDoesNotCommit() {
         const uint32_t peek = f.OpenFile(archive, "save04.bin", 1U);
         f.Close(peek);
         Require(ReadAll(save / "save04.bin") == a, "read-only Close committed a partial write after a Flush");
-        // Queda com o handle `again` pendente.
+        // Crash with the handle `again` pending.
     }
     Require(ReadAll(save / "save04.bin") == a, "crash left save04.bin half written");
     {
@@ -1679,17 +1679,17 @@ void TestReadOnlyCloseDoesNotCommit() {
     fs::remove_all(root);
 }
 
-// S4: a rotação ordena as gerações pela sequência de criação, não pelo nome
-// com a data (o relógio do console pode voltar), e a geração recém-criada
-// nunca é apagada pelo próprio prune.
+// S4: the rotation orders the generations by creation sequence, not by the name
+// with the date (the console clock can go back), and the newly created generation
+// is never deleted by its own prune.
 void TestBackupPruneUsesSequence() {
     const auto root = FreshRoot("relogio");
     const auto save = root / "savedata";
     const auto backups = root / "savedata-backups";
     const ZeldaSave zelda;
     zelda.Write(save);
-    // 20 gerações antigas com data no futuro (relógio adiantado na época).
-    // Sementes 0x80+ para não coincidir com o save do fixture (0x11...).
+    // 20 old generations with a date in the future (clock set ahead at the time).
+    // Seeds 0x80+ so they do not coincide with the fixture save (0x11...).
     for (int index = 0; index < 20; ++index) {
         char name[32];
         std::snprintf(name, sizeof(name), "20270101-0000%02d", index);
@@ -1712,13 +1712,13 @@ void TestBackupPruneUsesSequence() {
         Require(holding(bytes == &first ? zelda.Save00 : first).size() == 1U,
                 "the backup made by this run was pruned (ordered by the date in the name)");
     }
-    // A geração da primeira execução (mais nova que as 2027 pela sequência)
-    // sobrevive à segunda; quem sai são as 2027 mais antigas.
+    // The generation of the first run (newer than the 2027 ones by sequence)
+    // survives the second; the ones that go are the oldest 2027 ones.
     Require(holding(zelda.Save00).size() == 1U, "older run's generation pruned before the 2027 ones");
     Require(!fs::exists(backups / "20270101-000000") && !fs::exists(backups / "20270101-000001") &&
                 fs::exists(backups / "20270101-000002"),
             "prune did not remove the oldest generations by sequence");
-    // Direto: a geração protegida nunca sai, mesmo sendo a mais antiga.
+    // Direct: the protected generation never goes, even when it is the oldest.
     const auto direct = FreshRoot("relogio_direto");
     for (int index = 0; index < 3; ++index) {
         char name[32];
@@ -1731,9 +1731,9 @@ void TestBackupPruneUsesSequence() {
     fs::remove_all(root);
 }
 
-// S1: a cópia de backup só conta depois de conferida (tamanho e checksum
-// contra a origem). Cópia truncada (SD cheio) ou estragada é descartada e não
-// aparece na geração com o nome do arquivo (o prune contaria como cópia).
+// S1: the backup copy only counts after being checked (size and checksum
+// against the source). A truncated copy (SD full) or a corrupted one is discarded and does not
+// appear in the generation with the file name (the prune would count it as a copy).
 void TestBackupIsVerified() {
     const auto root = FreshRoot("backup_conferido");
     const auto save = root / "savedata";
@@ -1759,10 +1759,10 @@ void TestBackupIsVerified() {
     fs::remove_all(root);
     fs::create_directories(root);
 #endif
-    // SD que grava errado (mesmo tamanho, um byte trocado).
+    // SD that writes wrong (same size, one byte changed).
     zelda.Write(save);
     SetCtrSaveCopyFaultForTesting([&](const fs::path& destination) {
-        // Só a cópia de backup (a cópia de trabalho do diário fica no save).
+        // Only the backup copy (the journal's working copy stays in the save).
         if (!CtrPathWithin(backups, destination) || !destination.filename().string().starts_with("save03.bin"))
             return;
         std::fstream stream(destination, std::ios::binary | std::ios::in | std::ios::out);
@@ -1782,9 +1782,9 @@ void TestBackupIsVerified() {
     for (const auto& copy : BackupFiles(backups))
         Require(ReadAll(copy) == zelda.Save03, "corrupted backup copy kept (" + copy.string() + ")");
 #if defined(__linux__)
-    // Queda REAL no meio da cópia de backup (cópia cortada em 100 bytes e
-    // SIGKILL): a sobra nunca tem o nome do arquivo (o prune contaria como
-    // cópia); só <nome>.sm3dl-tmp, e o save fica intacto.
+    // REAL crash in the middle of the backup copy (copy cut at 100 bytes and
+    // SIGKILL): the leftover never has the file name (the prune would count it as a
+    // copy); only <name>.sm3dl-tmp, and the save stays intact.
     fs::remove_all(root);
     zelda.Write(save);
     const pid_t child = fork();
@@ -1813,9 +1813,9 @@ void TestBackupIsVerified() {
     fs::remove_all(root);
 }
 
-// S8: a recuperação (.sm3dl-new / .sm3dl-old) roda no primeiro acesso
-// da execução, não só no OpenArchive: uma execução que começa pelo restore de
-// savestate ou pelo GetFormatInfo acha o save trocado.
+// S8: recovery (.sm3dl-new / .sm3dl-old) runs on the first access
+// of the run, not only in OpenArchive: a run that starts with the savestate restore
+// or with GetFormatInfo finds the swapped save.
 void TestRecoveryBeforeFirstAccess() {
     const auto root = FreshRoot("recupera_estado");
     const auto save = root / "savedata";
@@ -1830,7 +1830,7 @@ void TestRecoveryBeforeFirstAccess() {
         file = f.OpenFile(archive, "save00.bin", 1U);
         snapshot = f.Host.CaptureState();
     }
-    // Queda no meio da troca: o antigo já saiu, o novo está completo.
+    // Crash in the middle of the swap: the old one is already gone, the new one is complete.
     fs::remove(save / "save00.bin");
     WriteAll(save / "save00.bin.sm3dl-new", committed);
     {
@@ -1844,7 +1844,7 @@ void TestRecoveryBeforeFirstAccess() {
         Require(ReadAll(save / "save00.bin") == committed && ListTree(save) == kZeldaFiles,
                 "restore did not finish the interrupted commit");
     }
-    // Primeiro acesso pelo GetFormatInfo (Mario 3D Land pergunta antes de abrir).
+    // First access through GetFormatInfo (Mario 3D Land asks before opening).
     fs::remove(save / "save03.bin");
     WriteAll(save / "save03.bin.sm3dl-new", committed);
     {
@@ -1856,11 +1856,11 @@ void TestRecoveryBeforeFirstAccess() {
     fs::remove_all(root);
 }
 
-// Horizon: o rename não sobrescreve, então a troca precisa tirar o destino do
-// lugar. Se o rename do novo falha depois disso, o save não pode sumir: o
-// destino vira <nome>.sm3dl-old e volta se o rename falhar; a recuperação
-// conhece .sm3dl-old; e escrita nova na mesma execução não estraga o
-// .sm3dl-new bom.
+// Horizon: rename does not overwrite, so the swap has to move the destination
+// out of the way. If the rename of the new one fails after that, the save must not disappear: the
+// destination becomes <name>.sm3dl-old and comes back if the rename fails; recovery
+// knows .sm3dl-old; and a new write in the same run does not spoil the good
+// .sm3dl-new.
 void TestRenameFailureNeverLosesSave() {
     SetCtrSaveRenameFailsOnExistingForTesting(true);
     const auto root = FreshRoot("rename_falha");
@@ -1884,12 +1884,12 @@ void TestRenameFailureNeverLosesSave() {
         Require(fs::is_regular_file(save / "save00.bin"),
                 "save00.bin vanished after a failed commit rename (Horizon)");
         Require(ReadAll(save / "save00.bin.sm3dl-new") == fresh, "committed data lost");
-        // Na mesma execução o jogo vê o que confirmou e não estraga o .new.
+        // In the same run the game sees what it committed and does not spoil the .new.
         file = f.OpenFile(archive, "save00.bin", 3U);
         Require(f.Read(file, 0U, kZeldaSaveSize) == fresh, "Read after a failed install");
         Require(f.TryWrite(file, 0U, more) != 0U || ReadAll(save / "save00.bin.sm3dl-new") == fresh,
                 "write after a failed install clobbered the committed .sm3dl-new");
-        failInstall = false;  // o SD voltou: a próxima escrita termina a troca
+        failInstall = false;  // the SD came back: the next write finishes the swap
         f.Write(file, 0U, more);
         f.Close(file);
         auto expected = fresh;
@@ -1897,8 +1897,8 @@ void TestRenameFailureNeverLosesSave() {
         Require(ReadAll(save / "save00.bin") == expected, "write after recovering the install");
         Require(ListTree(save) == kZeldaFiles, "journal leftovers after recovering the install");
     }
-    // Rename do novo e a volta do antigo falham: o save sai do lugar durante
-    // a execução, mas a próxima execução instala o .sm3dl-new.
+    // Rename of the new one and the return of the old one fail: the save leaves its place during
+    // the run, but the next run installs the .sm3dl-new.
     failInstall = failRollback = true;
     const auto last = Pattern(kZeldaSaveSize, 0x9CU);
     {
@@ -1916,7 +1916,7 @@ void TestRenameFailureNeverLosesSave() {
         Require(ReadAll(save / "save00.bin") == last && ListTree(save) == kZeldaFiles,
                 "recovery after a double rename failure");
     }
-    // Só sobrou o .sm3dl-old (destino tirado do lugar, sem .new): volta.
+    // Only the .sm3dl-old is left (destination moved out of the way, no .new): it comes back.
     fs::rename(save / "save04.bin", save / "save04.bin.sm3dl-old");
     {
         DirFs f(save);
@@ -2110,7 +2110,7 @@ void TestSessionBackupPreparedBeforeFirstWrite() {
 }
 
 int main(int argc, char** argv) {
-    // Sem argumento: todos. Com nomes: só esses (para ver um teste falhar sozinho).
+    // No argument: all. With names: only those (to see one test fail alone).
     const std::vector<std::pair<std::string_view, void (*)()>> tests{
         {"TestFullHistoryIntentionalWait", TestFullHistoryIntentionalWait},
         {"TestFsSdkInitializeAndPriority", TestFsSdkInitializeAndPriority},

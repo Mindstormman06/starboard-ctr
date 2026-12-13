@@ -1,48 +1,48 @@
-# Converte os materiais CGFX (CMDL -> MTOB) de todos os .szs (Yaz0 + NARC) de um
-# romfs do Super Mario 3D Land em registradores do PICA, no mesmo formato de
-# cmb_tev_registers.py: "<id> <reg>=<valor> ...", um por material único, mais o
-# sidecar <saida>.luz com os ids que ligam a luz de fragmento. Assim
-# deko3d_register_glsl_dump e deko3d_shader_predict.py funcionam sem mudança.
+# Converts the CGFX materials (CMDL -> MTOB) of all .szs (Yaz0 + NARC) of a
+# Super Mario 3D Land romfs into PICA registers, in the same format as
+# cmb_tev_registers.py: "<id> <reg>=<value> ...", one per unique material, plus the
+# sidecar <output>.luz with the ids that turn on fragment lighting. So
+# deko3d_register_glsl_dump and deko3d_shader_predict.py work unchanged.
 #
-#   python3 -I tools/sm3dl/cgfx_tev_registers.py <pasta-romfs> <saida.txt> [--census]
+#   python3 -I tools/sm3dl/cgfx_tev_registers.py <romfs-folder> <output.txt> [--census]
 #
-# Spike 05/11 (SM3DL): 1079 CGFX, 1066 modelos, 4579 materiais (4146 com luz de
-# fragmento), 332 programas TEV únicos, 395 materiais únicos (289 com luz) -> 333 GLSL.
+# Spike 05/11 (SM3DL): 1079 CGFX, 1066 models, 4579 materials (4146 with fragment
+# lighting), 332 unique TEV programs, 395 unique materials (289 lit) -> 333 GLSL.
 #
-# Diferença para o CMB: o CGFX já guarda o fragment shader como comandos PICA
-# prontos (valor + cabeçalho de comando), então não há tabela GL -> PICA; o script
-# só copia os valores e confere os cabeçalhos. Layout (little-endian, ponteiros
-# relativos ao próprio campo; validado nos 1078 .bcmdl do SM3DL em 05/11, ver
-# validate() e o contador de anomalias impresso no fim):
+# Difference from the CMB: the CGFX already stores the fragment shader as ready
+# PICA commands (value + command header), so there is no GL -> PICA table; the script
+# only copies the values and checks the headers. Layout (little-endian, pointers
+# relative to the field itself; validated on the 1078 SM3DL .bcmdl on 05/11, see
+# validate() and the anomaly counter printed at the end):
 #
-#   CGFX  0x00 "CGFX" fffe | u16 tam. header (0x14) | u32 revisão | u32 tam. | u32 nº seções
-#         DATA em <tam. header>: "DATA" u32 tam. | 16 × (u32 nº, s32 ptr p/ DICT); [0] = modelos
-#   DICT  "DICT" u32 tam. | u32 n | raiz + n nós de 0x10 (u32 bit, u16 esq, u16 dir,
-#         s32 ptr nome @+8, s32 ptr dado @+0xC)
-#   CMDL  +0x00 u32 tipo (0x40000012 / 0x40000092) | +0x04 "CMDL" | +0x0C ptr nome
-#         +0xBC u32 nº de materiais | +0xC0 ptr p/ DICT de MTOB
-#   MTOB  +0x00 u32 0x08000000 | +0x04 "MTOB" | +0x0C ptr nome
-#         +0x18 u32 flags (bit0 = luz de fragmento, bit4 = fog)
+#   CGFX  0x00 "CGFX" fffe | u16 header size (0x14) | u32 revision | u32 size | u32 section count
+#         DATA at <header size>: "DATA" u32 size | 16 × (u32 count, s32 ptr to DICT); [0] = models
+#   DICT  "DICT" u32 size | u32 n | root + n nodes of 0x10 (u32 bit, u16 left, u16 right,
+#         s32 name ptr @+8, s32 data ptr @+0xC)
+#   CMDL  +0x00 u32 type (0x40000012 / 0x40000092) | +0x04 "CMDL" | +0x0C name ptr
+#         +0xBC u32 material count | +0xC0 ptr to the MTOB DICT
+#   MTOB  +0x00 u32 0x08000000 | +0x04 "MTOB" | +0x0C name ptr
+#         +0x18 u32 flags (bit0 = fragment lighting, bit4 = fog)
 #         +0x1C u32 TexCoordConfig (0..5 = 0120, 0110, 0111, 0112, 0121, 0122:
-#               coordenada usada por tex0/tex1/tex2/proctex)
-#         +0x274/+0x278/+0x27C ptr TextureMapper 0..2 (0 = unidade desligada)
-#         +0x280 ptr mapper procedural | +0x284 ptr SHDR | +0x288 ptr FragmentShader
+#               coordinate used by tex0/tex1/tex2/proctex)
+#         +0x274/+0x278/+0x27C ptr TextureMapper 0..2 (0 = unit off)
+#         +0x280 ptr procedural mapper | +0x284 ptr SHDR | +0x288 ptr FragmentShader
 #   FragmentShader (FS)
-#         +0x00 float4 cor do buffer TEV | +0x10 u32 flags de luz de fragmento
+#         +0x00 float4 TEV buffer color | +0x10 u32 fragment lighting flags
 #         +0x14 layer config | +0x18 fresnel | +0x1C bump tex | +0x20 bump mode
-#         +0x24 renormaliza bump | +0x28 ptr tabelas LUT
-#         +0x2C 6 estágios × 0x1C: u32 índice da cor constante, source, cabeçalho
-#               (0x804F00C0 + base do estágio: escrita de 5 registradores seguidos),
-#               operand, combine, const color, scale  (valores PICA crus)
-#         +0xD4 valor/+0xD8 cabeçalho 0x000F0104 (alpha test)
-#         +0xDC valor/+0xE0 cabeçalho 0x000F00FD (cor do buffer TEV)
-#         +0xE4 valor/+0xE8 cabeçalho 0x000200E0 (só o byte 1: bits de update do buffer)
-#         +0xEC valor/+0xF0 cabeçalho 0x000201C3 (byte 1 do config1 da luz)
+#         +0x24 bump renormalize | +0x28 ptr LUT tables
+#         +0x2C 6 stages × 0x1C: u32 constant color index, source, header
+#               (0x804F00C0 + stage base: write of 5 consecutive registers),
+#               operand, combine, const color, scale  (raw PICA values)
+#         +0xD4 value/+0xD8 header 0x000F0104 (alpha test)
+#         +0xDC value/+0xE0 header 0x000F00FD (TEV buffer color)
+#         +0xE4 value/+0xE8 header 0x000200E0 (byte 1 only: buffer update bits)
+#         +0xEC value/+0xF0 header 0x000201C3 (byte 1 of the light config1)
 #
-# Registradores emitidos (iguais aos do CMB): 0xC0.. +0/+1/+2/+4 dos 6 estágios,
-# 0xE0 (bits 8..15), 0x80 (unidades 0..2 com mapper; bit 13 quando tex2 usa a
-# coordenada 1; bit 10 + bits 8..9 para textura procedural) e 0x104 só quando o
-# alpha test está ligado. A cor constante (+3) fica de fora como no CMB.
+# Emitted registers (same as the CMB ones): 0xC0.. +0/+1/+2/+4 of the 6 stages,
+# 0xE0 (bits 8..15), 0x80 (units 0..2 with a mapper; bit 13 when tex2 uses
+# coordinate 1; bit 10 + bits 8..9 for procedural texture) and 0x104 only when
+# alpha test is on. The constant color (+3) is left out as in the CMB.
 import collections
 import os
 import struct
@@ -98,7 +98,7 @@ def dict_entries(d: bytes, at: int) -> list[tuple[str, int]]:
 
 
 def luts_abs_map(d: bytes) -> dict[tuple[str, str], bool]:
-    """Lê DATA[2] (LUTS) e devolve (table_name, lut_name) -> isAbs."""
+    """Reads DATA[2] (LUTS) and returns (table_name, lut_name) -> isAbs."""
     if d[:4] != b'CGFX':
         return {}
     data = struct.unpack_from('<H', d, 6)[0]
@@ -114,7 +114,7 @@ def luts_abs_map(d: bytes) -> dict[tuple[str, str], bool]:
 
 
 def iter_szs_archives(root: str):
-    """Itera (nome, bytes_szs) de uma pasta extraída ou imagem IVFC romfs.bin."""
+    """Iterates (name, bytes_szs) of an extracted folder or IVFC image romfs.bin."""
     if os.path.isfile(root):
         with open(root, 'rb') as img:
             head = img.read(0x60)
@@ -183,7 +183,7 @@ def model_materials(d: bytes, cmdl: int) -> list[tuple[str, int]]:
 
 
 def validate(source: int, operand: int, combine: int, scale: int) -> list[str]:
-    """Campos fora da faixa do PICA = offset errado ou layout diferente."""
+    """Fields outside the PICA range = wrong offset or different layout."""
     bad = []
     for shift in (0, 4, 8, 16, 20, 24):
         if source >> shift & 0xF not in VALID_SOURCES:
@@ -202,7 +202,7 @@ def validate(source: int, operand: int, combine: int, scale: int) -> list[str]:
 
 def material_registers(d: bytes, mtob: int, full_scene: bool = False,
                        lut_abs: dict[tuple[str, str], bool] | None = None) -> tuple[dict[int, int], bool, list[str]]:
-    """Registradores PICA do material, luz de fragmento ligada, anomalias."""
+    """PICA registers of the material, fragment lighting on, anomalies."""
     if d[mtob + 4:mtob + 8] != b'MTOB':
         raise CgfxError(f'MTOB esperado em 0x{mtob:x}')
     anomalies: list[str] = []
@@ -283,7 +283,7 @@ def material_registers(d: bytes, mtob: int, full_scene: bool = False,
 
 
 def scan_cgfx(d: bytes, sink, full_scene: bool = False) -> int:
-    """Chama sink(modelo, material, regs, luz, anomalias) para cada MTOB; devolve nº de modelos."""
+    """Calls sink(model, material, regs, lit, anomalies) for each MTOB; returns the model count."""
     found = 0
     lut_abs = luts_abs_map(d) if full_scene else None
     for model, cmdl in models(d):
@@ -299,7 +299,7 @@ def tev_key(regs: dict[int, int]) -> tuple:
 
 
 def active_stages(regs: dict[int, int]) -> int:
-    """Estágios que fazem algo além de passar PREVIOUS adiante."""
+    """Stages that do something besides passing PREVIOUS along."""
     return sum(1 for b in STAGE_BASE
                if not (regs[b] & 0xF000F == 0xF000F and regs[b + 1] & 0xF00F == 0
                        and regs[b + 2] == 0 and regs[b + 4] == 0))
@@ -313,10 +313,10 @@ def _blank_tev(tex_mask: int = 0x7) -> dict[int, int]:
 
 
 def scan_code_bin(code_bytes: bytes, lit_configs: set[tuple[tuple[int, int], ...]], record) -> collections.Counter:
-    """Extrai combiners fixos de nw::eft, nw::lyt, primitivas e CFL Mii diretamente do code.bin."""
+    """Extracts fixed combiners of nw::eft, nw::lyt, primitives and CFL Mii directly from code.bin."""
     stats: collections.Counter = collections.Counter()
 
-    # 1. Tabela estrutural de 28 combiners de partículas nw::eft (stride 0x28: 0x804F00C0 + 0x802F00C8)
+    # 1. Structural table of 28 nw::eft particle combiners (stride 0x28: 0x804F00C0 + 0x802F00C8)
     eft_off = None
     for pos in range(0, len(code_bytes) - 28 * 0x28, 4):
         if (struct.unpack_from('<I', code_bytes, pos + 4)[0] == 0x804F00C0
@@ -344,7 +344,7 @@ def scan_code_bin(code_bytes: bytes, lit_configs: set[tuple[tuple[int, int], ...
                     r[0x104] = at
                 record(r, False)
 
-    # 2. Templates fixos de nw::lyt (estágios 1..5 / 3..5) e preenchimento primitivo
+    # 2. Fixed nw::lyt templates (stages 1..5 / 3..5) and primitive fill
     lyt_templates: list[dict[int, int]] = []
     for d8_src in (0x0EE30EE3, 0x0FE30FE3):
         for d9 in (0x0, 0x1):
@@ -398,7 +398,7 @@ def scan_code_bin(code_bytes: bytes, lit_configs: set[tuple[tuple[int, int], ...
                         r[0x104] = at
                     record(r, False)
 
-    # 3. Shaders CFL de Mii (ícone de perfil no seletor de arquivo: rosto texturizado e partes lisas)
+    # 3. Mii CFL shaders (profile icon in the file selector: textured face and flat parts)
     cfl_lit_templates: list[tuple[dict[int, int], tuple[int, ...], tuple[int, ...]]] = []
     mii_tex = _blank_tev(0x7)
     mii_tex[0x0C0], mii_tex[0x0C1], mii_tex[0x0C2] = 0x0FF30FF3, 0, 0
@@ -436,7 +436,7 @@ def scan_code_bin(code_bytes: bytes, lit_configs: set[tuple[tuple[int, int], ...
                         record(r, True)
                         stats['cfl_mii'] += 1
 
-    # 4. Geometria de cor primária (0xFF00FF0) desenhada sob configurações de luz de cena CGFX
+    # 4. Primary color geometry (0xFF00FF0) drawn under CGFX scene light settings
     for lcfg in lit_configs:
         for e0 in (0, 5):
             for at in (0, 0x61):

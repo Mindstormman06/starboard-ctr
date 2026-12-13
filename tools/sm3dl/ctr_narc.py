@@ -1,22 +1,22 @@
-# Yaz0 + NARC (Super Mario 3D Land e outros jogos da Nintendo EAD no 3DS):
-# lista, extrai e faz o censo dos arquivos dentro dos .szs do romfs.
+# Yaz0 + NARC (Super Mario 3D Land and other Nintendo EAD games on the 3DS):
+# lists, extracts and takes a census of the files inside the romfs .szs files.
 #
-#   python3 -I tools/sm3dl/ctr_narc.py list <arquivo.szs>
-#   python3 -I tools/sm3dl/ctr_narc.py extract <arquivo.szs> <pasta-saida>
-#   python3 -I tools/sm3dl/ctr_narc.py census <pasta-romfs>
+#   python3 -I tools/sm3dl/ctr_narc.py list <file.szs>
+#   python3 -I tools/sm3dl/ctr_narc.py extract <file.szs> <output-folder>
+#   python3 -I tools/sm3dl/ctr_narc.py census <romfs-folder>
 #
-# Os .szs do SM3DL não têm SARC: depois do Yaz0 vem um NARC little-endian
-# (validado em todos os 1681 .szs do romfs, 05/11):
-#   0x00 "NARC" fe ff 00 01 | u32 tamanho | u16 tamanho do header (0x10) | u16 nº de seções (3)
-#   BTAF  u32 tamanho da seção | u16 nº de arquivos | u16 0 | n × (u32 início, u32 fim),
-#         relativos ao começo dos dados de GMIF
-#   BTNF  u32 tamanho | tabela de diretórios: 8 bytes por diretório
-#         (u32 offset da subtabela, u16 id do 1º arquivo, u16 pai/nº de diretórios na raiz);
-#         subtabela: u8 len (bit 0x80 = subdiretório, seguido de u16 id), nome; 0 termina
-#   GMIF  u32 tamanho | dados (os offsets do BTAF começam aqui, em GMIF+8)
-# Censo 05/11 (SM3DL): 10275 arquivos; 1078 .bcmdl (CGFX, 193 MB), 6492 .byml,
+# The SM3DL .szs files have no SARC: after the Yaz0 comes a little-endian NARC
+# (validated on all 1681 .szs of the romfs, 05/11):
+#   0x00 "NARC" fe ff 00 01 | u32 size | u16 header size (0x10) | u16 section count (3)
+#   BTAF  u32 section size | u16 file count | u16 0 | n × (u32 start, u32 end),
+#         relative to the start of the GMIF data
+#   BTNF  u32 size | directory table: 8 bytes per directory
+#         (u32 subtable offset, u16 id of the 1st file, u16 parent/root directory count);
+#         subtable: u8 len (bit 0x80 = subdirectory, followed by u16 id), name; 0 ends
+#   GMIF  u32 size | data (the BTAF offsets start here, at GMIF+8)
+# Census 05/11 (SM3DL): 10275 files; 1078 .bcmdl (CGFX, 193 MB), 6492 .byml,
 # 584 .bclan, 577 .kcl, 577 .pa, 404 .bclim, 392 .msbt, 4 .shbin (DVLB), 1 .bcsdr (CGFX).
-# Os dados do jogo são não confiáveis: rode sempre com python3 -I.
+# The game data is untrusted: always run with python3 -I.
 import collections
 import os
 import struct

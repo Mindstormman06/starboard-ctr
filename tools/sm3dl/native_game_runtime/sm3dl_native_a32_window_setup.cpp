@@ -16,8 +16,8 @@
 #include <algorithm>
 #include <fstream>
 #endif
-// Deko3dRendererSelected() (sempre falso fora do Switch): o build Linux
-// do executável com janela não compilava sem este include.
+// Deko3dRendererSelected() (always false outside the Switch): the Linux build
+// of the windowed executable did not compile without this include.
 #include "fast/backends/gfx_deko3d.h"
 #include "fast/backends/gfx_pica_raw_texture_copy.h"
 #include "sm3dl_native_pica_program_descriptor.h"
@@ -302,8 +302,8 @@ void NativeA32WindowSession::Setup() {
   if (!hostConfig.SvcTraceRules.empty()) {
     std::fprintf(stderr, "SM3DL_SVC_TRACE rules=%zu\n", hostConfig.SvcTraceRules.size());
   }
-  // SM3DL_FIXED_DATE_MS: RTC fixo (ms desde a época CTR "1900") mais o
-  // relógio virtual, como no boot probe; sem a variável, o relógio do host.
+  // SM3DL_FIXED_DATE_MS: fixed RTC (ms since the CTR "1900" epoch) plus the
+  // virtual clock, as in the boot probe; without the variable, the host clock.
   if (const char *fixedDate = std::getenv("SM3DL_FIXED_DATE_MS")) {
     hostConfig.FixedDateTimeMilliseconds =
         std::string_view(fixedDate) == "probe"
@@ -312,11 +312,11 @@ void NativeA32WindowSession::Setup() {
   }
   hostConfig.DetailedSvcDiagnostics = launch.ExtendedDiagnostics;
   hostConfig.ProfileRuntime = launch.ProfileA32Runtime;
-  // SM3DL_GUEST_STATE_DUMP=<N>: despejo do estado das threads do guest a
-  // cada N VBlanks no stderr (sm3dl_native_a32_guest_state_dump.h).
-  // No Switch, sem ambiente: a 1ª linha de config/guest_state_dump é N e a
-  // 2ª, se houver, as faixas de SM3DL_GUEST_STATE_MEM (para ver em que um
-  // título novo está esperando quando não desenha nada).
+  // SM3DL_GUEST_STATE_DUMP=<N>: dump of the guest threads' state every
+  // N VBlanks to stderr (sm3dl_native_a32_guest_state_dump.h).
+  // On the Switch, without an environment: the 1st line of config/guest_state_dump is N and the
+  // 2nd, if present, the ranges of SM3DL_GUEST_STATE_MEM (to see what a new
+  // title is waiting on when it draws nothing).
   const char *dumpInterval = std::getenv("SM3DL_GUEST_STATE_DUMP");
   const char *dumpMemory = std::getenv("SM3DL_GUEST_STATE_MEM");
 #if defined(__SWITCH__)
@@ -341,8 +341,8 @@ void NativeA32WindowSession::Setup() {
     std::fprintf(stderr, "SM3DL_GUEST_STATE_DUMP every=%u vblanks ranges=%zu\n", *interval,
                  Sm3dlNativeGame::ParseGuestMemoryRanges(dumpMemory).size());
   }
-  // Fronteira de quadro pelo perfil de título. O SM3DL segue nos PCs de
-  // sempre e o host não recebe provedor (FrameBoundary nulo): Zelda igual.
+  // Frame boundary by title profile. SM3DL keeps using the usual PCs
+  // and the host gets no provider (null FrameBoundary): Zelda the same.
   frameBoundaryProvider =
       Sm3dlNativeGame::MakeFrameBoundaryProvider(titleProfile);
   if (frameBoundaryProvider->Source() ==
@@ -383,8 +383,8 @@ void NativeA32WindowSession::Setup() {
   widescreenProjection.ProfileA32Blocks = launch.ProfileA32Blocks;
   widescreenProjection.TraceA32Blocks = !launch.A32BlockTracePath.empty();
   {
-    // Perfil por função do código guest e chave das substituições nativas.
-    // Os dois só leem arquivos de configuração; sem eles nada muda.
+    // Per-function profile of the guest code and key of the native substitutions.
+    // Both only read configuration files; without them nothing changes.
     std::filesystem::path guestProfileConfig;
 #if defined(__SWITCH__)
     guestProfileConfig = titleHooks.Identity.SwitchConfigPath("guest_profile");
@@ -409,9 +409,9 @@ void NativeA32WindowSession::Setup() {
     // Compiled C++ guest overrides (sm3dl_native_guest_overrides.cpp) target SM3DL PCs.
     if (!titleProfile.GuestOverrides)
       Sm3dlNativeGame::SetSm3dlGuestOverridesActive(false);
-    // Perfil de pico (config/guest_spike_ms; desligado por padrão): liga o
-    // perfil em todos os quadros mesmo sem config/guest_profile (aí sem o
-    // relatório periódico) e grava logs/guest_spikes.txt e
+    // Spike profile (config/guest_spike_ms; off by default): turns the
+    // profile on in every frame even without config/guest_profile (then without the
+    // periodic report) and writes logs/guest_spikes.txt and
     // logs/guest_spikes_summary.txt (sm3dl_guest_spike_profile.h).
     std::filesystem::path guestSpikeConfig;
 #if defined(__SWITCH__)
@@ -445,13 +445,13 @@ void NativeA32WindowSession::Setup() {
         &guestProfileOptions);
     if (!guestProfileOn && guestSpikes) {
       guestProfileOptions = {};
-      guestProfileOptions.DumpEveryHostFrames = 0U; // só o perfil de pico
+      guestProfileOptions.DumpEveryHostFrames = 0U; // spike profile only
       guestProfileOptions.OutputPath = guestProfileOutput;
       guestProfileOptions.FunctionMapPath = guestFunctionMap;
       guestProfileOn = true;
     }
     if (guestProfileOn) {
-      // Segmento de texto do SM3DL (ExHeader): 0x00100000..0x004CA000.
+      // SM3DL text segment (ExHeader): 0x00100000..0x004CA000.
       guestProfiler.Start(guestProfileOptions, 0x00100000U, 0x003CA000U);
       guestProfiler.SetAppendix([](std::ostream &out) {
         out << Sm3dlNativeGame::DescribeSm3dlGuestOverrides();
@@ -541,8 +541,8 @@ void NativeA32WindowSession::Setup() {
       !launch.DisableManualCompiledFunctions;
 #endif
   if (genericTitle) {
-    // Mass/true AOT, núcleos manuais e typed gameplay são PCs do code.bin do
-    // SM3DL: em outro título cairiam no meio de funções quaisquer.
+    // Mass/true AOT, manual cores and typed gameplay are PCs of the SM3DL
+    // code.bin: in another title they would land in the middle of arbitrary functions.
     enableMassAot = false;
     enableTrueAot = false;
     if (!titleProfile.ManualCompiledFunctions)
@@ -592,9 +592,9 @@ void NativeA32WindowSession::Setup() {
       std::unique(wholeAotObservableExitBlocks.begin(),
                   wholeAotObservableExitBlocks.end()),
       wholeAotObservableExitBlocks.end());
-  // Título genérico: rotinas da biblioteca do RVCT que a descoberta deixa de
-  // fora (CFG aberto pelo helper __fpl com literal depois do BL) rodam
-  // nativas, achadas pelos bytes no segmento executável.
+  // Generic title: RVCT library routines that discovery leaves out
+  // (CFG opened by the __fpl helper with a literal after the BL) run
+  // natively, found by their bytes in the executable segment.
   std::vector<Sm3dlNativeGame::CtrLibraryNativeEntry> libraryNatives;
   if (genericTitle) {
     std::ifstream codeBin(manifest->CodeBinPath, std::ios::binary);
@@ -634,7 +634,7 @@ void NativeA32WindowSession::Setup() {
   const bool blockEntryForAll =
       launch.ProfileA32Blocks || widescreenProjection.TraceA32Blocks;
   if (guestProfiler.Active()) {
-    // O perfil vê todos os blocos e repassa à política só os ganchos dela.
+    // The profile sees all blocks and passes to the policy only its hooks.
     guestProfiler.Chain(&ApplyNativeWidescreenProjectionPolicy,
                         &widescreenProjection, blockEntryHooks,
                         blockEntryForAll);
@@ -661,11 +661,11 @@ void NativeA32WindowSession::Setup() {
       enableTrueAot,
       launch.ProfileA32Runtime,
   };
-  // Lista de ganchos vazia quer dizer "avise em todo bloco" para o whole-AOT
-  // (Sm3dlAotShouldNotifyBlock) e para o processo. O título genérico não tem
-  // gancho nenhum (fronteira pelo GSP): sem callback, senão cada bloco
-  // passaria pela política de projeção do SM3DL e pelo caminho lento de
-  // entrada de bloco (o Mario não saía do boot: 1 VBlank em 60 s).
+  // An empty hook list means "notify on every block" for the whole-AOT
+  // (Sm3dlAotShouldNotifyBlock) and for the process. The generic title has no
+  // hook at all (boundary through the GSP): no callback, otherwise every block
+  // would go through the SM3DL projection policy and the slow path of
+  // block entry (Mario did not leave the boot: 1 VBlank in 60 s).
   genericTitleWithoutHooks = genericTitle && blockEntryHooks.empty() &&
                              !blockEntryForAll && !guestProfiler.Active();
   if (genericTitleWithoutHooks) {
@@ -828,7 +828,7 @@ void NativeA32WindowSession::Setup() {
       std::fprintf(stderr, "SM3DL_SINGLE_SCREEN enabled=1 drop_right_eye=%d\n", dropRightEye ? 1 : 0);
     }
   }
-  // CMDBUF_JUMP0/1: listas que chamam sub-rotinas por endereço físico (SM3DL).
+  // CMDBUF_JUMP0/1: lists that call subroutines by physical address (SM3DL).
   picaFrontend.SetCommandBufferReader(
       Sm3dlNativeGame::MakeSm3dlPicaCommandBufferReader(picaMemoryView));
   picaFrontend.SetCommandBufferViewReader(

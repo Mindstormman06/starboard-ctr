@@ -1,21 +1,21 @@
 #pragma once
 
-// Funções de biblioteca do compilador (RVCT/armcc) reconhecidas pelos bytes,
-// não pelo endereço: servem a qualquer título CTR montado com a mesma
-// biblioteca.
+// Compiler library functions (RVCT/armcc) recognized by their bytes,
+// not by address: they serve any CTR title built with the same
+// library.
 //
-// Algumas rotinas da biblioteca de ponto flutuante do RVCT chamam um helper
-// de exceção (__fpl_*) que lê uma palavra literal logo depois do BL
-// ("ldr r4, [lr], #4") e volta por uma tabela de slots depois dela. A
-// descoberta de funções vê a palavra literal como instrução e marca o CFG
-// como aberto: a função fica fora do whole-AOT (external_functions) e, sem
-// interpretador, o processo para em MissingBlock ao chamá-la. Super Mario 3D
-// Land: __aeabi_f2ulz em 0x003A0D38, chamado no boot da janela.
+// Some routines of the RVCT floating-point library call an exception helper
+// (__fpl_*) that reads a literal word right after the BL
+// ("ldr r4, [lr], #4") and returns through a table of slots after it. Function
+// discovery sees the literal word as an instruction and marks the CFG
+// as open: the function stays out of the whole-AOT (external_functions) and, without an
+// interpreter, the process stops at MissingBlock when calling it. Super Mario 3D
+// Land: __aeabi_f2ulz at 0x003A0D38, called at the window boot.
 //
-// Cada entrada aqui é a sequência exata de palavras A32 do início da rotina
-// (até antes do primeiro BL, cujo deslocamento depende do endereço) e uma
-// implementação nativa com a mesma semântica, inclusive a do caminho do
-// helper (saturação), conferida na tabela de retorno do próprio binário.
+// Each entry here is the exact sequence of A32 words at the start of the routine
+// (up to before the first BL, whose offset depends on the address) and a
+// native implementation with the same semantics, including that of the
+// helper path (saturation), checked against the return table of the binary itself.
 
 #include <algorithm>
 #include <array>
@@ -28,13 +28,13 @@
 namespace Sm3dlNativeGame {
 
 enum class CtrLibraryNative : uint8_t {
-    // unsigned long long __aeabi_f2ulz(float): r0 = bits do float; volta
-    // r0:r1 (baixo:alto). NaN e negativos -> 0; acima de 2^64 e +inf ->
-    // 0xFFFFFFFFFFFFFFFF (slots 0 e 3 da tabela do helper __fpl).
+    // unsigned long long __aeabi_f2ulz(float): r0 = float bits; returns
+    // r0:r1 (low:high). NaN and negatives -> 0; above 2^64 and +inf ->
+    // 0xFFFFFFFFFFFFFFFF (slots 0 and 3 of the __fpl helper table).
     AeabiF2ulz,
-    // long long __aeabi_f2lz(float): mesmo helper e mesma palavra 0x806DB6DB
-    // (MK7 0x5E9F38). NaN -> 0 (slot 0); |x| >= 2^63 e +-inf saturam em
-    // INT64_MAX/INT64_MIN (slot 3: ~(r0 asr 31), alto ^ 0x80000000).
+    // long long __aeabi_f2lz(float): same helper and same word 0x806DB6DB
+    // (MK7 0x5E9F38). NaN -> 0 (slot 0); |x| >= 2^63 and +-inf saturate to
+    // INT64_MAX/INT64_MIN (slot 3: ~(r0 asr 31), high ^ 0x80000000).
     AeabiF2lz,
 };
 
@@ -48,9 +48,9 @@ inline constexpr std::array<uint32_t, 19> kRvctAeabiF2ulzWords{
     0xE1B02BC0U, // asrs r2, r0, #23
     0xE1A03400U, // lsl r3, r0, #8
     0x13833102U, // orrne r3, r3, #0x80000000
-    0x4A000007U, // bmi negativo
+    0x4A000007U, // bmi negative
     0xE27220BEU, // rsbs r2, r2, #0xbe
-    0x3A00000BU, // blo helper (estouro, NaN)
+    0x3A00000BU, // blo helper (overflow, NaN)
     0xE1A01233U, // lsr r1, r3, r2
     0xE252C020U, // subs ip, r2, #0x20
     0x21A00C33U, // lsrhs r0, r3, ip
@@ -70,7 +70,7 @@ inline constexpr std::array<uint32_t, 26> kRvctAeabiF2lzWords{
     0xE1B02BC0U, // asrs r2, r0, #23
     0xE1A03400U, // lsl r3, r0, #8
     0x13833102U, // orrne r3, r3, #0x80000000
-    0x4A000007U, // bmi negativo
+    0x4A000007U, // bmi negative
     0xE27220BEU, // rsbs r2, r2, #0xbe
     0x9A000012U, // bls helper (>= 2^63, +inf, NaN)
     0xE1A01233U, // lsr r1, r3, r2
@@ -106,7 +106,7 @@ inline uint64_t CtrAeabiF2ulz(uint32_t bits) noexcept {
         return 0U; // NaN: slot 0 (r0 = r1 = 0)
     }
     if ((bits & 0x80000000U) != 0U) {
-        return 0U; // (-1, 0) direto; <= -1 e -inf pelo slot 3 (~(r0 asr 31))
+        return 0U; // (-1, 0) directly; <= -1 and -inf through slot 3 (~(r0 asr 31))
     }
     if (exponent > 0xBEU) {
         return ~uint64_t{0}; // >= 2^64 e +inf: slot 3
@@ -143,7 +143,7 @@ struct CtrLibraryNativeEntry {
     }
 };
 
-// Procura as assinaturas num segmento executável (palavras alinhadas).
+// Searches for the signatures in an executable segment (aligned words).
 inline void FindCtrLibraryNatives(uint32_t baseAddress,
                                   std::span<const uint8_t> bytes,
                                   std::vector<CtrLibraryNativeEntry>& out) {
@@ -151,7 +151,7 @@ inline void FindCtrLibraryNatives(uint32_t baseAddress,
     const auto word = [&](size_t index) {
         uint32_t value = 0;
         std::memcpy(&value, bytes.data() + index * 4U, 4U);
-        return value; // host little-endian, como o ARM11
+        return value; // little-endian host, like the ARM11
     };
     for (const auto& signature : kCtrLibraryNativeSignatures) {
         const size_t length = signature.Words.size();
@@ -179,8 +179,8 @@ inline const CtrLibraryNativeEntry* FindCtrLibraryNative(
     return it != entries.end() && it->Pc == pc ? &*it : nullptr;
 }
 
-// Executa a rotina com os registradores do guest (r0..r3 entram/saem) e volta
-// para lr. Devolve o PC de retorno.
+// Runs the routine with the guest registers (r0..r3 in/out) and returns
+// to lr. Returns the return PC.
 template <typename GuestState>
 uint32_t ExecuteCtrLibraryNative(CtrLibraryNative kind, GuestState& state) {
     switch (kind) {
