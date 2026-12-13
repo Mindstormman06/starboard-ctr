@@ -158,6 +158,49 @@ struct FsFixture {
     GuestState State{};
     uint32_t Fs = 0U, Rom = 0U, Save = 0U, Archive = 0U;
 };
+// FSFILE OpenLinkFile (0x080C): A Link Between Worlds opens its RomFS file, then asks
+// for a second handle to it. The link reads the same bytes, survives Close of the
+// original and a savestate, and Close of the last handle releases the backing.
+void TestOpenLinkFile() {
+    TestFs fs;
+    FsFixture f(fs);
+    Require(f.Call(f.Rom, {0x080C0000U}).Action == NativeA32HostAction::Resume &&
+                f.State.r[0] == 0U && f.Word(0) == 0x080C0042U && f.Word(1) == 0U &&
+                f.Word(2) == 0x10U,
+            "OpenLinkFile reply");
+    const uint32_t link = f.Word(3);
+    Require(link != 0U && link != f.Rom, "OpenLinkFile handle");
+    const auto bytes = [&](uint32_t handle) {
+        Require(f.Memory.Fill(FsFixture::Buffer, 4U, 0U), "clear");
+        f.Read(handle, 0U, 4U);
+        uint32_t value = 0U;
+        Require(f.State.r[0] == 0U && f.Word(1) == 0U && f.Word(2) == 4U &&
+                    f.Memory.Read32(FsFixture::Buffer, &value),
+                "link read");
+        return value;
+    };
+    Require(bytes(link) == 0x04030201U && bytes(f.Rom) == 0x04030201U, "link bytes");
+    const auto closes = fs.Storage.Closes;
+    f.Call(f.Rom, {0x08080000U});
+    Require(f.Word(1) == 0U && fs.Storage.Closes == closes, "Close of the original released the link's backing");
+    Require(bytes(link) == 0x04030201U, "link read after the original closed");
+    f.Read(f.Rom, 0U, 4U);
+    Require(f.State.r[0] == 0xC920181AU, "the closed original still read");
+    std::string error;
+    const auto snapshot = f.Host.CaptureState();
+    Require(f.Host.RestoreState(snapshot, f.Process, &error), error);
+    Require(bytes(link) == 0x04030201U, "restored link read");
+    f.Call(link, {0x080C0000U});
+    const uint32_t second = f.Word(3);
+    Require(f.Word(1) == 0U && second != 0U && second != link, "link of a link");
+    f.Call(link, {0x08080000U});
+    Require(bytes(second) == 0x04030201U, "link of a link after its source closed");
+    const auto before = fs.Storage.Closes;
+    f.Call(second, {0x08080000U});
+    Require(f.Word(1) == 0U && fs.Storage.Closes == before + 1U, "the last Close kept the backing");
+    f.Call(link, {0x080C0000U});
+    Require(f.State.r[0] == 0xC920181AU, "a closed file gave a link");
+}
 void TestFsFailuresAndRestore() {
     TestFs fs;
     FsFixture f(fs);
@@ -2045,6 +2088,7 @@ int main(int argc, char** argv) {
         {"TestFullHistoryIntentionalWait", TestFullHistoryIntentionalWait},
         {"TestFsSdkInitializeAndPriority", TestFsSdkInitializeAndPriority},
         {"TestFsFailuresAndRestore", TestFsFailuresAndRestore},
+        {"TestOpenLinkFile", TestOpenLinkFile},
         {"TestFsRootedRoundTrip", TestFsRootedRoundTrip},
         {"TestSaveDataFormatInfo", TestSaveDataFormatInfo},
         {"TestSharedExtDataPlayCoins", TestSharedExtDataPlayCoins},

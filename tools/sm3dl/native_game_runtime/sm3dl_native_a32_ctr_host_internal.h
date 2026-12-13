@@ -224,6 +224,10 @@ inline std::filesystem::path CtrExtDataDirectory(const std::filesystem::path& sa
     std::snprintf(lowText, sizeof(lowText), "%08x", low);
     return CtrExtDataBaseDirectory(saveDirectory) / std::to_string(media) / highText / lowText;
 }
+// OpenLinkFile: a second handle to the same file (A Link Between Worlds opens its
+// RomFS this way).
+constexpr uint32_t kFileOpenLinkFileRequest = 0x080C0000U;
+constexpr uint32_t kFileOpenLinkFileResponse = 0x080C0042U;
 constexpr uint32_t kFileReadRequest = 0x080200C2U;
 constexpr uint32_t kFileReadResponse = 0x08020082U;
 constexpr uint32_t kFileWriteRequest = 0x08030102U;

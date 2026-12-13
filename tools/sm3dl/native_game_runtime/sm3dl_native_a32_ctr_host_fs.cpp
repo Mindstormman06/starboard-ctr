@@ -193,6 +193,32 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
                                   ? SaveJournal() : nullptr;
     if (journal != nullptr && !journal->Covers(file.FilePath)) journal = nullptr;
     const auto diskPath = [&]() { return journal ? journal->ActivePath(file.FilePath) : file.FilePath; };
+    if (event.Detail == kFileOpenLinkFileRequest) {
+        // A second handle to the same file. It gets its own copy of the file object, so
+        // FSFILE_Close on one handle leaves the other readable, as on the console; the
+        // backing stream and RomFS backing are shared.
+        if (!memory.IsWritable(commandBuffer, 16U)) {
+            return fail(kFsBackendFailure, "unwritable-command-buffer");
+        }
+        auto linked = std::make_shared<KernelObject>(file);
+        linked->SaveJournalWriter = 0U;  // a save writer is per handle: the link has not written
+        const uint32_t link = CreateHandle(linked);
+        if (link == 0U) {
+            return fail(kFsBackendFailure, "no-free-handle");
+        }
+        if (!memory.Write32(commandBuffer, kFileOpenLinkFileResponse) ||
+            !memory.Write32(commandBuffer + 4U, kResultSuccess) ||
+            !memory.Write32(commandBuffer + 8U, kMoveHandleDescriptor) ||
+            !memory.Write32(commandBuffer + 12U, link)) {
+            CloseHandle(link);
+            return fail(kFsBackendFailure, "reply-write-failed");
+        }
+        state.r[0] = kResultSuccess;
+        event.Name += ":OpenLinkFile";
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
     // Validate the reply BEFORE any disk mutation or backend allocation.
     const uint32_t replyBytes = event.Detail == kFileReadRequest || event.Detail == kFileWriteRequest
                                     ? 20U : event.Detail == kFileGetSizeRequest ? 16U : 8U;
