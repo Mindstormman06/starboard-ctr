@@ -1,6 +1,6 @@
-// Spike measurement (sm3dl_frame_spike_log.h), vsync clock
-// (sm3dl_vsync_clock.h) and vsync-anchored pacer (config/pacer_vsync).
-// --report prints the drift simulation table.
+// Per-spike measurement (sm3dl_frame_spike_log.h), vsync clock
+// (sm3dl_vsync_clock.h) and pacer anchored to the vsync (config/pacer_vsync).
+// --report prints the table of the drift simulation.
 #include "sm3dl_frame_spike_log.h"
 #include "sm3dl_native_cadence_sim.h"
 #include "sm3dl_native_presentation_pacer.h"
@@ -50,7 +50,7 @@ void TestVsyncModelPeriodAndPhase() {
   // Phase: a real vsync within 100 us (lower envelope).
   const double since = static_cast<double>(snapshot.LastVsyncNs) - phase0;
   const double error = since - std::round(since / kDisplayNs) * kDisplayNs;
-  Require(error > -20000.0 && error < 100000.0, "phase near the real vsync");
+  Require(error > -20000.0 && error < 100000.0, "phase close to the real vsync");
   Require(snapshot.Resets == 0U, "no restart with normal jitter");
 }
 
@@ -90,14 +90,14 @@ void TestAcquireFallbackFindsVsync() {
           "fallback source: count of used and ignored");
 }
 
-// The Switch clock on the host opens nothing; the fallback starts and publishes.
+// The Switch clock opens nothing on the host; the fallback turns on and publishes.
 void TestSwitchClockFallbackOnHost() {
   SwitchVsyncClock clock;
   Require(!clock.Start(), "host: no vsync event");
   Require(clock.Source() == VsyncClockSource::None, "host: no source");
-  clock.ObserveAcquire(1000, 5.0); // before starting: ignored
+  clock.ObserveAcquire(1000, 5.0); // before turning on: ignored
   Require(clock.AcquireSamples() == 0U, "host: fallback off ignores");
-  Require(clock.StartAcquireFallback(), "host: fallback starts");
+  Require(clock.StartAcquireFallback(), "host: fallback turns on");
   Require(clock.Source() == VsyncClockSource::Acquire, "host: acquire source");
   for (int index = 0; index < 100; ++index)
     clock.ObserveAcquire(static_cast<int64_t>(1.0e9 + index * kDisplayNs + 1.0e5),
@@ -144,10 +144,10 @@ void TestRefreshCounterVsync() {
   };
   Require(counter.Observe(at(0, 1.0e6), true, v0, p, kNominalNs) == 1U, "first");
   Require(counter.Observe(at(1, 1.0e6), true, v0, p, kNominalNs) == 1U, "on time");
-  Require(counter.Observe(at(2, 1.5e6), true, v0, p, kNominalNs) == 1U, "jitter within range");
-  // Swap 2 ms after vsync 4 (skipped 3): 2 refreshes.
+  Require(counter.Observe(at(2, 1.5e6), true, v0, p, kNominalNs) == 1U, "jitter inside");
+  // Swap 2 ms after vsync 4 (skipped vsync 3): 2 refreshes.
   Require(counter.Observe(at(4, 2.0e6), true, v0, p, kNominalNs) == 2U, "missed one");
-  // Two swaps in the same interval: the queue shows the second at the next vsync.
+  // Two swaps in the same interval: the queue shows the second one on the next vsync.
   Require(counter.Observe(at(4, 9.0e6), true, v0, p, kNominalNs) == 1U, "queue 1");
   Require(counter.Observe(at(5, 0.5e6), true, v0, p, kNominalNs) == 1U, "queue 2");
   // Hold of 3 refreshes.
@@ -174,7 +174,7 @@ void TestClassificationRingAndFormat() {
   FrameSpikeSample sample;
   sample.Kind = SpikeFrameKind::Step;
   sample.Refreshes = 1U;
-  Require(!ObserveFrameSpike(sample, period, totals, ring), "on time is not recorded");
+  Require(!ObserveFrameSpike(sample, period, totals, ring), "on time does not record");
   sample.Refreshes = 2U;
   sample.GameBusyMs = 22.0F;
   sample.HostFrame = 42U;
@@ -182,7 +182,7 @@ void TestClassificationRingAndFormat() {
   sample.Context = kSpikeLoad | kSpikeShader;
   sample.TopStage = 2U;
   sample.TopStageMs = 9.5F;
-  Require(ObserveFrameSpike(sample, period, totals, ring), "missed: recorded");
+  Require(ObserveFrameSpike(sample, period, totals, ring), "missed: records");
   sample.GameBusyMs = 5.0F;
   sample.RenderBusyMs = 18.0F;
   sample.Refreshes = 3U;
@@ -193,10 +193,10 @@ void TestClassificationRingAndFormat() {
   (void)ObserveFrameSpike(sample, period, totals, ring);
   sample.GpuMs = 10.0F;
   (void)ObserveFrameSpike(sample, period, totals, ring);
-  // Locked-30 step: 2 refreshes expected, 2 measured = on time.
+  // Step of the locked 30: 2 expected refreshes, 2 measured = on time.
   sample.Expected = 2U;
   Require(!ObserveFrameSpike(sample, period, totals, ring), "locked 30 on time");
-  // ... and at 30 the budget is two periods: 25 ms of game time is not its fault.
+  // ... and at 30 the budget is two periods: 25 ms of game is not the game's fault.
   sample.Refreshes = 3U;
   sample.GameBusyMs = 25.0F;
   (void)ObserveFrameSpike(sample, period, totals, ring);
@@ -206,7 +206,7 @@ void TestClassificationRingAndFormat() {
   Require(snapshot.MissedRefreshes == 6U, "missed refreshes");
   Require(snapshot.MissedByStage[0] == 1U && snapshot.MissedByStage[1] == 2U &&
               snapshot.MissedByStage[2] == 1U && snapshot.MissedByStage[3] == 2U,
-          "by stage (guest 1, render 2, gpu 1, pacer 2)");
+          "per stage (guest 1, render 2, gpu 1, pacer 2)");
   std::string text;
   const size_t drained = ring.Drain([&](const FrameSpikeRecord &record) {
     char line[512];
@@ -214,7 +214,7 @@ void TestClassificationRingAndFormat() {
     Require(size > 0 && static_cast<size_t>(size) < sizeof(line), "line fits");
     text += line;
   });
-  Require(drained == 5U, "ring with 5");
+  Require(drained == 5U, "ring buffer with 5");
   Require(text.find("host=42 guest=21 kind=step refreshes=2 expected=1 stage=guest") !=
               std::string::npos,
           "main fields");
@@ -224,12 +224,12 @@ void TestClassificationRingAndFormat() {
               text.find("stage=gpu") != std::string::npos &&
               text.find("stage=pacer") != std::string::npos,
           "all stages");
-  // Full ring: discards and counts, without blocking.
+  // Full ring buffer: drops and counts, without blocking.
   for (int index = 0; index < 10; ++index) (void)ring.Push({});
-  Require(ring.Dropped() == 2U, "drops of the full ring");
+  Require(ring.Dropped() == 2U, "drops of the full ring buffer");
 }
 
-// Drift: display 0.2% slower than the pacer, everything fitting in the budget
+// Drift: display 0.2% slower than the pacer, everything fits in the budget
 // (game 14 ms per step, render thread 9-11 ms, GPU 10 ms).
 CadenceSim::Result RunDrift(bool pacerVsync, uint32_t framesInFlight) {
   CadenceSim::Segment segment;
@@ -249,7 +249,7 @@ CadenceSim::Result RunDrift(bool pacerVsync, uint32_t framesInFlight) {
 
 void TestDriftDisappearsWithVsyncPacer(bool report) {
   if (report)
-    std::printf("drift 60 s (display 0.2%% slower, swapchain 3, fits in the budget)\n");
+    std::printf("deriva 60 s (display 0,2%% mais lento, swapchain 3, cabe no orçamento)\n");
   for (const uint32_t inFlight : {1U, 2U}) {
     const auto cpu = RunDrift(false, inFlight);
     const auto vsync = RunDrift(true, inFlight);
@@ -265,18 +265,18 @@ void TestDriftDisappearsWithVsyncPacer(bool report) {
       }
     }
     // CPU pacer: the swapchain fills up (the acquire holds the render thread
-    // half of the time) and, on each phase wrap, one refresh without a new image.
+    // half of the time) and, on each wrap of the phase, one refresh without a new image.
     Require(cpu.HeldPictureRefreshes >= 3U, "CPU pacer: periodic refresh without a new image");
-    Require(cpu.AcquireWaitMs > 10000.0, "CPU pacer: render thread stuck in acquire");
-    // On vsync: no refresh without a new image, swapchain never full.
-    Require(vsync.HeldPictureRefreshes == 0U, "vsync pacer: no refresh without a new image");
-    Require(vsync.MissedRefreshes == 0U, "vsync pacer: no missed vsync");
-    Require(vsync.AcquireWaitMs < 1.0, "vsync pacer: acquire does not wait");
+    Require(cpu.AcquireWaitMs > 10000.0, "CPU pacer: render thread stuck in the acquire");
+    // On the vsync: no refresh without a new image, swapchain never full.
+    Require(vsync.HeldPictureRefreshes == 0U, "pacer on vsync: no refresh without a new image");
+    Require(vsync.MissedRefreshes == 0U, "pacer on vsync: no missed vsync");
+    Require(vsync.AcquireWaitMs < 1.0, "pacer on vsync: acquire does not wait");
     // One image per display refresh (59.88 Hz x 60 s).
     Require(vsync.Pictures + 2U >= static_cast<uint64_t>(60000.0 / (1000.0 / 60.0 * 1.002)),
-            "vsync pacer: one new image per refresh");
+            "pacer on vsync: one new image per refresh");
   }
-  // Without drift, the vsync pacer gives the same as the CPU one.
+  // Without drift, the pacer on the vsync gives the same result as the CPU pacer.
   CadenceSim::Segment segment;
   segment.Seconds = 20.0;
   segment.SpikeProbability = 0.0;
@@ -289,7 +289,7 @@ void TestDriftDisappearsWithVsyncPacer(bool report) {
   const auto vsync = CadenceSim::Run({segment}, params);
   Require(vsync.HeldPictureRefreshes <= cpu.HeldPictureRefreshes &&
               vsync.Pictures + 1U >= cpu.Pictures,
-          "no drift: vsync does not make it worse");
+          "no drift: the vsync does not make it worse");
 }
 
 // The real pacer with a fake vsync reader: the deadlines fall on the grid
@@ -324,10 +324,10 @@ void TestPacerAnchorsToVsyncGrid() {
     pacer.WaitForNextRefresh();
     const double since = static_cast<double>(SteadyNs() - fake.LastNs);
     const double phase = since - std::floor(since / kDisplayNs) * kDisplayNs;
-    // Woke up to 3 ms after a grid vsync (host: scheduler).
+    // Woke up at most 3 ms after a vsync of the grid (host: scheduler).
     if (phase < 3.0e6) ++onGrid;
   }
-  Require(onGrid >= kWaits - 3, "anchored pacer wakes on the vsync grid");
+  Require(onGrid >= kWaits - 3, "anchored pacer wakes up on the vsync grid");
   const auto tail = pacer.TailCounters();
   Require(tail.VsyncAnchoredWaits == static_cast<uint64_t>(kWaits),
           "anchored waits counted");
@@ -340,7 +340,8 @@ void TestPacerAnchorsToVsyncGrid() {
 
 // config/early_frame_slot: the pacer announces the deadline once per wait, before
 // sleeping (the frame slot is returned there); when off or late, the
-// announcement is "now" and is never skipped (otherwise the slot would only return at the end).
+// announcement is "now" and is never left out (otherwise the slot would only come
+// back at the end).
 void TestPacerAnnouncesDeadlineBeforeWait() {
   struct Seen {
     int Calls = 0;
@@ -358,7 +359,7 @@ void TestPacerAnnouncesDeadlineBeforeWait() {
   const auto woke = std::chrono::steady_clock::now();
   Require(seen.Calls == 2, "normal wait announces once");
   Require(seen.Deadline <= woke && woke - seen.Deadline < std::chrono::milliseconds(5),
-          "announcement is the deadline at which the pacer wakes");
+          "announcement is the deadline at which the pacer wakes up");
   std::this_thread::sleep_for(std::chrono::milliseconds(60)); // late
   const auto beforeLate = std::chrono::steady_clock::now();
   pacer.WaitForNextRefresh(1U, true, record, &seen);

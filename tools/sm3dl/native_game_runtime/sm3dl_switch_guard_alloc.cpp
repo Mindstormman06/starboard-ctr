@@ -8,7 +8,7 @@ namespace Sm3dlNativeGame::GuardAlloc {
 
 namespace {
 
-// Next unsigned number in `text` (skips whitespace); false if there is no number
+// Next unsigned number of `text` (skips spaces); false if there is no number
 // or it is invalid. `text` advances.
 bool NextNumber(const char*& text, size_t& value, bool& found) noexcept {
     while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') ++text;
@@ -103,9 +103,9 @@ namespace {
 constexpr const char* kConfigPath = STARBOARD_SWITCH_ROOT_DIR "/config/guard_alloc";
 
 Config gConfig;
-std::atomic<bool> gConfigured{false};  // config/guard_alloc was read
+std::atomic<bool> gConfigured{false};  // config/guard_alloc read
 std::atomic<bool> gEnabled{false};
-std::atomic<bool> gUsed{false};  // a guarded block already exists
+std::atomic<bool> gUsed{false};  // some guarded block already exists
 std::atomic<uint64_t> gSerial{0};
 std::atomic<uint64_t> gGuarded{0};
 std::atomic<uint64_t> gLive{0};
@@ -119,12 +119,12 @@ Mutex gRingMutex;
 QuarantineRing gRing;        // page mode
 PointerRing gCanaryRing;     // canary mode
 
-// Calls into newlib that internally call the wrapped _malloc_r: the real
-// calloc/realloc read the chunk header of what malloc returned, which in a
-// guarded block is garbage. In those calls the wrapped malloc goes straight to the real one.
+// newlib calls that internally call the wrapped _malloc_r: the
+// real calloc/realloc read the header of the chunk that malloc returned, which
+// in a guarded block is garbage. Inside them the wrapped malloc goes directly to the real one.
 thread_local bool tBypass = false;
 
-// Bounds of the thread stack (to follow the frame pointers without leaving it).
+// Bounds of the thread's stack (to follow the frame pointers without leaving it).
 thread_local uintptr_t tStackBegin = 0;
 thread_local uintptr_t tStackEnd = 0;
 
@@ -159,7 +159,7 @@ BlockHeader* HeaderOf(void* pointer) noexcept {
     return header;
 }
 
-// ---- canary mode ------------------------------------------------------------
+// ---- canary mode -------------------------------------------------------------
 
 CanaryHeader* CanaryOf(void* pointer) noexcept {
     const uintptr_t address = reinterpret_cast<uintptr_t>(pointer);
@@ -168,7 +168,7 @@ CanaryHeader* CanaryOf(void* pointer) noexcept {
         address >= reinterpret_cast<uintptr_t>(fake_heap_end)) {
         return nullptr;
     }
-    // ptr - 8 belongs to the chunk itself (newlib size in a normal block): readable.
+    // ptr - 8 belongs to the chunk itself (newlib size in an ordinary block): readable.
     if (reinterpret_cast<const uint64_t*>(address)[-1] != kCanaryTailMagic) return nullptr;
     auto* header = reinterpret_cast<CanaryHeader*>(address - sizeof(CanaryHeader));
     const uint64_t magic = header->Block.Magic;
@@ -201,7 +201,7 @@ void* CanaryAlloc(struct _reent* reent, size_t size) noexcept {
 
 void AppendStack(HangWatch::Text& text, const char* label, const uint64_t (&stack)[kStackDepth]);
 
-// One canary report at a time; another at the same time is only counted.
+// One canary report at a time; another one at the same time is only counted.
 std::atomic<bool> gCanaryWriting{false};
 char gCanaryDetails[8 * 1024];
 
@@ -245,7 +245,7 @@ void ReportCanary(const char* title, const CanaryHeader& header, const ChangedRa
     gCanaryWriting.store(false, std::memory_order_release);
 }
 
-// Leaves quarantine: checks the fill and returns the block to the real malloc.
+// Leaves the quarantine: checks the fill and returns the block to the real malloc.
 void CanaryRelease(struct _reent* reent, CanaryHeader* header) noexcept {
     ChangedRange ranges[8];
     size_t changedBytes = 0;
@@ -263,7 +263,7 @@ void CanaryRelease(struct _reent* reent, CanaryHeader* header) noexcept {
 
 void CanaryFree(struct _reent* reent, CanaryHeader* header) noexcept {
     if (header->Block.Magic == kCanaryFreedMagic) {
-        // Already in quarantine: the second free returns nothing.
+        // Already in the quarantine: the second free does not return anything.
         gDoubleFrees.fetch_add(1U, std::memory_order_relaxed);
         ReportCanary("DOUBLE FREE (canary)", *header, nullptr, 0U, 0U, true);
         return;
@@ -272,19 +272,19 @@ void CanaryFree(struct _reent* reent, CanaryHeader* header) noexcept {
     header->FreeTicks = armGetSystemTick();
     header->FreeThread = threadGetCurHandle();
     CaptureStack(header->FreeStack);
-    // A copy, not a fill: reads after the free still see the old data
-    // (with 0xFD the whole console hung).
+    // Copy, not fill: reads after the free keep seeing the
+    // old data (with 0xFD the whole console hung).
     std::memcpy(header->Snapshot, header + 1, header->Block.Size);
     gLive.fetch_sub(1U, std::memory_order_relaxed);
     uintptr_t evicted = 0;
     mutexLock(&gRingMutex);
     const bool full = gCanaryRing.Push(reinterpret_cast<uintptr_t>(header), evicted);
     mutexUnlock(&gRingMutex);
-    // Fora do lock: o free real pega o lock do malloc.
+    // Outside the lock: the real free takes the malloc lock.
     if (full) CanaryRelease(reent, reinterpret_cast<CanaryHeader*>(evicted));
 }
 
-// ---- page mode -------------------------------------------------------------
+// ---- page mode ---------------------------------------------------------------
 
 void* GuardedAlloc(struct _reent* reent, size_t size) noexcept {
     if (gLive.load(std::memory_order_relaxed) >= gConfig.MaxLive) {
@@ -329,7 +329,7 @@ void GuardedFree(struct _reent* reent, BlockHeader* header) noexcept {
     CaptureStack(entry.FreeStack);
     gLive.fetch_sub(1U, std::memory_order_relaxed);
     if (R_FAILED(svcSetMemoryPermission(header, kPageSize, Perm_None))) {
-        // For example, no free memory blocks in the kernel.
+        // No free kernel memory blocks, for example.
         gFallbacks.fetch_add(1U, std::memory_order_relaxed);
         Release(reent, entry.Page);
         return;
@@ -338,7 +338,7 @@ void GuardedFree(struct _reent* reent, BlockHeader* header) noexcept {
     mutexLock(&gRingMutex);
     const bool full = gRing.Push(entry, evicted);
     mutexUnlock(&gRingMutex);
-    // Fora do lock: o free real pega o lock do malloc.
+    // Outside the lock: the real free takes the malloc lock.
     if (full) Release(reent, evicted.Page);
 }
 
@@ -352,8 +352,8 @@ void AppendStack(HangWatch::Text& text, const char* label, const uint64_t (&stac
     text.Char('\n');
 }
 
-// Classifies the fault address against the guarded blocks. No lock: the thread
-// that faulted may hold it (free); the ring only grows up to its capacity.
+// Classifies the fault address against the guarded blocks. No lock: the thread that
+// faulted may be holding it (free); the ring buffer only grows up to its capacity.
 void AppendGuardVerdict(HangWatch::Text& text, uintptr_t address) {
     if (const QuarantineEntry* entry = gRing.Find(address)) {
         const uintptr_t object = entry->Page + ObjectOffset(entry->Size);
@@ -397,7 +397,7 @@ void HandleException(ThreadExceptionDump* context) {
     HangWatch::ReportFault("EXCEPTION", text.Data(), frame);
 }
 
-// Before the game constructors (libnx already mounted sdmc in __appInit).
+// Before the game's constructors (libnx has already mounted sdmc in __appInit).
 [[gnu::constructor(101)]] void StartEarly() {
     Start();
 }
@@ -467,7 +467,7 @@ void* __wrap__malloc_r(struct _reent* reent, size_t size) {
     return __real__malloc_r(reent, size);
 }
 
-// malloc() of devkitA64: requests of 32 bytes or more arrive here with alignment 32.
+// devkitA64 malloc(): requests of 32 bytes or more arrive here with alignment 32.
 void* __wrap__memalign_r(struct _reent* reent, size_t alignment, size_t size) {
     if (gEnabled.load(std::memory_order_relaxed) && alignment <= kAlignment &&
         InRange(gConfig, size) && !tBypass) {
@@ -547,7 +547,7 @@ size_t __wrap__malloc_usable_size_r(struct _reent* reent, void* pointer) {
 }
 
 // libnx exception handler (always on: writes the report and returns,
-// so the crash proceeds as before and Atmosphere still generates the crash report).
+// so the crash continues as before and Atmosphère still generates the crash report).
 alignas(16) u8 __nx_exception_stack[0x10000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 

@@ -1,40 +1,40 @@
 #pragma once
 
-// Clock of the real display vsync (config/pacer_vsync, config/frame_spikes).
+// Clock of the display's real vsync (config/pacer_vsync, config/frame_spikes).
 //
 // The pacer followed the CPU clock (60.000 Hz) and the Switch display runs a
 // little slower (~0.2%): the phase between the swap and the vsync drifts and, on each
-// wrap, a frame falls on the wrong side of the vsync (periodic missed refresh, and
-// the swapchain fills up until the acquire holds the render thread).
+// cycle, a frame falls on the wrong side of the vsync (periodic missed refresh, and
+// the swapchain fills until the acquire blocks the render thread).
 //
-// VsyncClockModel (pure, tested on the host) receives the instant of each vsync
+// VsyncClockModel (pure, tested on the host) receives the time of each vsync
 // seen (ns, monotonic clock) and estimates:
 //  - period: least squares of t against the vsync index over a long
 //    window (the wake-up delay is noise with a ~constant mean: it goes into the
 //    phase, not into the slope);
-//  - phase: lower envelope (the wake-up is never before the vsync): a negative
-//    residual pulls the phase immediately, a positive one only 1/16.
-// Vsyncs missed by the thread (woke up too late) only skip indices.
+//  - phase: lower envelope (the wake-up is never before the vsync): a
+//    negative residual pulls the phase at once, a positive one only by 1/16.
+// Vsyncs missed by the thread (it woke up too late) only skip indices.
 // A residual larger than 1/4 of a period (video mode change, suspend)
 // restarts the estimate.
 //
 // SwitchVsyncClock (sm3dl_switch_vsync_clock.cpp): thread that waits for the
-// display vsync event (viGetDisplayVsyncEvent) and publishes the model.
+// display's vsync event (viGetDisplayVsyncEvent) and publishes the model.
 //
 // tour19 (pgo5n): the console returned rc 0x1272 (module 114 = vi, desc 9,
-// undocumented in switchbrew and in the emulators) and the clock never
+// not documented on switchbrew nor in the emulators) and the clock never
 // existed (vsync_clock=0; pacer_vsync had no effect; spikes.txt counted the
 // refreshes by the 60.000 Hz clock). The default libnx window
-// (nwindowGetDefault, used by SDL/Mesa) already opened the "Default" display in the
+// (nwindowGetDefault, used by SDL/Mesa) had already opened the "Default" display in the
 // same IApplicationDisplayService session and its handle is static in
-// libnx (g_viDisplay, inaccessible). Now:
-//  1. it tries the event (vi -> display -> event) and records the stage that failed
+// libnx (g_viDisplay, not accessible). Now:
+//  1. tries the event (vi -> display -> event) and stores the step that failed
 //     (StartStage: 1 viInitialize, 2 viOpenDefaultDisplay, 3
 //     viGetDisplayVsyncEvent);
-//  2. if that fails, fallback source: the return of the window acquire (swapchain
+//  2. if that fails, fallback source: the return of the window's acquire (swapchain
 //     dequeue) that blocked >= kAcquireVsyncMinWaitMs. With the queue full the
-//     buffer only returns at the vsync: the return is vsync + short latency, and the
-//     lower envelope of the model finds the phase (AcquireVsyncFilter).
+//     buffer only comes back at the vsync: the return is vsync + short latency, and the
+//     model's lower envelope finds the phase (AcquireVsyncFilter).
 // Clock: armGetSystemTick (cntpct_el0); never cntvct_el0 (Data Abort on
 // Horizon).
 
@@ -69,7 +69,7 @@ public:
     const double since = static_cast<double>(vsyncNs - mPhaseNs);
     const double steps = std::round(since / mPeriodNs);
     if (steps < 1.0) {
-      // Two wake-ups on the same vsync (or the clock went back): only the envelope.
+      // Two wake-ups in the same vsync (or the clock went back): only the envelope.
       const double residual = since - steps * mPeriodNs;
       if (steps == 0.0 && residual < 0.0) mPhaseNs = vsyncNs;
       return;
@@ -100,7 +100,7 @@ public:
       }
     }
     if (mN >= kWindow) {
-      // New window from here on, keeping the current period.
+      // New window starting here, keeping the current period.
       mFitIndex0 = mIndex;
       mFitT0 = vsyncNs;
       mSx = mSy = mSxx = mSxy = 0.0;
@@ -145,7 +145,7 @@ private:
   uint64_t mResets = 0U;
 };
 
-// Deadline of the vsync-anchored pacer: the instant closest to `deadlineNs`
+// Pacer deadline anchored to the vsync: the time closest to `deadlineNs`
 // on the grid lastVsync + k*period + offset.
 [[nodiscard]] inline int64_t SnapDeadlineToVsync(int64_t deadlineNs, int64_t lastVsyncNs,
                                                  double periodNs, double offsetNs) {
@@ -156,7 +156,7 @@ private:
 }
 
 // Lock-free publication (seqlock) of the snapshot: written by one thread,
-// read by any.
+// read by any thread.
 class VsyncClockPublisher {
 public:
   void Publish(const VsyncClockSnapshot &snapshot) {
@@ -195,11 +195,11 @@ private:
   std::atomic<uint64_t> mResets{0U};
 };
 
-// An acquire that blocked at least this long (ms) returned on a vsync.
+// An acquire that blocked for at least this long (ms) returned at a vsync.
 inline constexpr double kAcquireVsyncMinWaitMs = 1.5;
 
-// Fallback source: window acquire returns -> vsync model. Only the ones
-// that blocked (an acquire that did not wait returns at any time).
+// Fallback source: returns of the window's acquire -> vsync model. Only the
+// ones that blocked (an acquire that did not wait returns at any time).
 class AcquireVsyncFilter {
 public:
   explicit AcquireVsyncFilter(double nominalPeriodNs = 1.0e9 / 60.0)
@@ -236,17 +236,17 @@ public:
   SwitchVsyncClock &operator=(const SwitchVsyncClock &) = delete;
 
   // Opens the display and the event and starts the thread; false if it failed (the
-  // reason is kept in StartResult()).
+  // reason is in StartResult()).
   bool Start();
   void Stop();
   [[nodiscard]] bool Running() const { return mRunning.load(std::memory_order_acquire); }
   [[nodiscard]] uint32_t StartResult() const { return mStartResult; }
-  // Stage that failed (0 none; 1 vi, 2 display, 3 event).
+  // Step that failed (0 none; 1 vi, 2 display, 3 event).
   [[nodiscard]] uint32_t StartStage() const { return mStartStage; }
   [[nodiscard]] VsyncClockSnapshot Read() const { return mPublisher.Read(); }
 
-  // Fallback source (tour19): without the event, the return of the window acquire.
-  // StartAcquireFallback() enables it; ObserveAcquire() comes from the render thread
+  // Fallback source (tour19): without the event, the return of the window's acquire.
+  // StartAcquireFallback() turns it on; ObserveAcquire() comes from the render thread
   // (a single writer of the publisher, since the event thread does not exist).
   bool StartAcquireFallback() {
     if (Running()) return false;

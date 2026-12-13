@@ -1,10 +1,10 @@
 // Current clocks for logs/perf.txt: see sm3dl_switch_clocks.h.
 //
 // Why the sys-clk IPC and not clkrst/pcv: sys-clk already keeps the clocks
-// (target and measured) in a context that its overlay reads with the same command,
+// (target and measured) in a context that its overlay reads with the same command
 // GetCurrentContext; reading from there does not open a clkrst/pcv session in the app (the
 // research of 2026-10-17 says not to use clkrst in the app) and does not compete with
-// sys-clk. Without sys-clk the MHz are -1 and only the mode is recorded.
+// sys-clk. Without sys-clk the MHz values stay -1 and only the mode is recorded.
 #if defined(__SWITCH__)
 #include <switch.h>
 
@@ -49,8 +49,8 @@ const char* ProfileName(uint32_t profile) {
     return profile < 5U ? kNames[profile] : "-1";
 }
 
-// smGetService of a service that does not exist waits for the registration (sm
-// defers the request): ask Atmosphère's sm first (extension command
+// smGetService of a service that does not exist keeps waiting for the registration (sm
+// defers the request): it first asks Atmosphère's sm (extension command
 // 65100, read-only). Without Atmosphère the command fails and sys-clk is treated as
 // absent.
 bool SysClkRegistered() {
@@ -117,7 +117,7 @@ struct SysClkClient {
             versionResult = serviceDispatchOut(&Session, kSysClkCmdGetApiVersion, version);
         }
         if (R_FAILED(versionResult) || version == 0U) {
-            // API 0 had a different context: do not risk reading it.
+            // API 0 had a different context: does not risk reading it.
             Close();
             return false;
         }
@@ -160,10 +160,10 @@ std::string ReadClocks() {
             profile = ProfileName(context.Profile);
             enabled = context.Enabled != 0 ? 1 : 0;
         } else {
-            gSysClk.Close(); // sys-clk exited: reopen later
+            gSysClk.Close(); // sys-clk exited: reopens later
         }
     }
-    // Values kept by libnx from the applet messages: no IPC.
+    // Values stored by libnx from the applet messages: no IPC.
     const char* operation = "-1";
     switch (appletGetOperationMode()) {
     case AppletOperationMode_Handheld: operation = "handheld"; break;
@@ -187,8 +187,8 @@ std::string ReadClocks() {
     return text.str();
 }
 
-// The sys-clk IPC on its own thread: p6w (Oct 26) stalled for 3.4 s in
-// GetCurrentContext on the game thread (hung for 4.4 s). The game only reads the last
+// The sys-clk IPC on a dedicated thread: p6w (26/10) was stopped for 3.4 s in
+// GetCurrentContext on the game thread (it hung for 4.4 s). The game only reads the last
 // result and requests the next one; it never waits for sys-clk.
 struct ClockReader {
     std::mutex Mutex;
@@ -219,7 +219,7 @@ std::string SwitchClockPerfSummary() {
     static ClockReader* reader = [] {
         // Never destroyed (the thread lives until the end of the process). No detach():
         // pthread_detach does not exist in the devkitA64 newlib and the std::system_error
-        // ("Function not implemented") brought down p6x on the first perf.
+        // ("Function not implemented") crashed p6x on the first perf.
         auto* created = new ClockReader();
         created->Thread = std::thread([created] { created->Loop(); });
         return created;
@@ -233,7 +233,7 @@ std::string SwitchClockPerfSummary() {
         reader->Requested = true;
     }
     reader->Wake.notify_one();
-    // clk_busy=1: the previous read has not returned yet (sys-clk is slow).
+    // clk_busy=1: the previous reading has not come back yet (sys-clk is slow).
     return text + (busy ? " clk_busy=1" : " clk_busy=0");
 }
 

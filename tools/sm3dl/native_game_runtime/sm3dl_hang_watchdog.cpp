@@ -95,7 +95,7 @@ StallTracker::Result StallTracker::Observe(const Observation& observation) noexc
     const uint64_t now = observation.NowMilliseconds;
     const bool resumed = mStarted && now - mLastObservation > mPolicy.SuspendGapMilliseconds;
     if (!mStarted || !observation.Active || resumed || now < mLastObservation) {
-        // Start, out of focus or return from a suspension: no stall counts.
+        // Start, out of focus or return from a suspend: no stalled time counts.
         for (size_t index = 0; index < kThreads; ++index) {
             mLastProgress[index] = observation.Progress[index];
             mLastChange[index] = now;
@@ -120,7 +120,7 @@ StallTracker::Result StallTracker::Observe(const Observation& observation) noexc
         }
     }
     if (mReported) {
-        // Recovered when every thread that was stalled in the report moved.
+        // Recovered when every thread that was stalled in the report has made progress.
         for (size_t index = 0; index < kThreads; ++index) {
             if ((mReportedMask & (1U << index)) != 0U &&
                 observation.Progress[index] == mProgressAtReport[index]) {
@@ -230,7 +230,7 @@ void AppendCode(Text& text, uint64_t address) {
 
 // ---- state of a thread ---------------------------------------------------------
 
-// Frame pointer chain and stack scan for code addresses.
+// Frame pointer chain and stack scan looking for code addresses.
 struct FrameTrace {
     uint64_t Chain[16] = {};
     size_t ChainCount = 0U;
@@ -295,7 +295,7 @@ void AppendThreadContext(Text& text, Handle handle) {
     }
     ThreadContext context{};
     result = svcGetThreadContext3(&context, handle);
-    // Read while the thread is stopped; it resumes right after.
+    // Read with the thread paused; it runs again right after.
     FrameTrace trace;
     if (R_SUCCEEDED(result)) trace.Collect(context.fp, context.sp);
     svcSetThreadActivity(handle, ThreadActivity_Runnable);
@@ -342,7 +342,7 @@ void AppendThreads(Text& text, const StallTracker::Result* verdict) {
         AppendThreadContext(text, handle);
     }
     // The other registered threads (service: Mesa, spdlog, loaders...):
-    // whoever holds a lock the game is waiting on appears here.
+    // a thread that holds a lock the game is waiting for appears here.
     uint32_t handles[kMaximumThreads];
     SwitchThreadRole roles[kMaximumThreads];
     const size_t count = SnapshotSwitchThreads(handles, roles, kMaximumThreads);
@@ -427,7 +427,7 @@ bool AppendToFile(const char* data, size_t size) noexcept {
     return R_SUCCEEDED(result);
 }
 
-// Exclusion of the report buffer; waits up to ~1 s for the other writer.
+// Exclusive access to the report buffer; waits up to ~1 s for the other writer.
 bool AcquireWriter() noexcept {
     for (int attempt = 0; attempt < 100; ++attempt) {
         bool expected = false;
@@ -474,7 +474,7 @@ bool InFocus() noexcept {
 void WatchdogLoop() {
     StallTracker tracker;
     while (!gStop.load(std::memory_order_acquire)) {
-        // ~1 s, in slices, so Stop does not wait.
+        // ~1 s, in slices, so that Stop does not wait.
         for (int slice = 0; slice < 10 && !gStop.load(std::memory_order_acquire); ++slice) {
             svcSleepThread(100'000'000LL);
         }
@@ -486,8 +486,8 @@ void WatchdogLoop() {
             const Slot& slot = gSlots[index];
             const bool bound = slot.Bound.load(std::memory_order_acquire) != 0U;
             // Watched: the game and the render thread (the others only appear in the
-            // report). An idle render thread (no command in the queue) is not
-            // stuck: it is waiting for the game.
+            // report). The render thread when idle (no command in the queue) is not
+            // hung: it is waiting for the game.
             const bool renderIdle =
                 index == static_cast<size_t>(Thread::Render) &&
                 slot.CurrentStage.load(std::memory_order_relaxed) ==

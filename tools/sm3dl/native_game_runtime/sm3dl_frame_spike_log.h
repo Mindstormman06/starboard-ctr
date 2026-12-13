@@ -1,26 +1,26 @@
 #pragma once
 
-// Spike measurement (logs/spikes.txt; config/frame_spikes or config/gpu_timing).
+// Per-spike measurement (logs/spikes.txt; config/frame_spikes or config/gpu_timing).
 //
-// Window averages hide what matters for smoothness: the Switch has no
-// VRR, and a frame that misses the vsync leaves the previous image on screen for one more
-// refresh of 16.7 ms. Here each presented frame becomes a sample (POD, no
-// allocation); only the ones that missed the vsync enter a fixed-size SPSC ring
-// (producer: render thread; consumer: the perf.txt window on the game
-// thread, which formats in a batch and sends to the AsyncLineWriter).
+// Window averages hide what matters for smoothness: the Switch has no VRR,
+// and a frame that misses the vsync leaves the previous image on screen for one
+// more 16.7 ms refresh. Here each presented frame becomes one sample (POD, no
+// allocation); only the frames that missed the vsync go into a fixed-size SPSC
+// ring buffer (producer: render thread; consumer: the perf.txt window on the
+// game thread, which formats them in a batch and sends them to the AsyncLineWriter).
 //
 // Refreshes of a frame = refreshes between the previous image and this one (1 = on
-// time; 2 = the previous one stayed one refresh longer, this frame missed the vsync).
+// time; 2 = the previous image stayed one extra refresh, this frame missed the vsync).
 // With the vsync clock (sm3dl_vsync_clock.h) it uses the FIFO latch model:
-// the buffer delivered at t appears at the first vsync after t and never before
-// the vsync following the one of the previous buffer (swapchain queue). Without it,
+// the buffer delivered at t appears on the first vsync after t and never before
+// the vsync that follows the previous buffer's vsync (swapchain queue). Without it,
 // it rounds the interval between swaps by the nominal period.
 //
-// Stage at fault (missed_by_stage_*): guest = the busy time of the game thread exceeded
-// the budget (expected refreshes x period); render = the busy time of the render thread
-// (without the waits) exceeded it; gpu = the last GPU result exceeded it;
-// pacer = nothing exceeded it (pacer phase/drift, swapchain wait, waking up
-// late). The order is this one: the first stage over budget is the one at fault.
+// Blamed stage (missed_by_stage_*): guest = the busy time of the game thread went
+// over the budget (expected refreshes x period); render = the busy time of the
+// render thread (without the waits) went over; gpu = the last GPU result went over;
+// pacer = nothing went over (pacer phase/drift, swapchain wait, late
+// wake-up). The order is this one: the first stage that overflowed gets the blame.
 
 #include <algorithm>
 #include <array>
@@ -69,11 +69,11 @@ inline constexpr std::array<const char *, 7> kSpikeContextNames{
     "load", "tex", "shader", "program", "gl_oom", "evict", "drs"};
 
 struct FrameSpikeSample {
-  uint64_t HostFrame = 0U;  // host frame presented (render thread series)
+  uint64_t HostFrame = 0U;  // presented host frame (render thread series)
   uint64_t GuestFrame = 0U; // game frames completed up to this one
   double TimeSeconds = 0.0; // end of the swap, monotonic clock
   SpikeFrameKind Kind = SpikeFrameKind::Hold;
-  uint8_t Expected = 1U;  // expected refreshes (2: locked-30 step)
+  uint8_t Expected = 1U;  // expected refreshes (2: step of the locked 30)
   uint8_t Refreshes = 1U; // measured
   uint8_t TopStage = 0xFFU; // most expensive GlPerf::Stage on the CPU (0xFF: no glperf)
   uint16_t Context = 0U;
@@ -85,7 +85,7 @@ struct FrameSpikeSample {
   float RenderBusyMs = 0.0F;  // render thread working on the frame
   float RenderWaitMs = 0.0F;  // render thread waiting for the swapchain (acquire)
   float PacerWaitMs = 0.0F;   // pacer wait before the swap
-  float GpuMs = 0.0F;         // last GPU result (lags 1-3 frames; 0 = none)
+  float GpuMs = 0.0F;         // last GPU result (1-3 frames late; 0 = none)
   float TopStageMs = 0.0F;
   float SwapMs = 0.0F;        // swap (eglSwapBuffers)
   // deko3d (p6o): parts of the swap on the render thread (Fast::Deko3dLastSwapTimes).
@@ -113,8 +113,8 @@ struct FrameSpikeRecord {
   return SpikeStage::Pacer;
 }
 
-// Refreshes of each presented frame (see the top). Times in ns on the same
-// vsync clock.
+// Refreshes of each presented frame (see the top of the file). Times in ns on the
+// same clock as the vsync.
 class SpikeRefreshCounter {
 public:
   // vsyncValid: lastVsyncNs/periodNs come from the vsync clock.
@@ -122,7 +122,7 @@ public:
                    double periodNs, double nominalPeriodNs) {
     double refreshes = 1.0;
     if (vsyncValid && periodNs > 0.0) {
-      // First vsync after the swap; with a queue, the one following the previous one's.
+      // First vsync after the swap; with a queue, the one after the previous frame's.
       const double since = static_cast<double>(presentNs - lastVsyncNs);
       double latch = static_cast<double>(lastVsyncNs) +
                      (std::floor(since / periodNs) + 1.0) * periodNs;
@@ -156,8 +156,8 @@ private:
   double mPreviousLatchNs = 0.0;
 };
 
-// Fixed-size SPSC ring: Push only on the render thread, Drain only on the
-// consumer. Full: discards and counts.
+// Fixed-size SPSC ring buffer: Push only on the render thread, Drain only on the
+// consumer. When full: drops and counts.
 template <size_t Capacity> class FrameSpikeRing {
   static_assert((Capacity & (Capacity - 1U)) == 0U, "power of 2");
 
@@ -191,8 +191,8 @@ private:
   std::atomic<uint64_t> mDropped{0U};
 };
 
-// Accumulated totals (written by the render thread, read by the
-// perf.txt window): missed refreshes and frames that missed, by stage at fault.
+// Accumulated totals (written by the render thread, read by the perf.txt
+// window): missed refreshes and frames that missed, per blamed stage.
 struct FrameSpikeTotals {
   std::atomic<uint64_t> Presents{0U};
   std::atomic<uint64_t> MissedFrames{0U};
@@ -220,7 +220,7 @@ inline void AddOwner(std::atomic<uint64_t> &counter, uint64_t value) {
 }
 
 // One sample per presented frame (render thread). Returns true when the
-// frame missed the vsync (and went into the ring).
+// frame missed the vsync (and went into the ring buffer).
 template <size_t Capacity>
 bool ObserveFrameSpike(const FrameSpikeSample &sample, double periodMs,
                        FrameSpikeTotals &totals, FrameSpikeRing<Capacity> &ring) {

@@ -129,7 +129,7 @@ void TestRendererConfigSelection() {
   Require(!Deko3dRendererConfigSelects("opengl\ndeko3d"), "only the first line counts (opengl)");
   Require(Deko3dRendererConfigSelects("deko3d2"), "an unknown name = deko3d (the default)");
   Require(Deko3dRendererConfigSelects("\nopengl"), "an empty first line = deko3d");
-  // Outside the Switch it never selects (the file is not even read).
+  // Off the Switch it never selects (the file is not even read).
   Require(!Fast::Deko3dRendererSelected(), "host: always GL");
 
   // Multi-title Switch root directory hook (starboard-ctr).
@@ -165,7 +165,7 @@ void TestShaderPack() {
   using namespace Fast::Deko3d;
   // Same vector as tools/sm3dl/deko3d_shader_pack.py --selftest.
   Require(ShaderTextKey(ShaderStage::Fragment, "abc") == 0x593522965D44E8B2ULL,
-          "FNV key equal to that of the pack tool");
+          "FNV key equal to the pack tool's key");
   Require(ShaderTextKey(ShaderStage::Vertex, "abc") != ShaderTextKey(ShaderStage::Fragment, "abc"),
           "the stage is part of the key");
   ShaderPackIndex index;
@@ -176,18 +176,18 @@ void TestShaderPack() {
   const auto blob = index.Find(20, &stage);
   Require(blob.size() == 8 && blob[4] == 0x42 && stage == ShaderStage::Fragment, "finds entry 20");
   Require(index.Find(15).empty(), "missing key");
-  Require(!index.Parse(MakePack(20, 10), &error) && index.Count() == 0, "out of order fails");
+  Require(!index.Parse(MakePack(20, 10), &error) && index.Count() == 0, "out of order is rejected");
   auto bad = MakePack(10, 20);
   Put32(bad, 72, 0);
-  Require(!index.Parse(bad, &error), "blob without DKSH fails");
+  Require(!index.Parse(bad, &error), "blob without DKSH is rejected");
   auto shortPack = MakePack(10, 20);
   shortPack.resize(70);
-  Require(!index.Parse(shortPack, &error), "blob past the end fails");
-  Require(!index.Parse({}, &error), "empty fails");
+  Require(!index.Parse(shortPack, &error), "blob past the end is rejected");
+  Require(!index.Parse({}, &error), "empty is rejected");
 }
 
 // p6f on the console: lighting shaders with 4096 bytes of scratch and the queue with the
-// default of 2048 brought the GPU down when leaving Link's house.
+// default of 2048 crashed the GPU when leaving Link's house.
 void TestCompiledCacheStamp() {
   // Stages compiled on the console by another shader compiler are removed once.
   namespace fs = std::filesystem;
@@ -263,14 +263,14 @@ void TestDkshScratch() {
     Require(!DkshLayoutValid(bad), "DKSH layout: implausible program count");
   }
   Require(kPerWarpScratchBytes >= 4096U && kPerWarpScratchBytes % 0x200U == 0U,
-          "the queue covers the pack shaders (multiple of 0x200)");
+          "the queue covers the pack's shaders (multiple of 0x200)");
   Put32(dksh, 20, 0);
-  Require(!DkshPerWarpScratchBytes(dksh).has_value(), "no programs fails");
+  Require(!DkshPerWarpScratchBytes(dksh).has_value(), "no programs is rejected");
   Put32(dksh, 20, 1);
   Put32(dksh, 16, 0x50);
-  Require(!DkshPerWarpScratchBytes(dksh).has_value(), "header past the end fails");
+  Require(!DkshPerWarpScratchBytes(dksh).has_value(), "header past the end is rejected");
   Put32(dksh, 0, 0);
-  Require(!DkshPerWarpScratchBytes(dksh).has_value(), "without DKSH fails");
+  Require(!DkshPerWarpScratchBytes(dksh).has_value(), "no DKSH is rejected");
 }
 
 // p6d-p6j: the bind of the 16 vertex buffers wrote past the command block
@@ -278,17 +278,17 @@ void TestDkshScratch() {
 // overwrote it: "GPU rejected command list" when leaving Link's house.
 void TestCommandGuard() {
   using namespace Fast::Deko3d;
-  Require(DekoBindVtxBuffersOverrunWords(kPicaVertexAttributeCount) == 16U, "16 buffers overrun 16 words");
-  Require(kCommandGuardBytes >= 16U * 4U && kCommandGuardBytes % 4U == 0U, "the margin covers the overrun");
+  Require(DekoBindVtxBuffersOverrunWords(kPicaVertexAttributeCount) == 16U, "16 buffers overflow by 16 words");
+  Require(kCommandGuardBytes >= 16U * 4U && kCommandGuardBytes % 4U == 0U, "the slack covers the overflow");
 }
 
 void TestProgramPick() {
   using namespace Fast::Deko3d;
-  Require(PickPicaProgram(true, true, true) == PicaProgramPick::Specialized, "specialized beats the uber");
+  Require(PickPicaProgram(true, true, true) == PicaProgramPick::Specialized, "specialized wins over uber");
   Require(PickPicaProgram(true, true, false) == PicaProgramPick::Specialized, "specialized without uber");
   Require(PickPicaProgram(true, false, true) == PicaProgramPick::Uber, "specialized missing: uber");
-  Require(PickPicaProgram(true, false, false) == PicaProgramPick::NoFragment, "no fragment at all: skip");
-  Require(PickPicaProgram(false, true, true) == PicaProgramPick::NoVertex, "no vertex: skip even with a fragment");
+  Require(PickPicaProgram(true, false, false) == PicaProgramPick::NoFragment, "no fragment at all: skips");
+  Require(PickPicaProgram(false, true, true) == PicaProgramPick::NoVertex, "no vertex: skips even with fragment");
   PicaProgramPickCounters counters;
   counters.Count(PicaProgramPick::Uber);
   counters.Count(PicaProgramPick::Uber);
@@ -296,9 +296,9 @@ void TestProgramPick() {
   Require(counters.Uber == 2 && counters.NoVertex == 1 && counters.Specialized == 0, "counters per pick");
 }
 
-// Draw regression: each text is translated/looked up in the pack only once
-// per identity, including when it is missing (otherwise each draw without DKSH would redo the
-// translation of ~31 KB on the render thread).
+// Drawing regression: each text is translated/looked up in the pack only once
+// per identity, also when it is missing (otherwise each draw without DKSH would redo
+// the ~31 KB translation on the render thread).
 void TestStageCacheResolvesOnce() {
   using namespace Fast::Deko3d;
   struct FakeShader {
@@ -330,9 +330,9 @@ void TestStageCacheResolvesOnce() {
       return {&shaderB, 512U};
     });
     Require(a.Shader == &shader && a.UsedUniformBytes == static_cast<size_t>(-1),
-            "L1 collision keeps the original entry");
+            "L1 collision preserves the original entry");
     Require(b.Shader == &shaderB && b.UsedUniformBytes == 512U,
-            "L1 collision returns the colliding entry");
+            "L1 collision returns the collided entry");
   }
   Require(calls == 3 && cache.Resolutions() == 3 && cache.Size() == 3,
           "L1 collision resolves the new identity once");
@@ -343,11 +343,11 @@ void TestStageCacheResolvesOnce() {
     return {&shaderB, 384U};
   });
   Require(calls == 4 && trimmed.Shader == &shaderB && trimmed.UsedUniformBytes == 384U,
-          "Clear invalidates L1 and stores a new uniforms prefix per stage");
+          "Clear invalidates L1 and stores a new uniform prefix per stage");
 }
 
 // Package 4: the same rules as the GL backend (ToPicaGlWrap, PicaGlMinFilter,
-// LOD range) so that deko3d samples the same.
+// LOD range) so that deko3d samples the same way.
 void TestSamplerAndTextureKeys() {
   using namespace Fast::Deko3d;
   Require(MapPicaWrap(0) == PicaWrap::ClampToEdge, "wrap 0 = clamp to edge");
@@ -368,9 +368,9 @@ void TestSamplerAndTextureKeys() {
   view.NativeWrapT = 3;
   view.LodBiasRaw = -128;
   auto key = MakePicaSamplerKey(view, 4);
-  Require(key.Mip == PicaMipFilter::Linear, "linear mip with chain");
+  Require(key.Mip == PicaMipFilter::Linear, "linear mip with a chain");
   Require(key.MaxLevel == 3, "MAX_LEVEL limited to the uploaded chain (min(7, 4-1))");
-  Require(key.MinLevel == 3, "BASE_LEVEL does not exceed MAX_LEVEL");
+  Require(key.MinLevel == 3, "BASE_LEVEL does not go past MAX_LEVEL");
   Require(key.WrapS == PicaWrap::Repeat && key.WrapT == PicaWrap::MirroredRepeat && key.LodBiasRaw == -128,
           "wrap and bias");
   Require(MakePicaSamplerKey(view, 1).Mip == PicaMipFilter::None, "no mip: mip filter off");
@@ -379,7 +379,7 @@ void TestSamplerAndTextureKeys() {
   nearestUi.MagLinear = false;
   const auto sameSizePack = MakePicaReplacementSamplerKey(nearestUi, 128, 64);
   Require(!sameSizePack.MinLinear && !sameSizePack.MagLinear && sameSizePack.Mip == PicaMipFilter::None,
-          "1:1 replacement keeps Nearest");
+          "1:1 replacement preserves Nearest");
   const auto hdPack = MakePicaReplacementSamplerKey(nearestUi, 512, 256);
   Require(hdPack.MinLinear && hdPack.MagLinear && hdPack.Mip == PicaMipFilter::None,
           "HD replacement promotes Nearest to Linear");
@@ -450,12 +450,12 @@ void TestMipPlanAndSlots() {
   Require(PlanPicaRgba8Mips(0, 8, 1, 256, mips) == 0 && PlanPicaRgba8Mips(8, 8, 17, 256, mips) == 0,
           "empty/too long chain = 0");
   DescriptorSlots<4> slots(2);
-  Require(slots.Allocate() == 2 && slots.Allocate() == 3, "reserved ones skipped");
+  Require(slots.Allocate() == 2 && slots.Allocate() == 3, "reserved slots skipped");
   Require(slots.Allocate() == 4, "full returns the capacity");
   slots.Free(2);
   Require(slots.Live() == 3 && slots.Allocate() == 2, "free slot reused");
   slots.Free(9);
-  Require(slots.Live() == 4, "slot out of range ignored");
+  Require(slots.Live() == 4, "out-of-range slot ignored");
 }
 
 void TestTileHeight() {
@@ -489,25 +489,25 @@ void TestVertexPlan() {
   Require(plan.Attributes[0].Kind == PicaAttributeKind::Float && plan.Attributes[0].Components == 3,
           "position float x3");
   Require(plan.Attributes[5].Kind == PicaAttributeKind::SignedShort && plan.Attributes[5].Binding == 3,
-          "attribute 5 on binding 3");
-  // Draw regression: a missing attribute reads (0,0,0,1) like a disabled GL array.
+          "attribute 5 in binding 3");
+  // Drawing regression: a missing attribute reads (0,0,0,1) like a disabled GL array.
   Require(plan.Attributes[1].Kind == PicaAttributeKind::Constant &&
               plan.Attributes[1].Binding == kPicaConstantVertexBinding, "missing = constant buffer");
   Require(plan.AttributeMask == 0x21 && plan.BindingMask == 0x9, "masks");
   Require(plan.CompactConstantBinding == 4 && plan.ActiveBufferCount == 5,
-          "compact constant slot right after the largest binding used");
+          "compact constant slot right after the highest binding used");
   const PicaVertexBindingView singleBinding[] = {{0, 12, false, a}};
   const PicaVertexAttributeView singleAttr[] = {{0, 0, PicaVertexFormat::Float, 3, 0}};
   PicaVertexPlan compactPlan;
   Require(PlanPicaVertices(singleBinding, singleAttr, compactPlan) && compactPlan.CompactConstantBinding == 1 &&
               compactPlan.ActiveBufferCount == 2,
-          "a single binding enables only 2 VBO slots instead of 16");
+          "a single binding binds only 2 VBO slots instead of 16");
   const PicaVertexAttributeView orphan[] = {{2, 7, PicaVertexFormat::Float, 4, 0}};
-  Require(!PlanPicaVertices(bindings, orphan, plan) && plan.Error != nullptr, "attribute without binding fails");
+  Require(!PlanPicaVertices(bindings, orphan, plan) && plan.Error != nullptr, "attribute without binding is rejected");
   const PicaVertexBindingView reserved[] = {{15, 4, false, a}};
   Require(!PlanPicaVertices(reserved, {}, plan), "binding 15 belongs to the constant buffer");
   const PicaVertexAttributeView five[] = {{0, 0, PicaVertexFormat::Float, 5, 0}};
-  Require(!PlanPicaVertices(bindings, five, plan), "5 components fails");
+  Require(!PlanPicaVertices(bindings, five, plan), "5 components is rejected");
   Require(PicaUniformBindBytes(1) == 256 && PicaUniformBindBytes(256) == 256 && PicaUniformBindBytes(6112) == 6144 &&
               PicaUniformBindBytes(1 << 20) == 0x10000, "UBO size aligned and limited to 64 KiB");
 }
@@ -522,7 +522,7 @@ void TestSlabPool() {
   const auto c = pool.TryAllocate(2048U, 256U);
   Require(a.Valid() && a.Offset == 0U && b.Valid() && b.Offset == 512U && c.Valid() && c.Offset == 1536U,
           "sub-allocates with alignment");
-  Require(pool.LiveBytes() == 500U + 1024U + 2048U, "live bytes added up");
+  Require(pool.LiveBytes() == 500U + 1024U + 2048U, "live bytes summed");
   // Free out of order (b, c, a) must coalesce the entire 4096-byte slab back into one block.
   pool.Free(b);
   pool.Free(c);
@@ -549,14 +549,14 @@ bool Deko3dRendererSelected() { return false; }
 void TestPipelineEnums() {
   using namespace Fast::Deko3d;
   using C = Fast::Renderer3ds::PicaCompareFunction;
-  // Values of deko3d.h (DkCompareOp_*): Never=1 ... Always=8.
+  // Values from deko3d.h (DkCompareOp_*): Never=1 ... Always=8.
   Require(DekoCompareOp(C::Never) == 1 && DekoCompareOp(C::Less) == 2 && DekoCompareOp(C::Equal) == 3 &&
               DekoCompareOp(C::LessOrEqual) == 4 && DekoCompareOp(C::Greater) == 5 &&
               DekoCompareOp(C::NotEqual) == 6 && DekoCompareOp(C::GreaterOrEqual) == 7 &&
               DekoCompareOp(C::Always) == 8,
-          "comparisons at the DkCompareOp value");
+          "comparisons at the DkCompareOp values");
   using L = Fast::Renderer3ds::PicaLogicOperation;
-  // The PICA order is not that of GL/deko3d: Set (PICA 4) is DkLogicOp_Set 15.
+  // The PICA order is not the GL/deko3d order: Set (PICA 4) is DkLogicOp_Set 15.
   Require(DekoLogicOp(L::Copy) == kDekoLogicOpCopy && DekoLogicOp(L::Set) == 15 && DekoLogicOp(L::Xor) == 6 &&
               DekoLogicOp(L::Invert) == 10 && DekoLogicOp(L::NoOp) == 5 && DekoLogicOp(L::Nand) == 14 &&
               DekoLogicOp(L::CopyInverted) == 12 && DekoLogicOp(L::AndInverted) == 4,
@@ -564,7 +564,7 @@ void TestPipelineEnums() {
   using F = Fast::Renderer3ds::NativeBlendFactor;
   Require(DekoBlendFactor(F::DestColor) == 9 && DekoBlendFactor(F::SourceAlpha) == 5 &&
               DekoBlendFactor(F::OneMinusConstantAlpha) == (4 | 0x20) && DekoBlendFactor(F::SourceAlphaSaturate) == 11,
-          "blend factors at the DkBlendFactor value");
+          "blend factors at the DkBlendFactor values");
   using T = Fast::Renderer3ds::PicaTopology;
   Require(DekoPrimitive(T::TriangleList) == 4 && DekoPrimitive(T::GeometryShader) == 4 &&
               DekoPrimitive(T::TriangleStrip) == 5 && DekoPrimitive(T::TriangleFan) == 6,
@@ -616,7 +616,7 @@ void TestPipelineEnums() {
   }
   blend.SourceRgb = Fast::Renderer3ds::NativeBlendFactor::ConstantAlpha;
   const auto constantBlend = PlanPicaOutputMerger(blend, L::Copy, 0xFU);
-  Require(constantBlend.BlendEnable && constantBlend.UsesConstantColor, "detects use of constant color");
+  Require(constantBlend.BlendEnable && constantBlend.UsesConstantColor, "detects use of the constant color");
   blend.Enabled = false;
   const auto noop = PlanPicaOutputMerger(blend, L::NoOp, 0xFU);
   Require(!noop.BlendEnable && noop.ColorMask == 0U && noop.LogicOp == kDekoLogicOpCopy,
@@ -629,7 +629,7 @@ void TestCullPlan() {
   Require(!PlanPicaCull(M::KeepAll, false, false).Enabled, "KeepAll without cull");
   // Origin at the top (like Vulkan): the face winding is inverted relative to GL.
   const auto ccw = PlanPicaCull(M::KeepCounterClockwise, false, false);
-  Require(ccw.Enabled && !ccw.CullFront && !ccw.FrontCcw, "KeepCCW -> front CW, back cull");
+  Require(ccw.Enabled && !ccw.CullFront && !ccw.FrontCcw, "KeepCCW -> front CW, cull back");
   const auto cw = PlanPicaCull(M::KeepClockwise, true, false);
   Require(cw.Enabled && cw.CullFront && cw.FrontCcw, "inverted framebuffer culls the front");
   Require(PlanPicaCull(M::KeepCounterClockwise, false, true).FrontCcw, "config/deko3d_cull_invert goes back to GL");
@@ -641,9 +641,9 @@ void TestTargetsAndRects() {
               kTopScreenPhysicalHeight == Fast::Sm3dl::kNativeTopScreenPhysicalHeight,
           "top screen = the GL one");
   const auto top = PlanPicaTargetExtent(480, 400, 2.0F, 1.0666F, 480, 400);
-  Require(top.Width == 960 && top.Wide && top.Height == 853 && top.ScaleY > 2.13F, "widened top target");
+  Require(top.Width == 960 && top.Wide && top.Height == 853 && top.ScaleY > 2.13F, "top target widened");
   const auto bottom = PlanPicaTargetExtent(320, 240, 2.0F, 1.0666F, 480, 400);
-  Require(bottom.Width == 640 && bottom.Height == 480 && !bottom.Wide, "other targets do not widen");
+  Require(bottom.Width == 640 && bottom.Height == 480 && !bottom.Wide, "other targets are not widened");
   Require(!PlanPicaTargetExtent(480, 400, 3.0F, 1.0F, 480, 400).Wide, "widescreen off");
   Require(ScaledEdge(7, 1.5F) == 11 && ScaledExtent(0, 2.0F) == 0 && ScaledExtent(1, 0.1F) == 1,
           "edges equal to those of PicaGlScale");
@@ -651,14 +651,14 @@ void TestTargetsAndRects() {
   Require(viewport == PicaRect{20, 0, 480, 800}, "viewport truncates and scales both edges");
   Require(PlanPicaScissor(3, 5, 6, 14, 6, 2.0F, 960, 800) == PicaRect{10, 12, 20, 2}, "inclusive scissor");
   Require(PlanPicaScissor(0, 5, 6, 14, 6, 2.0F, 960, 800) == PicaRect{0, 0, 960, 800}, "no scissor = target");
-  Require(PlanPicaScissor(3, 9, 0, 3, 0, 1.0F, 64, 64).Width == 0, "reversed scissor empty");
-  Require(ClipPicaRect({-4, 10, 20, 100}, 64, 64) == PicaRect{0, 10, 16, 54}, "clip to the target");
+  Require(PlanPicaScissor(3, 9, 0, 3, 0, 1.0F, 64, 64).Width == 0, "inverted scissor is empty");
+  Require(ClipPicaRect({-4, 10, 20, 100}, 64, 64) == PicaRect{0, 10, 16, 54}, "clipped to the target");
   Require(ClipPicaRect({70, 0, 5, 5}, 64, 64) == PicaRect{}, "outside the target = empty");
   PicaTargetKey a{1, 0x18000000, 0x18100000, 240, 400, 0, 3};
   PicaTargetKey b = a;
   Require(a == b && PicaTargetKeyHash{}(a) == PicaTargetKeyHash{}(b), "equal key");
   b.DepthFormat = 2;
-  Require(!(a == b), "depth format differentiates");
+  Require(!(a == b), "depth format makes a difference");
 }
 
 void TestFills() {
@@ -700,20 +700,20 @@ void TestTransferAndScanout() {
   transfer.OutputWidth = 120;
   plan = PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800);
   Require(plan.Valid && plan.Linear && plan.OutputWidth == 120 && plan.SourceWidth == 480 && plan.AllocWidth == 240,
-          "2:1 linear reads double");
+          "2:1 linear reads twice as much");
   transfer.Flags = 8U;
-  Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "unsupported mode rejects");
+  Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "unsupported mode is rejected");
   transfer.Flags = 0;
   transfer.InputWidth = 300;
-  Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "larger than the source rejects");
+  Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "larger than the source is rejected");
   // Flip: non-linear input without dont-swizzle and without bit 0 = flipped (GL).
   transfer.InputWidth = 240;
   transfer.OutputWidth = 240;
   Require(PlanPicaTransfer(transfer, 240, 400, 1.0F, 1.0F, 240, 400).Flip, "default flip as in GL");
   transfer.Flags = 1U;
   Require(!PlanPicaTransfer(transfer, 240, 400, 1.0F, 1.0F, 240, 400).Flip, "bit 0 undoes the flip");
-  // Dynamic resolution (p6m): target allocated at 3x drawn at 2x - the display image
-  // stays at the allocation size and the content is the 2x corner.
+  // Dynamic resolution (p6m): target allocated at 3x, drawn at 2x — the display
+  // image keeps the allocation size and the content is the 2x corner.
   transfer.Flags = 0;
   plan = PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800, 3.0F, 3.0F);
   Require(plan.Valid && plan.AllocWidth == 720 && plan.AllocHeight == 1200 && plan.ContentWidth == 480 &&
@@ -722,9 +722,9 @@ void TestTransferAndScanout() {
   Require(CanDirectScanoutPicaTransfer(true, true, plan, 720, 1200),
           "DRS: direct scanout accepts a 1:1 sub-rectangle");
   Require(!CanDirectScanoutPicaTransfer(false, true, plan, 720, 1200),
-          "DRS: config/deko3d_direct_scanout 0 desliga");
+          "DRS: config/deko3d_direct_scanout 0 turns it off");
   Require(!CanDirectScanoutPicaTransfer(true, true, plan, 480, 800),
-          "DRS: mismatched allocation rejects direct scanout");
+          "DRS: a different allocation rejects direct scanout");
   const auto drsUv = PlanPicaScanoutUv(true, plan.ContentWidth, plan.ContentHeight, plan.AllocWidth, plan.AllocHeight);
   Require(drsUv.Flip == 1.0F && drsUv.ScaleU == 480.0F / 720.0F && drsUv.ScaleV == 800.0F / 1200.0F &&
               drsUv.MaxU == 479.5F / 720.0F && drsUv.MaxV == 799.5F / 1200.0F,
@@ -738,7 +738,7 @@ void TestTransferAndScanout() {
   transfer.OutputWidth = 240;
   plan = PlanPicaTransfer(transfer, 240, 400, 3.0F, 3.0F, 720, 1200);
   Require(plan.AllocWidth == plan.ContentWidth && plan.AllocHeight == plan.ContentHeight, "no DRS: content = allocation");
-  Require(CanDirectScanoutPicaTransfer(true, true, plan, 720, 1200), "no DRS: direct scanout 1:1");
+  Require(CanDirectScanoutPicaTransfer(true, true, plan, 720, 1200), "no DRS: 1:1 direct scanout");
   // Top screen 400x240 presented at 1280x720: 5:3 with bars.
   const auto placement = PlanPicaScanout(240, 400, 800, 2.0F, 1280, 720);
   Require(placement.Viewport == PicaRect{40, 0, 1200, 720} && !placement.CoversWindow, "5:3 centered");
@@ -750,14 +750,14 @@ void TestTransferAndScanout() {
 void TestLogSchedule() {
   // Lines that show whether p5 reached the console (24/10: the log did not say
   // which NRO it came from nor whether PICA reached the backend before frame 1800).
-  // 25/10: the tag changed to p5c without updating this test. Only the form is
-  // checked (pN...), not the value of each build.
+  // 25/10: the tag changed to p5c without this test being updated. Only the form
+  // is checked (pN...), not the value of each build.
   const std::string_view tag(Fast::kDeko3dBuildTag);
   Require(tag.size() >= 2U && tag[0] == 'p' && tag[1] >= '0' && tag[1] <= '9', "build tag at the top of the log");
   Require(Fast::Deko3dFrameLogDue(1) && Fast::Deko3dFrameLogDue(60) && Fast::Deko3dFrameLogDue(300) &&
               Fast::Deko3dFrameLogDue(1800) && Fast::Deko3dFrameLogDue(7200) && !Fast::Deko3dFrameLogDue(61) &&
               !Fast::Deko3dFrameLogDue(0),
-          "frames with log");
+          "frames with a log");
   Require(Fast::Deko3dPicaLogDue(300) && Fast::Deko3dPicaLogDue(1800) && Fast::Deko3dPicaLogDue(3600) &&
               !Fast::Deko3dPicaLogDue(60) && !Fast::Deko3dPicaLogDue(0),
           "PICA counters early (300) and every 1800");
@@ -779,19 +779,19 @@ void TestUiPlan() {
   Require(ClassifyUiVertices(2U * 3U * 8U, 2U) == UiVertexLayout::Solid, "solid: xyzw + rgba");
   Require(ClassifyUiVertices(2U * 3U * 10U, 2U) == UiVertexLayout::Textured, "textured: xyzw + uv + rgba");
   Require(ClassifyUiVertices(2U * 3U * 9U, 2U) == UiVertexLayout::Unsupported, "another layout is refused");
-  Require(ClassifyUiVertices(0U, 0U) == UiVertexLayout::Unsupported, "empty list is refused");
-  Require(ClassifyUiVertices(25U, 1U) == UiVertexLayout::Unsupported, "broken size is refused");
-  // ImGui: pixels (origin at the top) to the GL clip; with UiClipYScale(false) the top becomes -1.
+  Require(ClassifyUiVertices(0U, 0U) == UiVertexLayout::Unsupported, "an empty list is refused");
+  Require(ClassifyUiVertices(25U, 1U) == UiVertexLayout::Unsupported, "a broken size is refused");
+  // ImGui: pixels (origin at the top) to GL clip; with UiClipYScale(false) the top becomes -1.
   const auto topLeft = ImGuiVertexToUi(0.0F, 0.0F, 0.25F, 0.5F, 0xFF3366FFU, 0.0F, 0.0F, 1280.0F, 720.0F);
-  Require(topLeft[0] == -1.0F && topLeft[1] == 1.0F && topLeft[3] == 1.0F, "top left corner");
+  Require(topLeft[0] == -1.0F && topLeft[1] == 1.0F && topLeft[3] == 1.0F, "top-left corner");
   Require(topLeft[1] * UiClipYScale(false) == -1.0F, "top of the screen = NDC -1 in deko3d");
   Require(topLeft[4] == 0.25F && topLeft[5] == 0.5F, "uv");
   Require(topLeft[6] == 1.0F && topLeft[7] == 0x66 / 255.0F && topLeft[8] == 0x33 / 255.0F && topLeft[9] == 1.0F,
           "IM_COL32 is ABGR: red in the low byte");
   const auto bottomRight = ImGuiVertexToUi(1280.0F, 720.0F, 0.0F, 0.0F, 0U, 0.0F, 0.0F, 1280.0F, 720.0F);
-  Require(bottomRight[0] == 1.0F && bottomRight[1] == -1.0F, "bottom right corner");
+  Require(bottomRight[0] == 1.0F && bottomRight[1] == -1.0F, "bottom-right corner");
   Require(ImGuiClipToScissor(10.0F, 20.0F, 110.0F, 70.0F, 0.0F, 0.0F, 1280U, 720U) == UiRect{10, 20, 100, 50},
-          "ImGui clip becomes a direct scissor");
+          "ImGui clip becomes the scissor directly");
   Require(ImGuiClipToScissor(-5.0F, 700.0F, 2000.0F, 900.0F, 0.0F, 0.0F, 1280U, 720U) == UiRect{0, 700, 1280, 20},
           "clip cut to the window");
   Require(ImGuiClipToScissor(50.0F, 50.0F, 40.0F, 60.0F, 0.0F, 0.0F, 1280U, 720U).Width == 0U, "empty clip");
@@ -811,7 +811,7 @@ void TestUiPlan() {
   Require(!legacy.MinLinear && legacy.WrapS == PicaWrap::ClampToEdge && legacy.WrapT == PicaWrap::MirroredRepeat,
           "N64 cms/cmt: 2 clamp, 1 mirror");
   Require(UiLegacySamplerKey(true, 0U, 0U).WrapS == PicaWrap::Repeat, "0 = repeat");
-  // p6 on the console: NDC -1 fell on the last row (UI upside down, scene rotated 180 degrees).
+  // p6 on the console: NDC -1 landed on the last row (UI upside down, scene rotated 180°).
   // p6b (negative height) gave a black screen: the flip is the NegativeY swizzle.
   Require(ClipYSwizzleNegates(true) && !ClipYSwizzleNegates(false), "NegativeY swizzle only with deko3d_flip_y");
 }

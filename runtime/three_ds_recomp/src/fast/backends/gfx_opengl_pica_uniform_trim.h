@@ -1,29 +1,29 @@
 #pragma once
 
-// Trimmed uniforms for the PICA path (config/gl_uniform_trim, on by
+// Lean uniforms for the PICA path (config/gl_uniform_trim, on by
 // default; a file with "0" turns it off; desktop: SM3DL_GL_UNIFORM_TRIM).
 //
-// Each draw sends two std140 blocks to the uniform ring: the vertex one
-// (1616 bytes: b, flip_viewport, i[4], f[96]) and the fragment one (6112 bytes,
-// pica_uniform_layout.h). Many programs read only the start of the block (a
-// fragment shader with no lighting and no parametric program stops at
+// Each draw sends two std140 blocks to the uniform ring buffer: the vertex block
+// (1616 bytes: b, flip_viewport, i[4], f[96]) and the fragment block (6112 bytes,
+// pica_uniform_layout.h). Many programs only read the start of the block (a
+// fragment shader without lighting or a parametric program stops at
 // texture_lod_bias, byte 1184). When the program is created, the final GLSL
-// (after TranslatePicaShaderToOpenGl43) is scanned and the prefix
-// [0, N) that it can read is stored; the draw copies only that prefix to the ring, but reserves
-// and binds (glBindBufferRange) the whole block as before, so the GL state is
-// the same and the bytes the shader reads are identical to those of the old path (the
-// rest of the bound range keeps what the ring had; nobody reads it).
+// (after TranslatePicaShaderToOpenGl43) is scanned and the prefix [0, N) that it
+// can read is stored; the draw copies only that prefix to the ring buffer, but
+// reserves and binds (glBindBufferRange) the whole block as before, so the GL state
+// is the same and the bytes that the shader reads are identical to those of the old
+// path (the rest of the bound range keeps what the ring buffer had; nothing reads it).
 //
-// Conservative: a non-literal index (or an array used as a whole) counts as the whole
-// member; whatever the scanner does not understand (unknown member, the instance
-// without ".member", #define, a literal index outside the array) counts as the whole
-// block. Comments count as references (this only overestimates).
+// Conservative: a non-literal index (or an array used whole) counts as the whole
+// member; what the scanner does not understand (unknown member, the instance
+// without ".member", #define, literal index outside the array) counts as the whole
+// block. Comments count as references (this can only overestimate).
 // PICA relative addressing (a0/aL) appears as get_offset_register()
-// reading uniforms.f[index]: if called, the whole f[] counts (the index is
-// (base + a) & 0x7F, any register); if only defined and never called, it does not
-// count.
+// reading uniforms.f[index]: if it is called, it counts as the whole f[] (the index is
+// (base + a) & 0x7F, any register); if it is only defined and never called, it does
+// not count.
 //
-// GL-free and stateless: tested offline
+// Free of GL and stateless: tested offline
 // (tests/gfx_opengl_pica_uniform_trim_tests.cpp).
 
 #include <algorithm>
@@ -174,7 +174,7 @@ inline Range UncalledHelperBody(std::string_view s, std::string_view name) {
     return {bodyBegin, bodyEnd};
 }
 
-// Decimal literal index "[ 12 ]" (u suffix accepted) starting at `at` (which
+// Literal decimal index "[ 12 ]" (u suffix accepted) starting at `at` (which
 // points to '['). Returns false when it is not a literal.
 inline bool LiteralIndex(std::string_view s, size_t at, size_t* index) {
     size_t cursor = SkipSpace(s, at + 1U);
@@ -195,9 +195,9 @@ inline bool LiteralIndex(std::string_view s, size_t at, size_t* index) {
 
 } // namespace detail
 
-// Bytes [0, N) of the block of instance `instance` that `source` can read; kAll
-// when it cannot be proven. `helper`: function whose body does not count if it is
-// never called.
+// Bytes [0, N) of the instance block `instance` that `source` can read; kAll
+// when it cannot be proven. `helper`: function whose body does not count if it
+// is never called.
 inline size_t UsedBytes(std::string_view source, std::string_view instance,
                         std::span<const Member> members,
                         std::string_view helper = {}) {
@@ -255,9 +255,9 @@ inline size_t FragmentUsedBytes(std::string_view source) {
     return UsedBytes(source, "fragment_uniforms", detail::kFragmentMembers);
 }
 
-// Prefixes of a program (vertex + fragment): each block takes the largest
-// prefix read by either of the two stages (today each stage declares only
-// its own block; the union only protects against a stage that starts reading the other).
+// Prefixes of a program (vertex + fragment): each block counts as the largest
+// prefix read by either of the two stages (today each stage only declares its
+// own block; the union only protects against a stage that starts reading the other one).
 struct ProgramUsage {
     size_t Vertex = kAll;
     size_t Fragment = kAll;
@@ -280,8 +280,8 @@ struct ProgramUsage {
     return std::min(rounded, blockSize);
 }
 
-// What the ring already holds for a block: the copied bytes (prefix), the size
-// of the bound block and where (ring generation, offset).
+// What the ring buffer already has of a block: the copied bytes (prefix), the size
+// of the bound block and where it is (ring buffer generation, offset).
 struct LastUpload {
     std::vector<uint8_t> Bytes;
     size_t BlockSize = 0U;
@@ -295,9 +295,9 @@ struct LastUpload {
     }
 };
 
-// Dedup: the previous block can be rebound when it has the same size, the
-// same ring generation and the first `send` bytes (everything the program
-// reads) are equal. With send == block.size() it is the old rule (equal block).
+// Dedup: the previous block can be bound again when it has the same size, the
+// same ring buffer generation and the same first `send` bytes (everything that the
+// program reads). With send == block.size() this is the old rule (equal block).
 [[nodiscard]] inline bool Reusable(const LastUpload& last, uint64_t generation,
                                    std::span<const uint8_t> block,
                                    size_t send) noexcept {
@@ -309,9 +309,9 @@ struct LastUpload {
 }
 
 // Decision for a block in a draw (the backend and the test use the same one):
-// Reuse rebinds last.Offset; otherwise copy Send bytes to a new range of
-// block.size() bytes. trim: config/gl_uniform_trim and the block goes to the ring;
-// dedup: config/gl_lean and the block goes to the ring.
+// Reuse binds last.Offset again; otherwise copy Send bytes into a new range of
+// block.size() bytes. trim: config/gl_uniform_trim and the block goes to the ring
+// buffer; dedup: config/gl_lean and the block goes to the ring buffer.
 struct Plan {
     bool Reuse = false;
     size_t Send = 0U;
@@ -326,7 +326,7 @@ struct Plan {
     plan.Reuse = dedup && Reusable(last, generation, block, plan.Send);
     return plan;
 }
-// After copying `send` bytes of `block` to `offset` (with dedup).
+// After copying `send` bytes from `block` to `offset` (with dedup).
 inline void Remember(LastUpload& last, std::span<const uint8_t> block,
                      size_t send, uint64_t generation, uint64_t offset) {
     last.Bytes.assign(block.begin(), block.begin() + static_cast<std::ptrdiff_t>(send));

@@ -41,7 +41,7 @@ enum class Stage : uint8_t {
     PerfWindow,      // building/writing the perf.txt line
     PerfClocks,      // sys-clk IPC
     PerfHeapWalk,    // heap scan (config/heap_check_windows)
-    PerfFileClose,   // closing perf.txt (SD write)
+    PerfFileClose,   // closing perf.txt (write to the SD)
     // waits in NativeRenderCommandStream (submitting thread)
     WaitFramesInFlight,
     WaitDrain,
@@ -76,7 +76,7 @@ constexpr const char* StageName(uint8_t stage) noexcept {
 struct Slot {
     std::atomic<uint8_t> CurrentStage{0};
     std::atomic<uint8_t> Bound{0};
-    std::atomic<uint32_t> NativeHandle{0};  // thread handle on the Switch
+    std::atomic<uint32_t> NativeHandle{0};  // handle of the thread on the Switch
     std::atomic<uint64_t> Progress{0};
 };
 
@@ -84,7 +84,7 @@ inline Slot gSlots[static_cast<size_t>(Thread::Count)];
 inline thread_local Slot* tSlot = nullptr;
 
 // The calling thread becomes `thread` (sm3dl_switch_threads.cpp calls this in
-// PlaceSwitchThread of each role).
+// PlaceSwitchThread for each role).
 inline void Bind(Thread thread, uint32_t nativeHandle) noexcept {
     Slot& slot = gSlots[static_cast<size_t>(thread)];
     slot.NativeHandle.store(nativeHandle, std::memory_order_relaxed);
@@ -105,7 +105,7 @@ inline void Mark(Stage stage) noexcept {
     }
 }
 
-// Progress of the owning thread (load + store, no RMW).
+// Progress of the owner thread (load + store, no RMW).
 inline void Advance() noexcept {
     if (Slot* slot = tSlot) {
         slot->Progress.store(slot->Progress.load(std::memory_order_relaxed) + 1U,
@@ -170,7 +170,7 @@ class ServiceCallScope {
 // ---- text without malloc ------------------------------------------------------
 
 // Accumulates text in a fixed buffer; never allocates (the report is built with the
-// heap possibly stuck). Truncates silently when full.
+// heap possibly locked). Truncates silently when it fills up.
 class Text {
   public:
     Text(char* buffer, size_t capacity) noexcept : mBuffer(buffer), mCapacity(capacity) {
@@ -198,7 +198,7 @@ class Text {
 
 struct StallPolicy {
     uint64_t StallMilliseconds = 3000U;
-    // A watchdog interval much larger than its period = the process was
+    // A watchdog interval much longer than its period = the process was
     // suspended (console sleep): restarts the count without reporting.
     uint64_t SuspendGapMilliseconds = 2500U;
 };
@@ -207,7 +207,7 @@ class StallTracker {
   public:
     struct Observation {
         uint64_t NowMilliseconds = 0;
-        // Out of focus (HOME, overlay) or off: nothing counts.
+        // Out of focus (HOME, overlay) or turned off: nothing counts.
         bool Active = true;
         // Per thread: watched (registered and relevant) and current progress.
         bool Watched[static_cast<size_t>(Thread::Count)] = {};
@@ -216,12 +216,12 @@ class StallTracker {
     enum class Verdict : uint8_t { None, Hang, Recovered };
     struct Result {
         Verdict Kind = Verdict::None;
-        // Hang: longest stall among the watched threads; Recovered:
+        // Hang: longest stalled time among the watched threads; Recovered:
         // how long the reported hang lasted.
         uint64_t Milliseconds = 0;
         // Hang: one bit per thread stalled for >= StallMilliseconds.
         uint32_t StalledMask = 0;
-        // Stall time of each thread at the moment of the observation.
+        // Stalled time of each thread at the moment of the observation.
         uint64_t StalledFor[static_cast<size_t>(Thread::Count)] = {};
     };
 
@@ -241,10 +241,10 @@ class StallTracker {
     uint64_t mProgressAtReport[static_cast<size_t>(Thread::Count)] = {};
 };
 
-// ---- life cycle (Switch; does nothing on the host) --------------------------
+// ---- lifecycle (Switch; does nothing on the host) ---------------------------
 
-// Extra information in the report (session sync counters). Called by the
-// watchdog thread: must not block (try_lock only) nor allocate.
+// Extra information in the report (sync counters of the session). Called by the
+// watchdog thread: must not block (only try_lock) or allocate.
 using ExtraReporter = void (*)(void* user, Text& text);
 
 // The title plugin's mapped range ([begin, end), zero before it loads):
@@ -284,7 +284,7 @@ void Stop() noexcept;
 [[nodiscard]] bool Running() noexcept;
 // Reports written in this run (hangs + events).
 [[nodiscard]] uint32_t ReportsWritten() noexcept;
-// Writes a report now with `title`, `details` and the state of all
+// Writes a report now with `title`, `details` and the state of all the
 // threads (corrupted heap found by the scan, for example). Can be
 // called from any thread; the calling thread is not paused.
 void ReportEvent(const char* title, const char* details) noexcept;
@@ -301,8 +301,8 @@ struct FaultFrame {
     uint64_t X19 = 0;
 };
 // Exception report: `details`, PC/LR and the frame chain of the thread that
-// faulted (called on that thread, on the exception stack) and the state of the others.
-// Does not allocate; works with the watchdog off (config/no_hang_watchdog).
+// faulted (called on that thread itself, on the exception stack) and the state of the others.
+// Does not allocate; works with the watchdog turned off (config/no_hang_watchdog).
 void ReportFault(const char* title, const char* details, const FaultFrame& frame) noexcept;
 // Code address as in the reports: 0x... and the offset in the NRO (+0x...).
 void AppendCodeAddress(Text& text, uint64_t address) noexcept;

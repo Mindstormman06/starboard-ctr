@@ -1,13 +1,13 @@
 #pragma once
 
-// System data archives that any 3DS title can open (shared font,
-// Mii resources, country list, NG word) served without
-// console files: they are the open source substitutes that Citra/Azahar
+// System data archives that any 3DS title can open (shared
+// font, Mii resources, country list, NG word), served without
+// console files: they are the open source replacements that Citra/Azahar
 // embed (tools/sm3dl/third_party/ctr_open_source_archives). Each one is the
-// RomFS of an NCCH with only IVFC level 3, as the FS hands it to the title.
+// RomFS of an NCCH with only IVFC level 3, as FS delivers it to the title.
 //
-// The relocation of the font for APT:GetSharedFont follows
-// src/core/hle/service/apt/bcfnt/bcfnt.cpp of Azahar (GPL-2.0-or-later).
+// The font relocation for APT:GetSharedFont follows
+// src/core/hle/service/apt/bcfnt/bcfnt.cpp from Azahar (GPL-2.0-or-later).
 
 #include "sm3dl_native_a32_ctr_host.h"
 
@@ -21,7 +21,7 @@
 
 namespace Sm3dlNativeGame {
 
-// Archive NCCH/SystemData do fs:USER (OpenFileDirectly/OpenArchive).
+// NCCH/SystemData archive of fs:USER (OpenFileDirectly/OpenArchive).
 constexpr uint32_t kCtrNcchArchiveId = 0x2345678AU;
 // Categories (high id) and titles (low id), https://3dbrew.org/wiki/Title_list.
 constexpr uint32_t kCtrSharedDataTitleHigh = 0x0004009BU;
@@ -34,19 +34,19 @@ constexpr uint32_t kCtrSharedFontChnTitleLow = 0x00014102U;
 constexpr uint32_t kCtrSharedFontKorTitleLow = 0x00014202U;
 constexpr uint32_t kCtrSharedFontTwnTitleLow = 0x00014302U;
 
-// APT:GetSharedFont. The block has the console's size (3272 KB); the font sits
-// at +0x80, after a header {status=2, region, uncompressed size},
+// APT:GetSharedFont. The block has the console's size (3272 KB); the font is
+// at +0x80, after a header {status=2, region, decompressed size},
 // with the signature changed from CFNT to CFNU and the pointers relocated to the
-// returned address (that of the old linear heap, as on the console and in Azahar).
+// returned address (the old linear heap one, as on the console and in Azahar).
 constexpr uint32_t kCtrSharedFontMemorySize = 0x332000U;
 constexpr uint32_t kCtrSharedFontHeaderSize = 0x80U;
 constexpr uint32_t kCtrSharedFontAddress = 0x18000000U;
 constexpr uint32_t kAptGetSharedFontRequest = 0x00440000U;
 constexpr uint32_t kAptGetSharedFontResponse = 0x00440082U;
 
-// Type of the file session (same semantics as "client_session:file:romfs",
+// File session type (same semantics as "client_session:file:romfs",
 // but over the embedded bytes) and the FilePath that identifies the title; the
-// savestate stores this path and reopens the same substitute.
+// savestate stores that path and reopens the same replacement.
 inline constexpr std::string_view kCtrSystemArchiveFileType = "client_session:file:system_archive";
 std::string CtrSystemArchiveFilePath(uint64_t titleId);  // "system_archive/<id hex>"
 std::optional<uint64_t> ParseCtrSystemArchiveFilePath(std::string_view path);
@@ -59,24 +59,24 @@ struct CtrSystemArchive {
     bool Substitute = false;
 };
 
-// Substitute for a system data archive by title id, or nullopt.
+// Replacement for a system data archive by title id, or nullopt.
 std::optional<CtrSystemArchive> FindCtrSystemArchive(uint64_t titleId);
 
 // File in the root folder of a level 3 RomFS (no subfolders).
 std::optional<std::span<const uint8_t>> FindCtrRomFsRootFile(
     std::span<const uint8_t> romfs, std::u16string_view name);
 
-// LZ11 (0x11 header + 24-bit size), as in the .bcfnt.lz files.
+// LZ11 (header 0x11 + 24-bit size), like the .bcfnt.lz files.
 bool DecompressCtrLz11(std::span<const uint8_t> input, std::vector<uint8_t>* output);
 
 // Relocates FINF/CMAP/CWDH/TGLP of a font in memory[0x80...] so that the
 // pointers are valid with the block mapped at targetAddress.
 bool RelocateCtrSharedFont(std::span<uint8_t> memory, uint32_t targetAddress);
 
-// Entire content of the shared font memory block.
+// Whole content of the shared font memory block.
 bool BuildCtrSharedFontMemory(uint32_t targetAddress, std::vector<uint8_t>* memory);
 
-// Read-only file over embedded bytes (RomFS of the substitutes).
+// Read-only file over embedded bytes (RomFS of the replacements).
 class NativeA32CtrMemoryFile final : public NativeA32CtrFile {
   public:
     explicit NativeA32CtrMemoryFile(std::span<const uint8_t> bytes) : mBytes(bytes) {}

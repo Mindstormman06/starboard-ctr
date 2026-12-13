@@ -1,16 +1,16 @@
 #pragma once
 
-// Per-stage profile of the render thread of the OpenGL backend (Switch: Mesa/nouveau).
+// Per-stage profile of the OpenGL backend's render thread (Switch: Mesa/nouveau).
 //
-// Enabled only by the file sdmc:/switch/sm3dl/config/gpu_timing (desktop:
+// Turned on only by the file sdmc:/switch/sm3dl/config/gpu_timing (desktop:
 // SM3DL_GL_GPU_TIMING). The optional content is N, the GPU sampling rate
-// (1 frame every N, default 30). Without the file, each marker point is an
-// atomic load and a branch; the GL call counters do not even exist
-// (they are hooks installed on the glad pointers only when enabled).
+// (1 frame every N, default 30). Without the file, each marking point is one
+// atomic load and one branch; the GL call counters do not even exist
+// (they are hooks installed in the glad pointers only when it is on).
 //
 // Measures, per host frame (step, interpolated or repeated):
-//  - GPU: glQueryCounter(GL_TIMESTAMP) at each stage change in a sampled
-//    frame; result read frames later with GL_QUERY_RESULT_AVAILABLE
+//  - GPU: glQueryCounter(GL_TIMESTAMP) at each stage change in a
+//    sampled frame; the result is read frames later with GL_QUERY_RESULT_AVAILABLE
 //    (never blocks; with no result in time, the sample is discarded);
 //  - render thread CPU per stage (monotonic clock at each change);
 //  - GL call counters (draws, clears, FBOs, uploads, synchronizations).
@@ -26,22 +26,22 @@
 namespace Fast::GlPerf {
 
 enum class Stage : uint8_t {
-    Begin,          // start of the frame until the first stage
+    Begin,          // start of the frame up to the first stage
     Clear,          // clears (window, PICA targets, fills)
-    PicaTop,        // PICA draws on the top screen target (displayed sample)
-    PicaBottom,     // PICA draws on the bottom screen target
+    PicaTop,        // PICA draws on the top-screen target (displayed sample)
+    PicaBottom,     // PICA draws on the bottom-screen target
     PicaOffscreen,  // PICA draws on other targets (shadows, render-to-texture)
-    PicaCanonical,  // draws of the canonical execution (not displayed) of a new frame
+    PicaCanonical,  // draws of the canonical (not displayed) execution of a new frame
     Transfer,       // display transfers (blit target -> display image)
     PostAa,         // FXAA/SMAA on an intermediate image
     PostEasu,       // FSR EASU on an intermediate image
-    Scanout,        // last pass on the window (RCAS, direct EASU/FXAA or copy)
+    Scanout,        // last pass on the window (RCAS, direct EASU/FXAA, or copy)
     Ui,             // integrated UI (HUD/TopScreen menus)
     Present,        // EndFrame until after the swap
-    // CPU only (do not change the GPU stage):
+    // CPU only (they do not change the GPU stage):
     Other,          // render thread commands outside the stages above
-    Pacing,         // wait of the pacer before the swap
-    Idle,           // render thread without a command
+    Pacing,         // pacer wait before the swap
+    Idle,           // render thread with no command
     Count
 };
 inline constexpr size_t kStageCount = static_cast<size_t>(Stage::Count);
@@ -73,7 +73,7 @@ inline bool Enabled() {
 }
 
 // Most expensive stage (CPU) of the last closed frame, for logs/spikes.txt;
-// false with the profile disabled or before the first frame.
+// false with the profile off or before the first frame.
 inline bool LastFrameTopStage(uint8_t* stage, float* milliseconds) {
     if (!Enabled()) return false;
     const uint32_t packed = detail::gLastFrameTop.load(std::memory_order_relaxed);
@@ -83,7 +83,7 @@ inline bool LastFrameTopStage(uint8_t* stage, float* milliseconds) {
     return true;
 }
 
-// Reads the configuration once (GL context current). Without the file: nothing.
+// Reads the configuration once (current GL context). Without the file: nothing.
 void Init();
 
 inline void Mark(Stage stage) {
@@ -93,8 +93,8 @@ inline void MarkPicaDraw(uint32_t framebufferWidth, uint32_t framebufferHeight) 
     if (Enabled()) detail::gHooks.MarkPicaDraw(framebufferWidth, framebufferHeight);
 }
 // Counters of the PICA path (bits PicaGlGpuLean::CountBit): draws with
-// discard / gl_FragDepth / image, with blend, logic op COPY and identity blend
-// disabled, draws without effect skipped, depth+stencil clears.
+// discard / gl_FragDepth / image, with blend, with logic op COPY and identity blend
+// turned off, skipped draws with no effect, depth+stencil clears.
 inline void CountPica(uint32_t bits) {
     if (bits != 0U && Enabled()) detail::gHooks.CountPica(bits);
 }
@@ -125,7 +125,7 @@ inline void PhaseCount(DrawCount what, uint64_t value = 1U) {
     if (Enabled()) Phases().Add(what, value);
 }
 
-// Wall-clock time of a render thread section (glperf step_sec_<name>_ms).
+// Wall time of a render thread section (glperf step_sec_<name>_ms).
 class SectionScope {
 public:
     explicit SectionScope(Section section)
@@ -167,7 +167,7 @@ private:
     Stage mPrevious = Stage::Other;
 };
 
-// One render thread command: Other during it, Idle after.
+// A render thread command: Other while it runs, Idle after.
 class CommandScope {
 public:
     CommandScope() : mArmed(Enabled()) {
@@ -184,9 +184,9 @@ private:
 };
 
 // Execution of a visual sample. authoritative = new game frame
-// (native/current execution); present = displayed sample. Draws of an
+// (native/current execution); present = displayed sample. The draws of an
 // execution that is not displayed count as PicaCanonical; the host frame that
-// executes a new frame is "step", one that only displays a repeated sample
+// executes a new frame is "step", the one that only displays a repeated sample
 // (interpolated between two frames already seen) is "interp", the rest is "hold".
 class SampleScope {
 public:
@@ -204,7 +204,7 @@ private:
 };
 
 // "glperf ..." line (without '\n') with per-frame averages since the last
-// report; empty when disabled. Callable from another thread.
+// report; empty when off. Callable from another thread.
 std::string TakeReport(uint64_t hostFrames);
 
 } // namespace Fast::GlPerf

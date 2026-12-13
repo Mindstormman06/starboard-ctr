@@ -9,11 +9,11 @@ namespace Sm3dlNativeGame {
 
 namespace {
 
-// Savestate portátil: arquivos e archives do save/extdata (backend de pasta)
-// são guardados relativos à raiz ("savedata" ou "extdata"), não como caminho
-// absoluto do host, e religados à pasta configurada no restore (um savestate
-// do PC restaura no Switch). Estados antigos (caminho absoluto) continuam
-// aceitos pelo caminho de sempre.
+// Portable savestate: files and archives of save/extdata (folder backend)
+// are stored relative to the root ("savedata" or "extdata"), not as an absolute
+// host path, and rebound to the configured folder on restore (a savestate
+// from the PC restores on the Switch). Older states (absolute path) are still
+// accepted through the usual path.
 std::optional<std::pair<std::string, std::string>> PortableCtrSavePath(
     const std::filesystem::path& saveDirectory, const std::filesystem::path& path) {
     if (saveDirectory.empty() || path.empty()) return std::nullopt;
@@ -129,11 +129,11 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
                 encodedObject["file_path"] = portable->second;
                 encodedObject["file_path_base"] = portable->first;
             }
-            // Handle escritor no diário do save (commit por handle).
+            // Writer handle in the save journal (commit per handle).
             if (object.SaveJournalWriter != 0U) encodedObject["save_journal_writer"] = object.SaveJournalWriter;
         }
-        // Só objetos criados pelo guest de outro título têm estes campos; o
-        // estado do SM3DL continua com as mesmas chaves.
+        // Only objects created by the guest of another title have these fields; the
+        // SM3DL state keeps the same keys.
         if (object.FilePriority != 0U) {
             encodedObject["file_priority"] = object.FilePriority;
         }
@@ -371,8 +371,8 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             }
             return false;
         }
-        // Primeiro acesso ao save pode ser este restore: a recuperação do
-        // diário (troca interrompida) roda antes de religar os arquivos.
+        // The first access to the save can be this restore: the journal
+        // recovery (interrupted swap) runs before the files are rebound.
         SaveJournal();
         NativeA32CtrHostServices staged(mConfig);
         const auto normalizedAbsolute = [](const std::filesystem::path& path) {
@@ -397,8 +397,8 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             if (path.empty()) {
                 return true;
             }
-            // Extdata (<pai do save>/extdata) também: com um arquivo de
-            // extdata aberto (Play Coins) o restore falhava.
+            // Extdata (<save parent>/extdata) as well: with an extdata
+            // file open (Play Coins) the restore failed.
             return (!mConfig.RomFsImagePath.empty() &&
                     normalizedAbsolute(path) ==
                         normalizedAbsolute(mConfig.RomFsImagePath)) ||
@@ -458,8 +458,8 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
                         ? std::filesystem::path(mConfig.RomFsContentPath)
                         : mConfig.RomFsImagePath;
             }
-            // System data archive substituto: o path só identifica o título;
-            // os bytes vêm do binário, nunca do disco.
+            // Replacement system data archive: the path only identifies the title;
+            // the bytes come from the binary, never from disk.
             std::optional<CtrSystemArchive> systemArchive;
             if (object->Type == kCtrSystemArchiveFileType) {
                 const auto titleId =
@@ -469,8 +469,8 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
                     throw std::runtime_error("system archive kernel object is unknown");
                 }
             }
-            // Seção do ExeFS (SelfNCCH): o path só nomeia a seção; os bytes
-            // vêm de NativeA32CtrHostConfig::ExeFsDirectory.
+            // ExeFS section (SelfNCCH): the path only names the section; the bytes
+            // come from NativeA32CtrHostConfig::ExeFsDirectory.
             std::optional<std::vector<uint8_t>> exeFsSection;
             if (object->Type == kExeFsSectionFileType) {
                 const std::string path = object->FilePath.generic_string();
@@ -631,7 +631,7 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             const auto expectedRoot = mConfig.Filesystem != nullptr
                                           ? std::filesystem::path("save")
                                           : mConfig.SaveDataDirectory;
-            // Extdata (backend de pasta): raiz <extdata>/<mídia>/<id alto>/<id baixo>.
+            // Extdata (folder backend): root <extdata>/<media>/<high id>/<low id>.
             const auto extDataRelative =
                 archive.Root.lexically_normal().lexically_relative(
                     CtrExtDataBaseDirectory(mConfig.SaveDataDirectory));
@@ -641,7 +641,7 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
                 std::distance(extDataRelative.begin(), extDataRelative.end()) == 3 &&
                 std::none_of(extDataRelative.begin(), extDataRelative.end(),
                              [](const auto& part) { return part == ".." || part == "."; });
-            // SelfNCCH não tem raiz no host.
+            // SelfNCCH has no root on the host.
             const bool selfNcch =
                 archive.Id == kFsSelfNcchArchiveId && archive.Root.empty();
             if (!extDataRoot && !selfNcch && archive.Root.lexically_normal() !=
@@ -742,7 +742,7 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             state.value("apt_capture_buffer_info", nlohmann::json::array()).get<std::vector<uint8_t>>();
         staged.mAptCpuTimeLimit = state.value("apt_cpu_time_limit", 0U);
         staged.mAptScreenCapturePostPermission = state.value("apt_screen_capture_post_permission", 0U);
-        // Applet de biblioteca (05/11): savestates anteriores não têm as chaves.
+        // Library applet (05/11): older savestates do not have the keys.
         staged.mAptParameter.reset();
         if (const auto parameter = state.find("apt_parameter");
             parameter != state.end() && !parameter->is_null()) {
@@ -902,12 +902,12 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             state.at("ndm_scheduler_runs_in_background").get<bool>();
 
         staged.mRuntimeProfile.FsUnservedRequests = mRuntimeProfile.FsUnservedRequests;
-        // O diário do save é da execução, não do savestate: escritas pendentes,
-        // backups já feitos e a recuperação continuam valendo.
+        // The save journal belongs to the execution, not to the savestate: pending writes,
+        // backups already made and the recovery remain valid.
         staged.mSaveJournal = mSaveJournal;
         if (mSaveJournal) {
-            // Escritores pendentes que não existem no estado restaurado não
-            // podem segurar a confirmação para sempre.
+            // Pending writers that do not exist in the restored state must not
+            // hold the confirmation forever.
             std::set<uint64_t> writers;
             for (const auto& record : staged.mHandles)
                 if (record.Object && record.Object->SaveJournalWriter != 0U && !record.Object->FileClosed)

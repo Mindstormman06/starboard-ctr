@@ -16,8 +16,9 @@ namespace {
 
 constexpr float kFactor169 = (16.0F / 9.0F) / (5.0F / 3.0F); // 1.0667
 
-// Orthographic rotated with the framebuffer, as Mtx4x4_BuildOrthographicProjectionRotated:
-// clip x from the view y (height `height`), clip y from x (width `width`).
+// Orthographic projection rotated with the framebuffer, like
+// Mtx4x4_BuildOrthographicProjectionRotated: clip x from view y (height `height`), clip y
+// from view x (width `width`).
 std::array<float, 16> RotatedOrtho(float width, float height) {
     return {0.0F, 2.0F / height, 0.0F, 0.0F,
             -2.0F / width, 0.0F, 0.0F, 0.0F,
@@ -58,7 +59,7 @@ TEST(GlWidescreenMenuPolicy, NativeMappingIsSquareForSceneAndUi) {
     const auto wide = DecodeGlProjection(RotatedPerspective(5.0F / 3.0F, kFactor169));
     EXPECT_NEAR(GlNativePixelAnisotropy(wide, 480.0F, 400.0F, 480U), 1.0F / kFactor169, 1.0e-4F);
     // 400x240 orthographic UI on the whole screen and the relocated bottom menu
-    // (320x240 in viewport Y 40..360).
+    // (320x240 in the viewport Y 40..360).
     EXPECT_NEAR(GlNativePixelAnisotropy(DecodeGlProjection(RotatedOrtho(400.0F, 240.0F)),
                                         480.0F, 400.0F, 480U), 1.0F, 1.0e-4F);
     EXPECT_NEAR(GlNativePixelAnisotropy(DecodeGlProjection(RotatedOrtho(320.0F, 240.0F)),
@@ -78,7 +79,7 @@ GlWidescreenDrawEvidence FullViewport() {
 
 GlWidescreenDrawEvidence RelocatedMenuDraw();
 
-// Relocated bottom menu in the frame, with the bottom corners at the edges.
+// Relocated bottom menu in the canvas, with the bottom corners at the edges.
 const GlWidescreenDrawPlacement kRelocatedCanvas{true, false, false, 1.0F, true};
 
 TEST(GlWidescreenMenuPolicy, KeepsFormerRulesWhenDisabled) {
@@ -113,9 +114,9 @@ TEST(GlWidescreenMenuPolicy, SceneStaysStretched) {
     scene.PixelAnisotropy = 1.0F / kFactor169;
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(scene, kFactor169, true),
               (GlWidescreenDrawPlacement{false, false}));
-    // Without a recognizable projection, too.
+    // The same without a recognizable projection.
     EXPECT_FALSE(ResolveGlWidescreenDrawPlacement(FullViewport(), kFactor169, true).Canvas);
-    // Orthographic fade/wash that covers the screen: stretches.
+    // Orthographic fade/wash that covers the screen: stretched.
     auto wash = FullViewport();
     wash.Projection = GlProjectionShape::Orthographic;
     wash.PixelAnisotropy = 1.0F;
@@ -130,10 +131,10 @@ TEST(GlWidescreenMenuPolicy, OrthographicPanelsGoToTheCanvas) {
     EXPECT_TRUE(GlWidescreenOrthographicPanelCandidate(panel));
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(panel, kFactor169, true),
               (GlWidescreenDrawPlacement{true, false}));
-    // Non-square pixels (intentional full-screen draw): no.
+    // Non-square pixels (intentional full-screen drawing): no.
     panel.PixelAnisotropy = 1.0F / kFactor169;
     EXPECT_FALSE(ResolveGlWidescreenDrawPlacement(panel, kFactor169, true).Canvas);
-    // Frame copy redraws and atmosphere stay with the scene.
+    // Redraw of a frame copy and the atmosphere stay with the scene.
     panel.PixelAnisotropy = 1.0F;
     panel.SamplesRenderedCopy = true;
     EXPECT_FALSE(GlWidescreenOrthographicPanelCandidate(panel));
@@ -151,12 +152,12 @@ TEST(GlWidescreenMenuPolicy, RelocatedLowerMenuGoesToTheCanvas) {
     // Even a background that covers the menu's own viewport.
     menu.GeometryCoversViewport = true;
     EXPECT_TRUE(ResolveGlWidescreenDrawPlacement(menu, kFactor169, true).Canvas);
-    // A 3D model of the menu whose frustum the hook widened is compensated.
+    // A 3D menu model whose frustum the hook widened is compensated.
     menu.Projection = GlProjectionShape::Perspective;
     menu.PixelAnisotropy = 1.0F / kFactor169;
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(menu, kFactor169, true),
               (GlWidescreenDrawPlacement{true, true}));
-    // Perspective not widened: frame only.
+    // Perspective that is not widened: canvas only.
     menu.PixelAnisotropy = 1.0F;
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(menu, kFactor169, true),
               (kRelocatedCanvas));
@@ -166,10 +167,10 @@ TEST(GlWidescreenMenuPolicy, RelocatedLowerMenuGoesToTheCanvas) {
 }
 
 TEST(GlWidescreenMenuPolicy, UiFadeOfTheRelocatedMenuCoversTheWholeTarget) {
-    // Host trace, transition file select -> game: the black is a quad
-    // of the Ui domain (dom=2, layer 4), without texture, 4 vertices, with the
-    // 400x240 orthographic of the top screen (c1 = -1/200) in the menu viewport
-    // 0,40,480,320 (anisotropy 0.8). Before: frame, only x 160..1120.
+    // Host trace, file select -> game transition: the black is a quad of the Ui domain
+    // (dom=2, layer 4), without texture, 4 vertices, with the top screen's 400x240
+    // orthographic projection (c1 = -1/200) in the menu's viewport 0,40,480,320
+    // (anisotropy 0.8). Before: canvas, only x 160..1120.
     auto fade = RelocatedMenuDraw();
     fade.UiDomain = true;
     fade.Untextured = true;
@@ -184,20 +185,20 @@ TEST(GlWidescreenMenuPolicy, UiFadeOfTheRelocatedMenuCoversTheWholeTarget) {
     const auto placement = ResolveGlWidescreenDrawPlacement(fade, kFactor169, true);
     EXPECT_TRUE(placement.FillTarget);
     EXPECT_FLOAT_EQ(placement.FillHorizontalExtent, 1.0F);
-    // In the trace the game's clip is off (mode 0); when on, it is respected.
+    // In the trace the game's clipping is off (mode 0); when it is on, it is respected.
     fade.GuestScissor = true;
     EXPECT_FALSE(ResolveGlWidescreenDrawPlacement(fade, kFactor169, true).FillTarget);
-    // Off: previous rule of the Ui domain (frame).
+    // Off: previous rule of the Ui domain (canvas).
     fade.GuestScissor = false;
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(fade, kFactor169, false),
               (GlWidescreenDrawPlacement{true, false}));
 }
 
 TEST(GlWidescreenMenuPolicy, RelocatedMenuIgnoresTheAtmosphereLayer) {
-    // Host trace (file select/mode select with TopScreen): the draws of the relocated
-    // menu come with layer 3 (atmosphere), orthographic 320x240
-    // (c0 = 0,-1/120,0,1; c1 = -1/160,0,0,1), anisotropy 1. Before they were
-    // stretched: the BACK tab at x 128..310 of 1280, outside the menu corner.
+    // Host trace (file select/mode choice with TopScreen): the draws of the relocated menu
+    // come with layer 3 (atmosphere), orthographic 320x240
+    // (c0 = 0,-1/120,0,1; c1 = -1/160,0,0,1), anisotropy 1. Before, they were
+    // stretched: the BACK tab at x 128..310 of 1280, outside the corner of the menu.
     auto back = RelocatedMenuDraw();
     back.Atmosphere = true;
     back.Projection = GlProjectionShape::Orthographic;
@@ -232,15 +233,15 @@ TEST(GlWidescreenMenuPolicy, CompensatesWidenedPerspectiveUi) {
     // Without widening (factor 1) there is nothing to compensate.
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(model, 1.0F, true),
               (GlWidescreenDrawPlacement{true, false}));
-    // Orthographic UI: frame only.
+    // Orthographic UI: canvas only.
     model.Projection = GlProjectionShape::Orthographic;
     model.PixelAnisotropy = 1.0F;
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(model, kFactor169, true),
               (GlWidescreenDrawPlacement{true, false}));
 }
 
-// File select/mode select with TopScreen: the relocated bottom menu
-// (viewport Y 40..360 of 400) with the solid color fade/darkening.
+// File select/mode choice with TopScreen: the relocated bottom menu (viewport Y 40..360 of
+// 400) with the solid-color fade/darkening.
 GlWidescreenDrawEvidence RelocatedMenuDraw() {
     GlWidescreenDrawEvidence menu;
     menu.ViewportSpansPresentedWidth = false;
@@ -248,9 +249,9 @@ GlWidescreenDrawEvidence RelocatedMenuDraw() {
 }
 
 TEST(GlWidescreenMenuPolicy, RelocatedSolidFadeCoversTheWholeTarget) {
-    // Transition fade (file select -> game, mode select ->
-    // select): solid color over the whole menu. Before it stayed in the menu's 4:3 with
-    // the scene sky on the sides.
+    // Transition fade (file select -> game, mode choice -> file select): solid color over
+    // the whole menu. Before, it stayed in the menu's 4:3 area with the scene's sky at the
+    // sides.
     auto fade = RelocatedMenuDraw();
     fade.Untextured = true;
     fade.Projection = GlProjectionShape::Orthographic;
@@ -262,7 +263,7 @@ TEST(GlWidescreenMenuPolicy, RelocatedSolidFadeCoversTheWholeTarget) {
     EXPECT_FALSE(placement.Canvas);
     EXPECT_FALSE(placement.CompensateWidening);
     EXPECT_FLOAT_EQ(placement.FillHorizontalExtent, 1.0F);
-    // In perspective widened by the hook, the native edge is at 1/factor.
+    // In a perspective widened by the hook, the native edge is at 1/factor.
     fade.Projection = GlProjectionShape::Perspective;
     fade.PixelAnisotropy = 1.0F / kFactor169;
     EXPECT_FLOAT_EQ(GlWidescreenNativeHorizontalExtent(fade, kFactor169), 1.0F / kFactor169);
@@ -272,24 +273,24 @@ TEST(GlWidescreenMenuPolicy, RelocatedSolidFadeCoversTheWholeTarget) {
 }
 
 TEST(GlWidescreenMenuPolicy, OtherRelocatedDrawsStayOnTheCanvas) {
-    // Without the coverage proof (a button, a bar): frame.
+    // Without the coverage proof (a button, a bar): canvas.
     auto bar = RelocatedMenuDraw();
     bar.Untextured = true;
     EXPECT_TRUE(ResolveGlWidescreenDrawPlacement(bar, kFactor169, true).Canvas);
     EXPECT_FALSE(ResolveGlWidescreenDrawPlacement(bar, kFactor169, true).FillTarget);
-    // With texture (an image that covers the menu): frame, never stretched.
+    // With texture (an image that covers the menu): canvas, never stretched.
     auto picture = RelocatedMenuDraw();
     picture.GeometryCoversViewport = true;
     EXPECT_FALSE(GlWidescreenRelocatedFillCandidate(picture));
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(picture, kFactor169, true),
               (kRelocatedCanvas));
-    // The game's own clip: respected in the frame.
+    // The game's own clipping: respected in the canvas.
     auto clipped = RelocatedMenuDraw();
     clipped.Untextured = true;
     clipped.GeometryCoversViewport = true;
     clipped.GuestScissor = true;
     EXPECT_FALSE(ResolveGlWidescreenDrawPlacement(clipped, kFactor169, true).FillTarget);
-    // Frame copy follows the scene.
+    // A frame copy stays with the scene.
     auto copy = RelocatedMenuDraw();
     copy.Untextured = true;
     copy.GeometryCoversViewport = true;
@@ -297,7 +298,7 @@ TEST(GlWidescreenMenuPolicy, OtherRelocatedDrawsStayOnTheCanvas) {
     EXPECT_EQ(ResolveGlWidescreenDrawPlacement(copy, kFactor169, true),
               (GlWidescreenDrawPlacement{false, false}));
     // Game Over panels (Ui domain in the same viewport 0,40,480,320, with
-    // texture): in the frame, as before.
+    // texture): in the canvas, as before.
     auto gameOver = RelocatedMenuDraw();
     gameOver.UiDomain = true;
     gameOver.GeometryCoversViewport = true;
@@ -316,8 +317,8 @@ TEST(GlWidescreenMenuPolicy, OtherRelocatedDrawsStayOnTheCanvas) {
               (GlWidescreenDrawPlacement{false, false}));
 }
 
-// Console: scale 2, output 1280x720 -> target of height 853 (16:9/5:3 factor),
-// 5:3 frame of 800 with offset 26. In the output each pixel is worth 1280/853.
+// Console: scale 2, output 1280x720 -> target of height 853 (factor 16:9/5:3),
+// 5:3 canvas of 800 with offset 26. In the output each pixel is worth 1280/853.
 GlWidescreenPresentedAxisInput ConsoleAxis(float viewportY, float viewportHeight) {
     GlWidescreenPresentedAxisInput input;
     input.ViewportY = viewportY;
@@ -335,12 +336,12 @@ TEST(GlWidescreenMenuPolicy, SceneStretchesOverTheWholeTarget) {
 }
 
 TEST(GlWidescreenMenuPolicy, RelocatedMenuSitsInTheCanvas) {
-    // Orthographic menu panel: native viewport Y 40..360 in the frame.
+    // Orthographic menu panel: native viewport Y 40..360 in the canvas.
     const auto axis = ResolveGlWidescreenPresentedAxis({true, false},
                                                        ConsoleAxis(40.0F, 320.0F));
     EXPECT_EQ(axis.ViewportBegin, 26 + 80);
     EXPECT_EQ(axis.ViewportEnd, 26 + 720);
-    // Clip: the whole frame (26..826).
+    // Clipping: the whole canvas (26..826).
     EXPECT_EQ(axis.ScissorBegin, 26);
     EXPECT_EQ(axis.ScissorEnd, 826);
 }
@@ -362,9 +363,9 @@ TEST(GlWidescreenMenuPolicy, ExplicitCanvasMovesToEitherSide) {
 
 TEST(GlWidescreenMenuPolicy, CompensatedModelIsClippedAtItsNativeViewport) {
     // 3D menu model in the relocated viewport: perspective widened by the hook,
-    // viewport widened around the center (85..767). The clip stays in the
-    // native viewport (before: the whole frame, 26..826), so what on the 3DS
-    // is outside the bottom screen stays outside.
+    // viewport widened around the center (85..767). The clipping stays at the native
+    // viewport (before: the whole canvas, 26..826), so what is outside the bottom screen
+    // on the 3DS stays outside.
     const auto axis = ResolveGlWidescreenPresentedAxis({true, true},
                                                        ConsoleAxis(40.0F, 320.0F));
     EXPECT_EQ(axis.ViewportBegin, 85);
@@ -377,7 +378,7 @@ TEST(GlWidescreenMenuPolicy, CompensatedModelIsClippedAtItsNativeViewport) {
     // Proportions: viewport width / native menu width = factor.
     EXPECT_NEAR(static_cast<double>(axis.ViewportEnd - axis.ViewportBegin) / 640.0,
                 kFactor169, 0.005);
-    // A narrower game clip still applies.
+    // A narrower game clipping still applies.
     auto input = ConsoleAxis(40.0F, 320.0F);
     input.GuestScissor = true;
     input.ScissorY1 = 100;
@@ -408,7 +409,7 @@ TEST(GlWidescreenMenuPolicy, RelocatedFadeFillsTheTarget) {
     EXPECT_EQ(axis.ScissorEnd, 853);
 }
 
-// Quad with typed transform (projection c0-c3, view c4-c6, model c20-c22),
+// Quad with a typed transform (projection c0-c3, view c4-c6, model c20-c22),
 // like the coverage fixture of sm3dl_graphics_foundation_tests.
 struct QuadDraw {
     std::vector<float> Positions;
@@ -418,7 +419,7 @@ struct QuadDraw {
     Fast::Renderer3ds::PicaVertexBindingView Binding{};
     Fast::Renderer3ds::PicaDrawView View;
 
-    // 400x240 orthographic -> NDC, with the axis of row 1 multiplied by
+    // 400x240 orthographic -> NDC, with the row-1 axis multiplied by
     // `squeeze` (1/factor: frustum widened by the hook).
     QuadDraw(std::vector<float> positions, float squeeze) : Positions(std::move(positions)) {
         const auto row = [this](size_t uniform, std::array<float, 4> values) {
@@ -475,11 +476,11 @@ TEST(GlWidescreenMenuPolicy, CoverageProofFollowsTheWidenedFrustum) {
     const QuadDraw fade({0, 0, 0, 400, 0, 0, 0, 240, 0, 400, 240, 0}, 1.0F / kFactor169);
     const auto bounds = fade.Bounds();
     ASSERT_TRUE(bounds.has_value());
-    // With the widened frustum it does not reach 1 (the old proof refused)...
+    // With the frustum widened it does not reach 1 (the old proof refused it)...
     EXPECT_FALSE(bounds->Reaches({1.0F, 1.0F}));
     // ...but it covers the native viewport, whose edge is at 1/factor.
     EXPECT_TRUE(bounds->Reaches({1.0F, 1.0F / kFactor169}));
-    // A button covers none of that.
+    // A button covers none of this.
     const QuadDraw button({0, 0, 0, 60, 0, 0, 0, 40, 0, 60, 40, 0}, 1.0F / kFactor169);
     ASSERT_TRUE(button.Bounds().has_value());
     EXPECT_FALSE(button.Bounds()->Reaches({1.0F, 1.0F / kFactor169}));
@@ -545,8 +546,8 @@ TEST(GlWidescreenMenuPolicy, OnlyRelocatedMenuDrawsSplitTheirCorners) {
 }
 
 TEST(GlWidescreenMenuPolicy, BottomCornersGoToTheWidenedTargetEdges) {
-    // Console: target of height 853, menu 106..746 (frame at 26); target X
-    // 0..960 (240 lines x 2 samples x scale 2), bottom row at X = 0.
+    // Console: target of height 853, menu 106..746 (canvas at 26); target X
+    // 0..960 (240 lines x 2 samples x scale 2), bottom line at X = 0.
     // Corner: 64 px of the menu (128 in the target) by 40 lines (160 in the target).
     const auto axis = ResolveGlWidescreenPresentedAxis({true, false},
                                                        ConsoleAxis(40.0F, 320.0F));
@@ -559,21 +560,21 @@ TEST(GlWidescreenMenuPolicy, BottomCornersGoToTheWidenedTargetEdges) {
     input.TargetHeight = 853;
     std::array<GlWidescreenPass, 4> passes{};
     ASSERT_EQ(ResolveGlWidescreenCornerPasses(axis, input, passes), 4U);
-    // Everything above the bottom strip, in place (the frame clip).
+    // Everything above the bottom strip, in place (the canvas clipping).
     EXPECT_EQ(passes[0], (GlWidescreenPass{0, 160, 960, 26, 826}));
     // The bottom strip between the corners, in place.
     EXPECT_EQ(passes[1], (GlWidescreenPass{0, 0, 160, 106 + 128, 746 - 128}));
-    // Start corner against 0 (in the 1280 output: x 0..192), end corner
+    // Start corner placed at 0 (in the 1280 output: x 0..192), end corner
     // at 853.
     EXPECT_EQ(passes[2], (GlWidescreenPass{-106, 0, 160, 0, 128}));
     EXPECT_EQ(passes[3], (GlWidescreenPass{853 - 746, 0, 160, 853 - 128, 853}));
-    // The menu pixels come out only once: the areas add up to the menu's area in the frame.
+    // The menu pixels are drawn only once: the areas add up to the menu's area in the canvas.
     std::int64_t area = 0;
     for (const auto& pass : passes)
         area += std::int64_t{pass.ScissorX1 - pass.ScissorX0} * (pass.ScissorY1 - pass.ScissorY0);
     EXPECT_EQ(area, std::int64_t{960} * 800 - std::int64_t{160} * (106 - 26) -
                         std::int64_t{160} * (826 - 746));
-    // Game clip that does not touch the bottom strip: only the top pass.
+    // Game clipping that does not touch the bottom strip: only the upper pass.
     GlWidescreenCornerInput high = input;
     high.ScissorX0 = 400;
     EXPECT_EQ(ResolveGlWidescreenCornerPasses(axis, high, passes), 1U);
@@ -581,7 +582,7 @@ TEST(GlWidescreenMenuPolicy, BottomCornersGoToTheWidenedTargetEdges) {
 }
 
 TEST(GlWidescreenMenuPolicy, TouchInTheWindowCornerReachesTheMenuCorner) {
-    // 1280x720 window: 5:3 frame at x 40..1240, menu at 160..1120; corner of
+    // 1280x720 window: 5:3 canvas at x 40..1240, menu at 160..1120; a corner of
     // 64 native px = 192 px by 40 lines = 120 px.
     // The BACK tab drawn at x 0..170 (y 610..720) touches the game's BACK.
     auto pointer = RemapGlWidescreenCornerPointer(20.0F, 680.0F, 1280.0F, 720.0F);
@@ -601,20 +602,20 @@ TEST(GlWidescreenMenuPolicy, TouchInTheWindowCornerReachesTheMenuCorner) {
 }
 
 TEST(GlWidescreenMenuPolicy, RelocatedMenuPiecesSampleTheirTexelsAtIntegerScales) {
-    // Piece of the relocated menu atlas: 320x240 orthographic in viewport Y 40..360.
+    // Atlas piece of the relocated menu: 320x240 orthographic in the viewport Y 40..360.
     GlWidescreenDrawEvidence piece = RelocatedMenuDraw();
     piece.Projection = GlProjectionShape::Orthographic;
     piece.PixelAnisotropy = GlNativePixelAnisotropy(
         DecodeGlProjection(RotatedOrtho(320.0F, 240.0F)), 480.0F, 320.0F, 480U);
     EXPECT_TRUE(GlRelocatedMenuNearestSampling(piece, 2.0F));
     EXPECT_TRUE(GlRelocatedMenuNearestSampling(piece, 3.0F));
-    // Scale 1: linear already falls at the texel center. Fractional: uneven
+    // Scale 1: linear already falls on the texel center. Fractional: unequal
     // texels with nearest; both stay linear.
     EXPECT_FALSE(GlRelocatedMenuNearestSampling(piece, 1.0F));
     EXPECT_FALSE(GlRelocatedMenuNearestSampling(piece, 1.5F));
     EXPECT_FALSE(GlRelocatedMenuNearestSampling(piece, 2.5F));
 
-    // Scene and full-screen panels stay linear.
+    // Scene and panels on the whole screen stay linear.
     GlWidescreenDrawEvidence scene = FullViewport();
     scene.Projection = GlProjectionShape::Perspective;
     scene.PixelAnisotropy = 1.0F;
@@ -623,11 +624,11 @@ TEST(GlWidescreenMenuPolicy, RelocatedMenuPiecesSampleTheirTexelsAtIntegerScales
     panel.Projection = GlProjectionShape::Orthographic;
     panel.PixelAnisotropy = 1.0F;
     EXPECT_FALSE(GlRelocatedMenuNearestSampling(panel, 2.0F));
-    // Ui domain in the same viewport (name creation, Game Over): also.
+    // Ui domain in the same viewport (name entry, Game Over): also nearest.
     GlWidescreenDrawEvidence ui = piece;
     ui.UiDomain = true;
     EXPECT_TRUE(GlRelocatedMenuNearestSampling(ui, 2.0F));
-    // Full-screen HUD: linear.
+    // HUD on the whole screen: linear.
     GlWidescreenDrawEvidence hud = panel;
     hud.UiDomain = true;
     EXPECT_FALSE(GlRelocatedMenuNearestSampling(hud, 2.0F));

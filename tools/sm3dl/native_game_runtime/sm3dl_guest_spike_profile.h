@@ -2,34 +2,35 @@
 
 // Spike profile of the guest code (config/guest_spike_ms).
 //
-// tour19 (pgo5n, 2026-10-23): 79% of the 428 lost refreshes had the
-// game thread as the cause (stage=guest in logs/spikes.txt); outside
+// tour19 (pgo5n, 2026-10-23): 79% of the 428 missed refreshes had the
+// game thread as the blamed stage (stage=guest in logs/spikes.txt); outside of
 // loading there were 1-10 per window, and the Water Temple had 38 in one window
 // (guest_ms 20-26 against an average of 8-11). spikes.txt says WHEN; this profile
-// says WHICH game code was heavy in those frames.
+// says WHICH game code took the time in those frames.
 //
-// On top of the GuestBlockProfiler (sm3dl_native_guest_profile.h, "all
+// Built on top of the GuestBlockProfiler (sm3dl_native_guest_profile.h, "all
 // blocks" mode, cntpct_el0 clock): each interval attributed to a block
 // also goes into the frame accumulator (Add, hot path: one uint32 per
-// text block and a list of touched blocks, both allocated once). At the
+// block of the text and a list of touched blocks, both allocated once). At the
 // end of the host frame (EndFrame):
-//  - frame with guest time > limit: aggregates the touched blocks by function
-//    (map config/guest_functions.txt; without it, by block), keeps the N
-//    most expensive in a fixed ring and adds all of them to the summary (fixed hash table);
-//  - always: clears only the touched blocks.
-// Formatting and writing stay outside the frame (DrainLines/FormatSummary, in the
+//  - frame with guest time > threshold: aggregates the touched blocks per function
+//    (map config/guest_functions.txt; without it, per block), stores the N
+//    most expensive ones in a fixed ring buffer and adds all of them to the summary
+//    (fixed hash table);
+//  - always: resets only the touched blocks.
+// Formatting and writing happen outside the frame (DrainLines/FormatSummary, in the
 // perf.txt window): logs/guest_spikes.txt (one block per spike) and
 // logs/guest_spikes_summary.txt (top 30 by total time in the frames with a
-// spike, rewritten at every window: valid "at the end" even if the game is closed
-// by HOME).
+// spike, rewritten on each window: it is valid "at the end" even if the game is
+// closed with HOME).
 //
-// Cost: the all-blocks mode calls the callback on every block entry
-// (the game is slower while on; the times include this
+// Cost: the all-blocks mode calls the callback on each block entry
+// (the game runs slower while it is on; the times include this
 // overhead, ~constant per entry: the "entries" of each spike allow
-// discounting it). That is why it stays behind the switch, off by default.
+// subtracting it). For this reason it is behind the switch, off by default.
 //
-// config/guest_spike_ms: present turns it on. Optional content "limit [cutoff]":
-// limit in ms (default 14) and loading cutoff in ms (default 50; frames
+// config/guest_spike_ms: present turns it on. Optional content "threshold [cutoff]":
+// threshold in ms (default 14) and loading cutoff in ms (default 50; frames
 // above it go to the log with load=1 but not to the summary).
 //
 // Pure logic (no file, no clock): sm3dl_guest_spike_profile_tests.cpp.
@@ -60,8 +61,8 @@ struct GuestSpikeConfig {
   uint32_t SummaryTop = 30U;
 };
 
-// "14", "12,5", "14 60": limit (1-200 ms) and loading cutoff
-// (> limit, up to 5000). Empty or invalid: the defaults.
+// "14", "12,5", "14 60": threshold (1-200 ms) and loading cutoff
+// (> threshold, up to 5000). Empty or invalid: the defaults.
 inline void ParseGuestSpikeConfig(std::string_view text,
                                   GuestSpikeConfig *config) noexcept {
   const auto number = [&](double *out) {
@@ -122,7 +123,7 @@ struct GuestSpikeTotals {
   uint64_t Spikes = 0U;
   uint64_t LoadSpikes = 0U;
   uint64_t FrameTicks = 0U;
-  uint64_t SpikeTicks = 0U; // frames with a spike outside loading
+  uint64_t SpikeTicks = 0U; // frames with a spike outside of loading
   uint64_t RingDropped = 0U;
   uint64_t OverflowFrames = 0U;
   uint64_t SummaryFull = 0U;
@@ -201,7 +202,7 @@ public:
   [[nodiscard]] size_t Pending() const noexcept { return mRingSize; }
 
   // Stored spikes -> text (outside the frame). nameOf(pc) -> const char*
-  // ("" without a name). Empties the ring.
+  // ("" without a name). Empties the ring buffer.
   template <typename NameOf>
   size_t DrainLines(std::string &out, NameOf &&nameOf) {
     size_t drained = 0U;
@@ -230,8 +231,8 @@ public:
     return drained;
   }
 
-  // Aggregated summary: the SummaryTop functions with the highest total time in the frames
-  // with a spike (outside loading).
+  // Aggregated summary: the SummaryTop functions with the highest total time in
+  // the frames with a spike (outside of loading).
   template <typename NameOf>
   void FormatSummary(std::string &out, NameOf &&nameOf) const {
     std::vector<SummarySlot> rows;
@@ -305,7 +306,7 @@ private:
       mTotals.SpikeTicks += mFrameTotal;
     if (mOverflow)
       ++mTotals.OverflowFrames;
-    // Blocks -> functions: sorts by key and sums (pre-allocated scratch).
+    // Blocks -> functions: sorts by key and adds up (preallocated scratch).
     for (uint32_t i = 0; i < mTouchedCount; ++i)
       mScratch[i] = {KeyOf(mTouched[i]), mFrameTicks[mTouched[i]]};
     auto *begin = mScratch.data();
@@ -329,7 +330,7 @@ private:
       return a.Ticks != b.Ticks ? a.Ticks > b.Ticks : a.Pc < b.Pc;
     });
     if (mRingSize == mRing.size()) {
-      ++mTotals.RingDropped; // the oldest leaves
+      ++mTotals.RingDropped; // the oldest one leaves
       --mRingSize;
     }
     auto &record = mRing[mRingHead];

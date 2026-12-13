@@ -1,14 +1,14 @@
 #pragma once
 
-// Clocks atuais do console para logs/perf.txt (sm3dl_switch_clocks.cpp).
+// Current console clocks for logs/perf.txt (sm3dl_switch_clocks.cpp).
 //
-// Somente leitura: os MHz vêm do IPC público do sys-clk ("sys:clk",
-// GetCurrentContext), o modo portátil/dock e o modo de desempenho vêm do
-// applet (valores que a libnx já guarda, sem IPC). O app nunca abre clkrst
-// nem pcv e nunca altera clock (SwitchWakerHD issue #33: clkrst no app
-// travou o console ao acordar do sleep; quem muda clock é o sys-clk).
+// Read-only: the MHz values come from the public sys-clk IPC ("sys:clk",
+// GetCurrentContext), the handheld/dock mode and the performance mode come from the
+// applet (values that libnx already stores, without IPC). The app never opens clkrst
+// or pcv and never changes a clock (SwitchWakerHD issue #33: clkrst in the app
+// hung the console on wake from sleep; the one that changes clocks is sys-clk).
 //
-// Fora do Switch tudo aqui é vazio.
+// Outside the Switch everything here is empty.
 
 #include <string>
 
@@ -17,11 +17,11 @@ namespace Sm3dlNativeGame {
 #if defined(__SWITCH__)
 // " clocks: cpu_mhz=1785 gpu_mhz=768 mem_mhz=1600 clk_src=sysclk_real
 // op_mode=handheld perf_mode=normal sysclk_profile=handheld sysclk_enabled=1
-// sysclk_api=4 clk_ipc_us=40 clk_busy=0" para a linha da janela. Devolve a
-// leitura anterior e pede a próxima a uma thread própria (o IPC nunca roda na
-// thread do jogo; clk_busy=1 se a anterior ainda não voltou); a sessão com o
-// sys-clk é aberta na primeira vez e mantida. Campo que não deu para ler
-// fica -1 (clk_src=none quando o sys-clk não está rodando).
+// sysclk_api=4 clk_ipc_us=40 clk_busy=0" for the window's line. Returns the
+// previous reading and requests the next one from a dedicated thread (the IPC never runs on the
+// game thread; clk_busy=1 if the previous one has not come back yet); the session with
+// sys-clk is opened the first time and kept. A field that could not be read
+// is -1 (clk_src=none when sys-clk is not running).
 std::string SwitchClockPerfSummary();
 #else
 inline std::string SwitchClockPerfSummary() { return {}; }

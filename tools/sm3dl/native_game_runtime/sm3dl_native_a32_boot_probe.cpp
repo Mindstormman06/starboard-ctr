@@ -1,18 +1,18 @@
-// Boot probe of a CTR process: assembles code.bin/ExHeader/RomFS from the process manifest
-// (build_process_manifest.py), runs until the first wait and
+// Boot probe for a CTR process: assembles code.bin/ExHeader/RomFS from the process
+// manifest (build_process_manifest.py), runs until the first wait and
 // delivers VBlanks, and writes the JSON report (SVCs, threads, PICA).
 //
 // Two builds:
 //  - sm3dl_native_a32_boot_probe: translated A32 blocks of SM3DL
 //    (sm3dl_a32_generated, generate_aot.py);
-//  - ctr_title_boot_probe (SM3DL_BOOT_PROBE_WHOLE_AOT): whole-AOT only
+//  - ctr_title_boot_probe (SM3DL_BOOT_PROBE_WHOLE_AOT): only the whole-AOT
 //    (shards sm3dl_whole_aot_shard_*.cpp of any title), without a block
 //    registry. A PC outside the translated functions becomes a "MissingBlock" failure with the PC.
-// The title profile (ctr_title_profile.h) comes from the program id in the ExHeader.
+// The title profile (ctr_title_profile.h) comes from the ExHeader program id.
 // Frame boundary (ctr_frame_boundary.h): the profile's provider is the
-// main one; the GSP provider always runs (as a shadow when the profile uses the
-// SM3DL PCs) to compare count and pace. It goes to report.json
-// ("frame_boundary") and the stderr summary.
+// primary one; the GSP provider always runs (as a shadow when the profile uses the
+// SM3DL PCs) to compare count and pacing. It is written to report.json
+// ("frame_boundary") and to the stderr summary.
 #include "ctr_frame_boundary.h"
 #include "ctr_title_profile.h"
 #include "ctr_library_natives.h"
@@ -59,12 +59,12 @@ struct Arguments {
     uint32_t VblankCount = 2;
     // auto (program id from the manifest), sm3dl or generic.
     std::string TitleProfile = "auto";
-    // --complete-gpu-work: the probe has no GPU; without it, DisplayTransfer,
+    // --complete-gpu-work: the probe has no GPU; without this, DisplayTransfer,
     // MemoryFill and P3D deferred to the GPU never complete and the game stops at the
     // first frame waiting for the interrupt (PPF/PSC/P3D). When on, before
     // each VBlank the probe completes the pending work (no pixels: only the
-    // interrupts, in the order PSC, P3D, PPF) and lets the game proceed, to
-    // measure the frame boundary. The first 512 draws stay in the report.
+    // interrupts, in the order PSC, P3D, PPF) and lets the game continue, to
+    // measure the frame boundary. The first 512 draws are kept in the report.
     bool CompleteGpuWork = false;
 };
 
@@ -195,7 +195,7 @@ struct GpuWorkCompletionStats {
     uint64_t InterruptsSignaled = 0;
 };
 
-// Completes the work the frontend deferred to the GPU: only the interrupts that
+// Completes the work that the frontend deferred to the GPU: only the interrupts that
 // the game waits for (the image does not matter to the probe). true = signaled something.
 bool CompleteDeferredGpuWork(
     Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue& queue,
@@ -300,7 +300,7 @@ bool CompileFragmentShader(const std::string& source, std::string& error) {
 #endif
 }
 
-// Block-entry hooks of the PC provider (A32 registry) and, in the
+// Block entry hooks of the PC-based provider (A32 registry) and, in
 // whole-AOT, the entries dispatched by the callback below.
 void ObserveFrameBoundaryBlock(uint32_t pc, sm3dl::recomp::a32::GuestState&,
                                sm3dl::recomp::a32::MemoryBus&, void* user) {
@@ -336,8 +336,8 @@ struct WholeAotDispatch {
     std::vector<Sm3dlNativeGame::CtrLibraryNativeEntry> LibraryNatives;
 };
 
-// Without a block registry: every PC comes through here. Outside the
-// translated functions it returns false and the process falls into MissingBlock (failure with the PC).
+// No block registry: every PC goes through here. Outside the translated
+// functions it returns false and the process falls into MissingBlock (failure with the PC).
 bool ExecuteTitleWholeAot(uint32_t pc, sm3dl::recomp::a32::GuestState& state,
                           sm3dl::recomp::a32::MemoryBus& memory,
                           sm3dl::recomp::a32::ExecutionResult* result,
@@ -497,7 +497,7 @@ int main(int argc, char** argv) {
                 break;
             }
         }
-        // CMDBUF_JUMP0/1 reads through the same physical regions of the queue.
+        // CMDBUF_JUMP0/1 reads through the same physical regions as the queue.
         const Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView commandBufferView(
             process.Memory(), picaMemoryRegions);
         Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue submissionQueue(
@@ -516,7 +516,7 @@ int main(int argc, char** argv) {
         GpuWorkCompletionStats gpuWork;
         const auto completeGpuWork = [&]() {
             // Completing can release more work (the game submits the next
-            // list on seeing the P3D): a few rounds per VBlank.
+            // list when it sees the P3D): a few rounds per VBlank.
             for (uint32_t round = 0;
                  arguments->CompleteGpuWork && round < 16U &&
                  result.Kind !=
@@ -551,7 +551,7 @@ int main(int argc, char** argv) {
                 break;
             }
             if (gspShadowFrameBoundary) {
-                // The PC provider also counts the VBlanks (pace).
+                // The PC-based provider also counts the VBlanks (pacing).
                 frameBoundary->ObserveVBlank();
             }
             ++vblanksDelivered;

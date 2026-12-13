@@ -2,32 +2,32 @@
 
 // Distribution of the process threads across the Switch cores (Horizon).
 // Only the policy: pure and testable on the host (sm3dl_switch_thread_layout_tests);
-// sm3dl_switch_threads.cpp is what applies it.
+// sm3dl_switch_threads.cpp applies it.
 //
-// Rules of the Horizon scheduler that the policy respects:
-// - lower priority number = more urgent; only 0x3B time-slices between threads of
-//   the same priority. At any other priority, a busy thread blocks the ones of
+// Rules of the Horizon scheduler that the policy follows:
+// - lower priority = more urgent; only 0x3B shares time between threads of the
+//   same priority. At any other priority, a busy thread blocks the threads of
 //   equal or lower priority on the same core, even with other cores
-//   idle (migration only happens at the rescheduling points);
-// - a thread with a multi-core mask can be moved to an idle
+//   idle (migration only happens at rescheduling points);
+// - a thread with a mask of several cores can be moved to an idle
 //   core; with a single-core mask, never.
 //
 // Layouts (file sdmc:/switch/sm3dl/config/thread_layout, first
 // word; absent = fixed):
-// - fixed  : game alone on core 0; render thread fixed on 2; plan worker
-//            with ideal core 2 and mask 1|2 (2026-11-27: on 1 it
-//            was stuck behind the GX worker); host audio and SDL audio on 1;
+// - fixed  : game alone on core 0; render thread pinned to core 2; plan
+//            worker with ideal core 2 and mask 1|2 (2026-11-27: on core 1 it
+//            stayed behind the GX worker); host audio and SDL audio on core 1;
 //            GX worker with ideal core 1 and mask 1|2; service threads
 //            (log, Mesa shader cache, resources, loaders) at 0x3B
-//            with mask 1|2: they never take the place of what draws or plays sound.
+//            with mask 1|2: they never take the place of the threads that draw or play sound.
 // - float  : like fixed, but render thread and plan worker with mask
-//            1|2 (ideal core 2 and 1): the kernel can move them to the free core.
-//            (StevensND/nfsmw-nx: fixing the render thread made the worst case worse.)
+//            1|2 (ideal cores 2 and 1): the kernel can move them to the free core.
+//            (StevensND/nfsmw-nx: pinning the render thread made the worst case worse.)
 // - legacy : the previous behavior, for A/B: every new pthread at the
 //            game priority (0x2C), alternating cores 1/2; SDL audio
-//            on the core where it was created; 500 us spin in the pacer.
+//            on the core it started on; 500 us spin in the pacer.
 // Options after the mode: pacer_spin_us=N (busy wait before the pacer
-// deadline; default 0 in fixed/float - svcSleepThread wakes at the deadline - and 500
+// deadline; default 0 in fixed/float — svcSleepThread wakes up at the deadline — and 500
 // in legacy).
 
 #include <cstdint>
@@ -39,7 +39,7 @@ enum class SwitchThreadLayout : uint8_t { Fixed, Float, Legacy, PlanCore0 };
 
 enum class SwitchThreadRole : uint8_t {
     Game,       // main thread: the game (guest CPU, DSP HLE, submission)
-    Render,     // NativeRenderCommandStream: all of the GL
+    Render,     // NativeRenderCommandStream: all of GL
     PicaPlan,   // pre-assembly of the PICA plans
     PicaFrontend, // GX requests off the game thread (sm3dl_native_pica_gx_worker.h)
     HostAudio,  // HostAudioStream: stretch, resampling, SDL queue
@@ -57,15 +57,15 @@ inline constexpr int kSwitchServicePriority = 0x3B;
 
 struct SwitchThreadPlacement {
     int Priority = kSwitchServicePriority;
-    // Ideal core (0-2); -1 = leave the affinity alone; -2 = alternate 1/2 at
+    // Ideal core (0-2); -1 = do not change the affinity; -2 = alternate 1/2 at
     // creation (legacy).
     int IdealCore = -1;
-    uint32_t CoreMask = 0U;  // bits 0-2; 0 = leave alone
+    uint32_t CoreMask = 0U;  // bits 0-2; 0 = do not change
 };
 
 struct SwitchThreadLayoutConfig {
     SwitchThreadLayout Layout = SwitchThreadLayout::Fixed;
-    // Busy wait of the pacer before the deadline, in microseconds.
+    // Pacer busy wait before the deadline, in microseconds.
     int PacerSpinMicroseconds = 0;
     bool Valid = true;  // false: text not recognized (falls back to fixed)
 };
@@ -101,7 +101,7 @@ struct SwitchThreadLayoutConfig {
     return layout == SwitchThreadLayout::Legacy ? 500 : 0;
 }
 
-// Contents of the file config/thread_layout. Empty = fixed.
+// Content of the config/thread_layout file. Empty = fixed.
 [[nodiscard]] constexpr SwitchThreadLayoutConfig ParseSwitchThreadLayoutConfig(
     std::string_view text) noexcept {
     SwitchThreadLayoutConfig config;
@@ -164,7 +164,7 @@ struct SwitchThreadLayoutConfig {
 }
 
 // processMask: cores allowed to the process (bits 0-2). Cores outside it
-// are removed from the mask; with no core left over, the affinity stays as it is.
+// are removed from the mask; with no core left, the affinity stays as it is.
 [[nodiscard]] constexpr SwitchThreadPlacement ResolveSwitchThreadPlacement(
     SwitchThreadLayout layout, SwitchThreadRole role,
     uint32_t processMask) noexcept {
@@ -217,7 +217,7 @@ struct SwitchThreadLayoutConfig {
         if (placement.CoreMask == 0U) {
             placement.IdealCore = -1;
         } else if ((placement.CoreMask & (1U << placement.IdealCore)) == 0U) {
-            // The ideal core must be in the mask: the lowest one left over.
+            // The ideal core must be in the mask: the lowest one left.
             for (int core = 0; core < 3; ++core) {
                 if ((placement.CoreMask & (1U << core)) != 0U) {
                     placement.IdealCore = core;

@@ -17,36 +17,34 @@
 
 namespace Fast::Sm3dl {
 
-// 2D menus and texts in the widescreen of the OpenGL backend (see gl_widescreen_policy.h).
+// Menus and 2D text in the OpenGL backend's widescreen mode (see gl_widescreen_policy.h).
 //
-// With the top-screen target widened, the GL backend placed in a centered 5:3 frame
-// (native proportion) only the draws that the runtime assigns to the `Ui`
-// domain (HUD, text boxes, pause pages inside the scene). Outside the game
-// itself (title screen, file select, name entry, normal/Master Quest
-// choice) the domain is `Unknown`/`Scene` and everything was stretched 16:9/5:3
-// (~6.7% wider), including the bottom menu that the TopScreen relocates to the
-// top screen. This policy recognizes those 2D draws by their own PICA state
-// and puts them in the same centered frame:
+// With the top screen's target widened, the GL backend only put in a centered 5:3 canvas
+// (native aspect ratio) the draws that the runtime assigns to the `Ui` domain (HUD, text boxes,
+// pause pages inside the scene). Outside the game itself (title screen, file select, name
+// entry, Normal/Master Quest choice) the domain is `Unknown`/`Scene` and everything was
+// stretched 16:9/5:3 (~6.7% wider), including the bottom menu that TopScreen relocates to the
+// top screen. This policy recognizes these 2D draws from the PICA state itself and puts them in
+// the same centered canvas:
 //
-// * viewport that does not cover the whole presented horizontal axis (the relocated
-//   bottom menu: Y 40..360 of 400) - no scene draw uses this;
-// * orthographic projection (c0-c3, row w = 0,0,0,1) with square pixels in the
-//   native mapping, whose geometry does not cover the viewport (a panel, a
-//   text, a logo; a full-screen wash/fade stays stretched).
+// * a viewport that does not cover the whole presented horizontal axis (the relocated bottom
+//   menu: Y 40..360 of 400) - no scene draw uses this;
+// * an orthographic projection (c0-c3, w row = 0,0,0,1) with square pixels in the native
+//   mapping, whose geometry does not cover the viewport (a panel, a text, a logo; a
+//   full-screen wash/fade stays stretched).
 //
-// Never included: draws that sample copies of the rendered frame (the redraw
-// has to land on the copied pixels) and the atmosphere layer (screen effects
-// of the environment tied to the scene, such as the lens flare).
+// Never included: draws that sample copies of the rendered frame (the redraw has to land on the
+// copied pixels) and the atmosphere layer (environment screen effects tied to the scene, such
+// as the lens flare).
 //
-// In addition, a perspective draw placed in the 5:3 frame whose frustum the projection hook
-// widened (measured anisotropy = 1/factor) would be squeezed; for it the
-// viewport is widened by the same factor around the center (3D models of the
-// menus: Link in Equipment, spinning items), clipped to the frame.
+// In addition, a perspective draw placed in the 5:3 canvas whose frustum the projection hook
+// widened (measured anisotropy = 1/factor) would be squeezed; for such a draw the viewport is
+// widened by the same factor around the center (3D models in the menus: Link in Equipment,
+// rotating items), clipped to the canvas.
 //
-// Read once: on the Switch from sdmc:/switch/sm3dl/config/widescreen_menus
-// ("0" disables; without the file, on); elsewhere from the variable
-// SM3DL_GL_WIDESCREEN_MENUS (without it, on). It only has effect with
-// widescreen on.
+// Read once: on the Switch from sdmc:/switch/sm3dl/config/widescreen_menus ("0" turns it off;
+// without the file, on); elsewhere from the variable SM3DL_GL_WIDESCREEN_MENUS (without it,
+// on). It only has an effect with widescreen on.
 [[nodiscard]] inline bool GlWidescreenMenusEnabled() {
     static const bool enabled = [] {
         constexpr bool kDefault = true;
@@ -70,13 +68,13 @@ enum class GlProjectionShape : std::uint8_t {
     Perspective,
 };
 
-// x/y scales of the projection that the SM3DL programs read from c0-c3 (rows,
-// rotated with the framebuffer: row 0 gives clip x = presented vertical axis,
-// row 1 gives clip y = presented horizontal axis). To not depend on the
-// direction of the rotation, the scale of each row is the modulus of columns 0 and 1.
+// x/y scales of the projection that the SM3DL programs read from c0-c3 (rows, rotated with
+// the framebuffer: row 0 gives clip x = presented vertical axis, row 1 gives clip y = presented
+// horizontal axis). So that the result does not depend on the rotation direction, the scale of
+// each row is the length (hypot) of columns 0 and 1.
 struct GlProjectionScales {
     GlProjectionShape Shape = GlProjectionShape::Unknown;
-    // Clip units (divided by w in the orthographic) per view unit.
+    // Clip units (divided by w in the orthographic case) per view unit.
     float Vertical = 0.0F;   // row 0
     float Horizontal = 0.0F; // row 1
 };
@@ -112,10 +110,10 @@ struct GlProjectionScales {
     return result;
 }
 
-// Presented pixels per view unit on the horizontal over those of the vertical,
-// in the native mapping of the viewport (1 = square pixels, no distortion).
-// The top-screen target stores the presented vertical axis in X with
-// `framebufferWidth / 240` samples per row (480 -> 2) and the horizontal in Y
+// Presented pixels per view unit on the horizontal axis divided by those on the vertical
+// axis, in the viewport's native mapping (1 = square pixels, no distortion).
+// The top screen's target stores the presented vertical axis in X with
+// `framebufferWidth / 240` samples per line (480 -> 2) and the horizontal axis in Y
 // 1:1. 0 when it cannot be measured.
 [[nodiscard]] inline float GlNativePixelAnisotropy(
     const GlProjectionScales& projection, float viewportWidth,
@@ -135,7 +133,7 @@ struct GlProjectionScales {
 struct GlWidescreenDrawEvidence {
     // `Ui` domain assigned by the runtime (HUD, text, pause).
     bool UiDomain = false;
-    // Atmosphere layer (screen effects of the environment, tied to the scene).
+    // Atmosphere layer (environment screen effects, tied to the scene).
     bool Atmosphere = false;
     // The viewport covers the whole native target.
     bool ViewportCoversTarget = false;
@@ -146,36 +144,35 @@ struct GlWidescreenDrawEvidence {
     // Samples some copy of the rendered frame.
     bool SamplesRenderedCopy = false;
     GlProjectionShape Projection = GlProjectionShape::Unknown;
-    // GlNativePixelAnisotropy (0 = desconhecida).
+    // GlNativePixelAnisotropy (0 = unknown).
     float PixelAnisotropy = 0.0F;
-    // Samples no texture (solid color: fade, darkening).
+    // Samples no texture at all (solid color: fade, darkening).
     bool Untextured = false;
-    // The game's own scissor enabled.
+    // The game's own clipping (scissor) is on.
     bool GuestScissor = false;
-    // NDC bounds of the projected geometry (axis 0 = presented vertical,
-    // axis 1 = presented horizontal; -1 = start of the viewport on the target).
+    // NDC bounds of the projected geometry (axis 0 = presented vertical, axis 1 = presented
+    // horizontal; -1 = start of the viewport in the target).
     bool BoundsKnown = false;
     std::array<float, 2> NdcMin{};
     std::array<float, 2> NdcMax{};
 };
 
 struct GlWidescreenDrawPlacement {
-    // In the centered native frame (otherwise stretched over the whole target, like
-    // the scene).
+    // In the centered native canvas (otherwise stretched over the whole target, like the
+    // scene).
     bool Canvas = false;
-    // In the frame, widen the viewport by the widescreen factor around its
-    // center (perspective that the projection hook widened). The scissor stays in the
-    // native viewport: what the 3DS does not show (outside the bottom screen) stays
-    // out.
+    // In the canvas, widen the viewport by the widescreen factor around its center
+    // (perspective that the projection hook widened). The clipping stays at the native
+    // viewport: what the 3DS does not show (outside the bottom screen) stays outside.
     bool CompensateWidening = false;
-    // Solid color that covers the whole relocated menu (fade/darkening of the bottom
-    // screen): covers the whole widened target, with the scene underneath.
+    // Solid color that covers the whole relocated menu (fade/darkening of the bottom screen):
+    // it covers the whole widened target, with the scene underneath.
     bool FillTarget = false;
-    // With FillTarget: how far the geometry reaches on the presented horizontal
-    // axis (NDC; 1/factor when the hook widened the frustum).
+    // With FillTarget: how far the geometry reaches on the presented horizontal axis
+    // (NDC; 1/factor when the hook widened the frustum).
     float FillHorizontalExtent = 1.0F;
-    // Draw of the relocated bottom menu: the bottom corners (the BACK tab) go
-    // to the corners of the widened screen (ResolveGlWidescreenCornerPasses).
+    // Draw of the relocated bottom menu: the bottom corners (the BACK tab) go to the corners
+    // of the widened screen (ResolveGlWidescreenCornerPasses).
     bool SplitCorners = false;
     // With Canvas: where the native-size canvas sits along the widened
     // target's Y (-1 = at Y 0, 0 = centred, +1 = at the end). Set by titles
@@ -192,8 +189,8 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
            std::abs(anisotropy / expected - 1.0F) <= kGlWidescreenAnisotropyTolerance;
 }
 
-// A draw outside the `Ui` domain only needs the coverage proof (expensive: it projects
-// the vertices) when everything else would already put it in the frame.
+// A draw outside the `Ui` domain only needs the coverage proof (expensive: it projects the
+// vertices) when everything else would already put it in the canvas.
 [[nodiscard]] inline bool GlWidescreenOrthographicPanelCandidate(
     const GlWidescreenDrawEvidence& evidence) noexcept {
     return !evidence.UiDomain && !evidence.Atmosphere &&
@@ -203,8 +200,8 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
            GlAnisotropyNear(evidence.PixelAnisotropy, 1.0F);
 }
 
-// The projection hook widened this perspective frustum by the widescreen
-// factor (measured anisotropy = 1/factor).
+// The projection hook widened this perspective frustum by the widescreen factor (measured
+// anisotropy = 1/factor).
 [[nodiscard]] inline bool GlWidescreenPerspectiveWidened(
     const GlWidescreenDrawEvidence& evidence, float widescreenFactor) noexcept {
     return widescreenFactor > 1.0F &&
@@ -212,9 +209,9 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
            GlAnisotropyNear(evidence.PixelAnisotropy, 1.0F / widescreenFactor);
 }
 
-// How far (in NDC, presented horizontal axis = row 1 of the clip) the geometry
-// of a draw has to reach to cover the native viewport: the frustum widened
-// by the hook puts the native edge at 1/factor.
+// How far (in NDC, presented horizontal axis = clip row 1) the geometry of a draw has to reach
+// to cover the native viewport: the frustum widened by the hook puts the native edge at
+// 1/factor.
 [[nodiscard]] inline float GlWidescreenNativeHorizontalExtent(
     const GlWidescreenDrawEvidence& evidence, float widescreenFactor) noexcept {
     return GlWidescreenPerspectiveWidened(evidence, widescreenFactor)
@@ -222,28 +219,28 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
                : 1.0F;
 }
 
-// A draw of the relocated menu (outside the Ui domain) that only needs the
-// coverage proof to become a full-screen fade. The atmosphere layer does not count
-// here: in the host trace the draws of the relocated menu are assigned to it (the
-// title-screen menu runs inside the environment queue of Gameplay_Draw), and
-// no environment effect of the scene uses the viewport Y 40..360.
-// The transition fade (file select -> game) comes in the Ui domain, without
-// texture, with the 400x240 orthographic of the top screen in the menu viewport
-// (host trace); it applies to both domains.
+// A draw of the relocated menu (outside the Ui domain) that only needs the coverage proof to
+// become a full-screen fade. The atmosphere layer does not count here: in the host trace the
+// draws of the relocated menu come assigned to it (the title screen menu runs inside the
+// environment queue of Gameplay_Draw), and no environment effect of the scene uses the
+// viewport Y 40..360.
+// The transition fade (file select -> game) comes in the Ui domain, without texture, with the
+// top screen's 400x240 orthographic projection in the menu's viewport (host trace); this
+// applies to both domains.
 [[nodiscard]] inline bool GlWidescreenRelocatedFillCandidate(
     const GlWidescreenDrawEvidence& evidence) noexcept {
     return !evidence.SamplesRenderedCopy && !evidence.ViewportSpansPresentedWidth &&
            evidence.Untextured && !evidence.GuestScissor;
 }
 
-// Bottom corners of the relocated bottom menu (the BACK tab against the corner
-// of the bottom screen). In a widescreen game they sit at the corners of the screen, not
-// at the corners of the menu's 4:3. The tab comes in the same draw as the cards, the
-// header and the texts (host trace: 1104 vertices, a single draw), so the
-// draw is repeated with scissors: the middle in place, each corner shifted by the
-// margin up to the edge of the widened target.
-// Read once: Switch, config/widescreen_menu_corners ("0" disables; without the
-// file, on); elsewhere, SM3DL_GL_WIDESCREEN_MENU_CORNERS.
+// Bottom corners of the relocated bottom menu (the BACK tab placed against the corner of the
+// bottom screen). In a widescreen game they sit in the corners of the screen, not in the
+// corners of the menu's 4:3 area. The tab comes in the same draw as the cards, the header and
+// the texts (host trace: 1104 vertices, a single draw), so the draw is repeated once per clip
+// region: the middle in place, each corner shifted by the margin up to the edge of the widened
+// target.
+// Read once: Switch, config/widescreen_menu_corners ("0" turns it off; without the file, on);
+// elsewhere, SM3DL_GL_WIDESCREEN_MENU_CORNERS.
 [[nodiscard]] inline bool GlWidescreenMenuCornersEnabled() {
     static const bool enabled = [] {
         constexpr bool kDefault = true;
@@ -262,10 +259,10 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
 }
 
 // Size of each corner, in the native 320x240 menu: the BACK tab takes 57x37.
-// The bottom cards and buttons end more than 43 rows above the edge and more
-// than 70 px from the side.
+// The bottom cards and buttons end more than 43 lines above the edge and more than 70 px from
+// the side.
 inline constexpr std::int32_t kGlWidescreenCornerWidth = 64;  // presented px
-inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // rows
+inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // lines
 
 // The placement a draw carries itself (PicaDrawView::WidescreenPlacement 1
 // or 2): no evidence is needed and none of the rules below apply.
@@ -284,26 +281,25 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // rows
     if (menusEnabled && !evidence.ViewportSpansPresentedWidth &&
         GlWidescreenRelocatedFillCandidate(evidence) &&
         evidence.GeometryCoversViewport) {
-        // Solid-color fade/darkening over the whole relocated bottom menu
-        // (Y 40..360): on the 3DS it covers the whole bottom screen; here it
-        // covers the whole screen, otherwise the scene (sky) is left over at the sides of the 4:3.
+        // Solid-color fade/darkening over the whole relocated bottom menu (Y 40..360): on the
+        // 3DS it covers the whole bottom screen; here it covers the whole screen, otherwise
+        // the scene (sky) stays visible at the sides of the 4:3 area.
         placement.FillTarget = true;
         placement.FillHorizontalExtent =
             GlWidescreenNativeHorizontalExtent(evidence, widescreenFactor);
         return placement;
     }
     if (evidence.UiDomain) {
-        // Earlier rule: UI that covers the whole target is frame content
-        // (fade, redraw of the copy) and stretches; the rest stays in the frame.
+        // Previous rule: UI that covers the whole target is full-frame content (fade, redraw
+        // of the copy) and is stretched; the rest goes in the canvas.
         placement.Canvas =
             !(evidence.ViewportCoversTarget && evidence.GeometryCoversViewport);
     } else if (menusEnabled && !evidence.SamplesRenderedCopy &&
                (!evidence.Atmosphere || !evidence.ViewportSpansPresentedWidth)) {
         if (!evidence.ViewportSpansPresentedWidth) {
             // The relocated bottom menu (Y 40..360), even when assigned to the atmosphere
-            // layer (before, this stretched it: the BACK tab came out of the corner,
-            // x=128 instead of 160 of 1280, and the sliding-in card
-            // appeared up to x=1152).
+            // layer (before, this stretched it: the BACK tab left the corner, x=128 instead of
+            // 160 of 1280, and the card that slides in appeared up to x=1152).
             placement.Canvas = true;
         } else {
             placement.Canvas = GlWidescreenOrthographicPanelCandidate(evidence) &&
@@ -320,21 +316,20 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // rows
     return placement;
 }
 
-// Textures of the relocated bottom screen (file select, Normal/
-// Master Quest choice, name entry) sampled with GL_NEAREST on magnification.
-// The menu is assembled from atlas pieces drawn texel per native pixel
-// (orthographic 320x240, anisotropy 1): at the 3DS resolution each pixel falls on the
-// center of a texel and the linear filter returns the exact texel. With internal
-// resolution N×, the fragments at the edge of a piece fall 1/(2N) of a texel from the
-// limit and the linear filter blends the neighboring atlas texel: in the header "Please
-// select a file." the seam between the corner and the middle became a light vertical
-// line ~28 px from each edge (gone at scale 1, visible at 2 and 3). Nearest at an integer
-// scale reproduces the native result pixel for pixel (the same texel in each of the
-// N×N fragments) and does not read outside the piece; minification
-// stays linear. Fractional scale (1.5×) stays linear: nearest would give
-// texels of unequal widths.
-// Read once: Switch, config/menu_nearest ("0" disables; without the file,
-// on); elsewhere, SM3DL_GL_MENU_NEAREST.
+// Textures of the relocated bottom screen (file select, Normal/Master Quest choice, name
+// entry) sampled with GL_NEAREST on magnification.
+// The menu is built from atlas pieces drawn one texel per native pixel (orthographic 320x240,
+// anisotropy 1): at the 3DS resolution each pixel falls on the center of a texel and the
+// linear filter returns the exact texel. With internal resolution N×, the fragments at the
+// edge of a piece fall 1/(2N) of a texel from the boundary and the linear filter mixes in the
+// neighboring atlas texel: in the "Please select a file." header the seam between the corner
+// and the middle became a light vertical line at ~28 px from each edge (absent at scale 1,
+// present at 2 and 3). Nearest at an integer scale reproduces the native result pixel for
+// pixel (the same texel in each of the N×N fragments) and does not read outside the piece;
+// minification stays linear. A fractional scale (1.5×) stays linear: nearest would give texels
+// of unequal widths.
+// Read once: Switch, config/menu_nearest ("0" turns it off; without the file, on); elsewhere,
+// SM3DL_GL_MENU_NEAREST.
 [[nodiscard]] inline bool GlMenuNearestEnabled() {
     static const bool enabled = [] {
         constexpr bool kDefault = true;
@@ -353,11 +348,10 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // rows
 }
 
 // The draw is a piece of the relocated bottom screen (viewport that does not cover the
-// presented horizontal axis, orthographic with square pixels, with its
-// own texture) and the internal scale is an integer >= 2. It applies in both domains: the
-// name entry (keyboard and header, same seam) comes in the Ui domain, like
-// the Game Over panels and the centered pause pages; HUD, Items, Map and
-// System cover the whole width and stay linear.
+// presented horizontal axis, orthographic projection with square pixels, with its own
+// texture) and the internal scale is an integer >= 2. Applies in both domains: name entry
+// (keyboard and header, same seam) comes in the Ui domain, like the Game Over panels and the
+// centered pause pages; HUD, Items, Map and System cover the whole width and stay linear.
 [[nodiscard]] inline bool GlRelocatedMenuNearestSampling(
     const GlWidescreenDrawEvidence& evidence, float resolutionScale) noexcept {
     const bool integerScale = resolutionScale >= 2.0F - 1.0e-3F &&
@@ -368,18 +362,18 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // rows
            GlAnisotropyNear(evidence.PixelAnisotropy, 1.0F);
 }
 
-// Presented horizontal axis (Y of the widened target, in target pixels) of a
-// draw: viewport and scissor. The vertical axis (X) does not change with widescreen.
+// Presented horizontal axis (Y of the widened target, in target pixels) of a draw: viewport
+// and clipping. The vertical axis (X) does not change with widescreen.
 struct GlWidescreenPresentedAxisInput {
     float ViewportY = 0.0F;      // native
     float ViewportHeight = 0.0F; // native
-    // Game scissor (ScissorMode 3): Y1 and Y2 native, inclusive.
+    // Game clipping (ScissorMode 3): native Y1 and Y2, inclusive.
     bool GuestScissor = false;
     std::uint16_t ScissorY1 = 0;
     std::uint16_t ScissorY2 = 0;
     std::uint16_t FramebufferHeight = 0; // 400 on the top screen
     std::uint32_t TargetHeight = 0;      // widened target (pixels)
-    float ResolutionScale = 1.0F;        // pixels per native pixel (frame)
+    float ResolutionScale = 1.0F;        // pixels per native pixel (canvas)
     float TargetScaleY = 1.0F;           // pixels per native pixel (stretched)
 };
 
@@ -411,15 +405,15 @@ struct GlWidescreenPresentedAxis {
     axis.ViewportBegin = edge(input.ViewportY);
     axis.ViewportEnd = edge(input.ViewportY + input.ViewportHeight);
     if (placement.FillTarget) {
-        // The geometry reaches FillHorizontalExtent of the viewport: that extent
-        // goes to the whole presented width of the target.
+        // The geometry reaches FillHorizontalExtent of the viewport: that extent is mapped to
+        // the whole presented width of the target.
         const float centre = static_cast<float>(input.TargetHeight) * 0.5F;
         const float half = centre / std::max(placement.FillHorizontalExtent, 1.0e-3F);
         axis.ViewportBegin = static_cast<std::int32_t>(std::floor(centre - half));
         axis.ViewportEnd = static_cast<std::int32_t>(std::ceil(centre + half));
     } else if (placement.CompensateWidening) {
-        // The hook widened the frustum by the target factor: the viewport grows by the
-        // same amount around the center and the proportions return to native.
+        // The hook widened the frustum by the target's factor: the viewport grows by the same
+        // amount around the center and the proportions return to the native ones.
         const float centre =
             offset + (input.ViewportY + input.ViewportHeight * 0.5F) * scale;
         const float half = input.ViewportHeight * 0.5F * input.TargetScaleY;
@@ -435,7 +429,7 @@ struct GlWidescreenPresentedAxis {
                               : axis.ScissorBegin;
     }
     if (canvas) {
-        // What goes to the frame never goes past it.
+        // What goes into the canvas never goes past it.
         const auto canvasBegin = static_cast<std::int32_t>(offset);
         const auto canvasEnd = canvasBegin + static_cast<std::int32_t>(std::llround(
             static_cast<double>(input.FramebufferHeight) *
@@ -444,9 +438,9 @@ struct GlWidescreenPresentedAxis {
         axis.ScissorEnd = std::min(axis.ScissorEnd, canvasEnd);
     }
     if (placement.CompensateWidening) {
-        // The widened viewport only restores the proportions; what was outside the
-        // native viewport (off screen on the 3DS: a 3D menu model going
-        // past the edge) stays cut there, as on the console.
+        // The widened viewport only restores the proportions; what was outside the native
+        // viewport (off screen on the 3DS: a 3D menu model going past the edge) stays cut
+        // there, as on the console.
         axis.ScissorBegin = std::max(axis.ScissorBegin, edge(input.ViewportY));
         axis.ScissorEnd =
             std::min(axis.ScissorEnd, edge(input.ViewportY + input.ViewportHeight));
@@ -456,8 +450,8 @@ struct GlWidescreenPresentedAxis {
     return axis;
 }
 
-// A pass of a draw on the widened target: the viewport of the presented axis
-// shifted, and the scissor (X = presented vertical axis, Y = horizontal).
+// One pass of a draw on the widened target: the shifted viewport of the presented axis and
+// the clipping (X = presented vertical axis, Y = horizontal).
 struct GlWidescreenPass {
     std::int32_t ViewportShift = 0;
     std::int32_t ScissorX0 = 0;
@@ -469,21 +463,21 @@ struct GlWidescreenPass {
 };
 
 struct GlWidescreenCornerInput {
-    // Scissor already resolved on the presented vertical axis (X of the target).
+    // Clipping already resolved on the presented vertical axis (X of the target).
     std::int32_t ScissorX0 = 0;
     std::int32_t ScissorX1 = 0;
-    // Start of the viewport in X (the bottom row of the screen) and how many pixels of the
-    // target the bottom kGlWidescreenCornerHeight rows take.
+    // Start of the viewport in X (the bottom line of the screen) and how many target pixels
+    // the kGlWidescreenCornerHeight bottom lines take.
     std::int32_t BottomX = 0;
     std::int32_t CornerHeight = 0;
-    // Target pixels of the kGlWidescreenCornerWidth columns of the menu.
+    // Target pixels of the kGlWidescreenCornerWidth menu columns.
     std::int32_t CornerWidth = 0;
     std::int32_t TargetHeight = 0;
 };
 
-// Up to 4 passes: the middle of the menu (the top of everything and the bottom strip between the
-// corners) in place, and the two bottom corners against the edges of the target.
-// Each pixel of the menu comes out in a single pass.
+// Up to 4 passes: the middle of the menu (all of the upper part and the bottom strip between
+// the corners) in place, and the two bottom corners placed against the edges of the target.
+// Each menu pixel is drawn in exactly one pass.
 [[nodiscard]] inline std::size_t ResolveGlWidescreenCornerPasses(
     const GlWidescreenPresentedAxis& axis, const GlWidescreenCornerInput& input,
     std::array<GlWidescreenPass, 4>& passes) noexcept {
@@ -511,9 +505,9 @@ struct GlWidescreenCornerInput {
     return count;
 }
 
-// Touch/pointer with the corners shifted (same rule as the drawing): a point
-// in a bottom corner of the window, outside the menu, goes to the equivalent corner
-// of the relocated menu, where the game expects it. `width`x`height` = window.
+// Touch/pointer with the shifted corners (same rule as the drawing): a point in a bottom
+// corner of the window, outside the menu, goes to the equivalent corner of the relocated
+// menu, where the game expects it. `width`x`height` = window.
 struct GlWidescreenPointer {
     float X = 0.0F;
     float Y = 0.0F;
@@ -532,7 +526,7 @@ struct GlWidescreenPointer {
     const float cornerWidth = static_cast<float>(kGlWidescreenCornerWidth) * unit;
     const float cornerTop =
         height - static_cast<float>(kGlWidescreenCornerHeight) * height / 240.0F;
-    // With no margin beyond the 5:3 frame (5:3 window) there is nothing to shift.
+    // With no margin beyond the 5:3 canvas (5:3 window) there is nothing to shift.
     if (canvasX <= 0.5F || y < cornerTop)
         return pointer;
     if (x < cornerWidth)
@@ -542,13 +536,13 @@ struct GlWidescreenPointer {
     return pointer;
 }
 
-// Classification diagnostic (off without the file): with
+// Classification diagnostics (off without the file): with
 // sdmc:/switch/sm3dl/config/widescreen_menus_log present (desktop: variable
-// SM3DL_GL_WIDESCREEN_MENUS_LOG with the path of the output file), the
-// backend writes to logs/widescreen_menus.txt one line per distinct signature
-// of a draw on the widened target (viewport, projection, coverage, domain, layer,
-// texture, decision), up to a cap. It serves to check on the console what fell in the
-// 5:3 frame and what stretched (B button, fades, panels) without a PICA trace.
+// SM3DL_GL_WIDESCREEN_MENUS_LOG with the output file path), the backend writes to
+// logs/widescreen_menus.txt one line per distinct draw signature on the widened target
+// (viewport, projection, coverage, domain, layer, texture, decision), up to a limit. It is
+// used to check on the console what went into the 5:3 canvas and what was stretched (B
+// button, fades, panels) without a PICA trace.
 struct GlWidescreenDrawLogFacts {
     std::array<float, 4> Viewport{}; // X, Y, width, height (native)
     std::uint16_t FramebufferWidth = 0;
@@ -667,7 +661,7 @@ struct GlWidescreenDrawLogFacts {
     return line;
 }
 
-// Output file of the diagnostic, or empty if off. Read once.
+// Diagnostic output file, or empty if off. Read once.
 [[nodiscard]] inline const std::string& GlWidescreenMenusLogPath() {
     static const std::string path = []() -> std::string {
 #if defined(__SWITCH__)

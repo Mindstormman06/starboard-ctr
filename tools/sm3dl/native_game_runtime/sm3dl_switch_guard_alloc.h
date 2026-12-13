@@ -1,67 +1,66 @@
 #pragma once
 
-// Allocator with guard pages (heap corruption diagnostic; Switch).
+// Allocator with guard pages (heap corruption diagnostics; Switch).
 //
 // The corrupted heap of tours 16 to 20 is always the same: the free chunk of
 // 0x50 bytes (bin 10) at 0x27fe173a0 with the bk (byte 8 of the user block)
-// replaced by 0x00ed5391'0000001a and the fd intact. It is an 8-byte write to
-// an object of 57 to 72 bytes that had already been freed (use after free), and
-// it is deterministic.
+// replaced by 0x00ed5391'0000001a and the fd intact. An 8-byte write to an
+// object of 57 to 72 bytes that had already been freed (use after free), and
+// deterministic.
 //
-// Two modes (5th field of config/guard_alloc; "canary"/"page" in English also work):
+// Two modes (5th field of config/guard_alloc; "canary"/"page" in English are also accepted):
 //
 // "canario" (default): the block is the object with a 384-byte header before it
-// (normal allocation, no kernel call). At free the header stores a copy of the
-// object bytes (the object stays as it was) and the block enters a long FIFO
-// quarantine (131072 blocks, ~60 MiB); when it leaves, the object is compared
-// with the copy: if any byte changed, logs/hang.txt gets "USO APÓS FREE
-// (canário)" with who allocated, who freed, which bytes changed (from/to).
-// It does not give the PC of the write, but it gives the owner of the object.
-// A double free becomes "FREE DUPLO" in the same file. The 1st version (p6t)
-// filled the object with 0xFD at free: a read after the free, which before saw
-// the old data and went on, started to read garbage and the whole console
-// hung (26/10). The copy keeps reads the same as without the guard and only
-// reports writes; the canary requires max <= 128.
+// (ordinary allocation, no kernel call). On free the header stores a
+// copy of the object's bytes (the object stays as it was) and the block enters a
+// long FIFO quarantine (131072 blocks, ~60 MiB); when it leaves it, the object is
+// compared with the copy: if any byte changed, logs/hang.txt gets "USE AFTER
+// FREE (canary)" with who allocated, who freed, which bytes changed (from/to).
+// It does not give the PC of the write, but it gives the owner of the object. A double free becomes "DOUBLE
+// FREE" in the same file. The 1st version (p6t) filled the object with 0xFD on free:
+// a read after the free, which before saw the old data and continued, started
+// to read garbage and the whole console hung (26/10). The copy keeps reads
+// the same as without the guard and only reports writes; the canary requires max <= 128.
 //
 // "pagina": the mode below, with the exact PC, but each freed block closes a
-// page and takes a kernel memory block. With 32768 in quarantine
-// (26/10) the process kernel ran out of these blocks and the SDL audio (and the
-// FS) failed in the first frame; the quarantine of page mode is limited
+// page and splits a kernel memory block. With 32768 in the quarantine
+// (26/10) the process's kernel ran out of these blocks and the SDL audio (and the
+// FS) failed on the first frame; the quarantine of page mode is limited
 // to kMaxPageQuarantine.
 //
 // Page mode: with config/guard_alloc on the SD, from the start of the game session (Arm, in
-// HangWatch::Start; boot is left out: with the guard since the constructor, boot
-// ran out of memory, "Not enough space", on 26/10), every malloc request with a
-// size in the configured range (default 57..72) gets its own pages:
-//   [page 0: header ... object at the end][page 1: padding]
-// At free, page 0 loses access (svcSetMemoryPermission) and the block enters
-// a FIFO quarantine; it only returns to the real malloc when it leaves it. A
-// write (or read) to a freed block becomes an exception at the exact PC; the
-// exception handler writes to logs/hang.txt the PC, the fault address, the
-// allocation and free stacks of the block that was hit and the state of the threads
+// HangWatch::Start; the boot is excluded: with the guard active from the constructor the boot
+// ran out of memory, "Not enough space", on 26/10), every malloc request with
+// a size in the configured range (default 57..72) gets its own pages:
+//   [page 0: header ... object at the end][page 1: slack]
+// On free page 0 loses access (svcSetMemoryPermission) and the block enters
+// a FIFO quarantine; it only goes back to the real malloc when it leaves it. A
+// write (or read) to a freed block becomes an exception at the exact PC; the exception
+// handler writes to logs/hang.txt the PC, the fault address, the allocation
+// and free stacks of the block that was hit, and the state of the threads
 // (sm3dl_hang_watchdog). Page 1 exists because the header of the next newlib
-// chunk sits 16 bytes before its aligned pointer: without it, it would
-// fall in page 0 (no access) of the previous block. There is no guard page
+// chunk is 16 bytes before that chunk's aligned pointer: without it, that header
+// would fall in page 0 (no access) of the previous block. There is no guard page
 // for overflow: the corruption seen is use after free (fd intact).
 //
-// Idea of guard pages: TheMoonPeople/Chronicle PR #205 (arenas of the Switch
+// Idea of the guard pages: TheMoonPeople/Chronicle PR #205 (arenas of the Switch
 // port with guard pages via svcSetMemoryPermission).
 //
-// Enabled with -Wl,--wrap=_malloc_r (and _memalign_r, _free_r, _realloc_r,
-// _calloc_r, _malloc_usable_size_r): in the devkitA64 newlib each one lives in
-// its own object, so malloc/free/new/delete of the whole process go through
+// Linked with -Wl,--wrap=_malloc_r (and _memalign_r, _free_r, _realloc_r,
+// _calloc_r, _malloc_usable_size_r): in the devkitA64 newlib each one lives in its
+// own object, so malloc/free/new/delete of the whole process go through
 // here. The devkitA64 malloc() sends every request of 32 bytes or more to
 // _memalign_r(32, n), so the object is aligned to 32 and _memalign_r
-// (alignment up to 32) also gets the guard.
-// Cost: 8 KiB per block in the range and one kernel call at free; for
-// diagnostics only.
+// (alignment up to 32) also gets a guard.
+// Cost: 8 KiB per block in the range and one kernel call on free; only for
+// diagnostics.
 //
 // config/guard_alloc: "min max quarantine live mode" (bytes, bytes, blocks,
 // blocks, canario|pagina); empty = 57 72 131072 32768 canario. The quarantine
 // holds freed blocks: the larger it is, the later a use after free is still
 // caught (the game frees ~2900 blocks of 57-72 bytes per second). With `live`
 // guarded blocks alive, the following requests go to the normal malloc until
-// one is freed.
+// one of them is freed.
 
 #include <cstddef>
 #include <cstdint>
@@ -79,7 +78,7 @@ inline constexpr size_t kAlignment = 32U;
 enum class Mode : uint8_t { Canary, Page };
 
 // Page mode: freed blocks with the page closed at the same time (each one
-// takes a kernel memory block; 32768 exhausted the process).
+// splits a kernel memory block; 32768 exhausted the process).
 inline constexpr size_t kMaxPageQuarantine = 4096U;
 
 struct Config {
@@ -91,8 +90,8 @@ struct Config {
 };
 
 // "min max quarantine live mode"; whatever is missing keeps the default. False = invalid
-// text (bad number, unknown mode, min > max, min 0 or max that does not fit in
-// page 0). In page mode the quarantine is limited to
+// text (bad number, unknown mode, min > max, min 0 or a max that does not
+// fit in page 0). In page mode the quarantine is limited to
 // kMaxPageQuarantine.
 bool ParseConfig(const char* text, Config& config) noexcept;
 
@@ -110,8 +109,8 @@ constexpr bool InRange(const Config& config, size_t size) noexcept {
            size <= kPageSize - sizeof(BlockHeader);
 }
 
-// Offset of the object in page 0: the closest to the end that the 32-byte
-// alignment allows (far from the header).
+// Offset of the object in page 0: as close to the end as the alignment
+// of 32 allows (far from the header).
 constexpr size_t ObjectOffset(size_t size) noexcept {
     return (kPageSize - size) & ~(kAlignment - 1U);
 }
@@ -121,7 +120,7 @@ constexpr size_t UsableSize(size_t size) noexcept {
     return kPageSize - ObjectOffset(size);
 }
 
-// Block in quarantine: what the handler needs to say who allocated and
+// Block in the quarantine: what the handler needs to say who allocated and
 // who freed the address that was hit.
 struct QuarantineEntry {
     uintptr_t Page = 0;  // start of page 0 (= memalign pointer)
@@ -134,8 +133,8 @@ struct QuarantineEntry {
     uint64_t FreeStack[kStackDepth] = {};
 };
 
-// FIFO of fixed capacity over caller memory (no allocation).
-// Canary mode: header right before the object (normal allocation).
+// Fixed-capacity FIFO over caller memory (no allocation).
+// Canary mode: header right before the object (ordinary allocation).
 inline constexpr uint64_t kCanaryMagic = 0x5952414e41434c47ULL;       // "GLCANARY"
 inline constexpr uint64_t kCanaryFreedMagic = 0x4545524659524143ULL;  // "CARYFREE"
 inline constexpr uint64_t kCanaryTailMagic = 0x4c494154594e4143ULL;   // "CANYTAIL"
@@ -148,15 +147,15 @@ struct CanaryHeader {
     uint64_t FreeStack[kStackDepth];
     uint8_t Snapshot[kCanarySnapshotBytes];  // the object at the time of the free
     uint64_t Padding;
-    // Right before the object (ptr - 8): in a normal block this holds the size of the
-    // newlib chunk, always readable. Only with this mark does free read the rest of the
+    // Right before the object (ptr - 8): in an ordinary block the newlib chunk
+    // size lives there, always readable. Only with this mark does free read the rest of the
     // header at ptr - 384: reading there directly hit an unmapped page (p6t).
     uint64_t TailMagic;
 };
 static_assert(sizeof(CanaryHeader) % 32U == 0U, "objeto alinhado a 32");
 
-// Ranges of the freed object that differ from the copy made at free: up to `capacity`
-// pairs [begin, end). Returns how many it found (and counts all in `changedBytes`).
+// Ranges of the freed object that differ from the copy taken at free: up to `capacity`
+// [start, end) pairs. Returns how many it found (and counts all of them in `changedBytes`).
 struct ChangedRange {
     size_t Begin;
     size_t End;
@@ -178,14 +177,14 @@ inline size_t FindCanaryChanges(const uint8_t* object, const uint8_t* snapshot, 
     return count;
 }
 
-// FIFO of pointers (quarantine of canary mode: the rest lives in the header).
+// Pointer FIFO (canary mode quarantine: the rest lives in the header).
 class PointerRing {
   public:
     PointerRing() noexcept = default;
     PointerRing(uintptr_t* storage, size_t capacity) noexcept
         : mEntries(storage), mCapacity(capacity) {}
 
-    // Stores `value`; if full, returns the oldest in `evicted`.
+    // Stores `value`; if it was full, returns the oldest one in `evicted`.
     bool Push(uintptr_t value, uintptr_t& evicted) noexcept {
         if (mCapacity == 0U) {
             evicted = value;
@@ -217,7 +216,7 @@ class QuarantineRing {
     QuarantineRing(QuarantineEntry* storage, size_t capacity) noexcept
         : mEntries(storage), mCapacity(capacity) {}
 
-    // Stores `entry`; if full, returns the oldest in `evicted`.
+    // Stores `entry`; if it was full, returns the oldest one in `evicted`.
     bool Push(const QuarantineEntry& entry, QuarantineEntry& evicted) noexcept {
         if (mCapacity == 0U) {
             evicted = entry;
@@ -234,7 +233,7 @@ class QuarantineRing {
         return full;
     }
 
-    // Block whose pages contain `address` (linear search; handler only).
+    // Block whose pages contain `address` (linear search; only in the handler).
     const QuarantineEntry* Find(uintptr_t address) const noexcept {
         for (size_t index = 0; index < mCount; ++index) {
             const QuarantineEntry& entry = mEntries[(mHead + index) % mCapacity];
@@ -255,18 +254,18 @@ class QuarantineRing {
 struct Stats {
     bool Enabled = false;
     uint64_t Guarded = 0;    // guarded blocks created
-    uint64_t Live = 0;       // live now
+    uint64_t Live = 0;       // alive now
     uint64_t Quarantined = 0;
     uint64_t Fallbacks = 0;  // memalign or svc failed: went to the normal malloc
-    uint64_t Skipped = 0;    // live limit reached: went to the normal malloc
-    uint64_t CanaryHits = 0; // freed blocks that were written to (canary mode)
+    uint64_t Skipped = 0;    // live-block cap: went to the normal malloc
+    uint64_t CanaryHits = 0; // freed blocks that were written (canary mode)
     uint64_t DoubleFrees = 0;
     bool Canary = false;
 };
 
 // Reads config/guard_alloc (Switch; constructor, before the game). Does not enable.
 void Start() noexcept;
-// Enables, if the file existed (start of the game session, after boot).
+// Enables, if the file existed (start of the game session, after the boot).
 void Arm() noexcept;
 [[nodiscard]] Stats CurrentStats() noexcept;
 
