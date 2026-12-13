@@ -1495,6 +1495,13 @@ void TestGspLibraryAppletCommands() {
                     NativeA32HostAction::Resume &&
                 word(1) == 0U,
             "SetBufferSwap of the upper screen failed");
+    // Screen 2 does not exist: the request is ignored and succeeds (Azahar,
+    // as the hardware), and the upper screen keeps its buffer.
+    Require(call(gsp, {0x00050200U, 2U, 0U, 0x18400000U, 0x18400000U, 480U, 2U, 0U, 0U}) ==
+                    NativeA32HostAction::Resume &&
+                word(0) == 0x00050040U && word(1) == 0U && host.TopFramebuffer().has_value() &&
+                host.TopFramebuffer()->AddressLeft == 0x18300000U,
+            "SetBufferSwap of screen 2 was not ignored with success");
     Require(acquire(gsp), "AcquireRight failed");
     Require(call(gsp, {0x00170000U}) == NativeA32HostAction::Resume && word(0) == 0x00170040U &&
                 word(1) == 0U,

@@ -319,13 +319,16 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                   static_cast<uint32_t>(word * 4U),
                               &words[word]);
         }
+        // Azahar (as the hardware) ignores a screen other than 0 and 1 and
+        // still returns success.
         if (readable &&
-            SetGspFramebuffer(words[0], words[1], words[2], words[3],
-                              words[4], words[5], words[6]) &&
+            (words[0] >= 2U ||
+             SetGspFramebuffer(words[0], words[1], words[2], words[3],
+                               words[4], words[5], words[6])) &&
             memory.Write32(commandBuffer, kGspSetBufferSwapResponse) &&
             memory.Write32(commandBuffer + 4U, kResultSuccess)) {
             state.r[0] = kResultSuccess;
-            if (mConfig.FrameBoundary != nullptr) {
+            if (mConfig.FrameBoundary != nullptr && words[0] < 2U) {
                 mConfig.FrameBoundary->ObserveFramebufferCommit(
                     words[0], FrameBoundaryCommitKind::SetBufferSwap);
             }
