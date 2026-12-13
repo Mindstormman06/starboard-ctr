@@ -1337,7 +1337,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
     case 0x1F: {
         event.Name = "MapMemoryBlock";
         const HandleRecord* memoryBlock = LookupHandle(state.r[0]);
-        const uint32_t address = state.r[1];
+        // Address 0: the kernel picks the address of the block's own memory.
+        // The shared font lives at the address APT:GetSharedFont returns (its
+        // pointers are relocated there); Tomodachi Life's SDK maps it this way.
+        const bool kernelAddress = state.r[1] == 0U;
+        const bool fontBlock = memoryBlock != nullptr && memoryBlock->Object->Type == "shared_memory:apt_font";
+        const uint32_t address = kernelAddress && fontBlock ? kCtrSharedFontAddress : state.r[1];
         const uint32_t permissions = state.r[2];
         const uint32_t otherPermissions = state.r[3];
         // Bloco do applet de biblioteca (APT): vem do heap, então o Azahar
@@ -1352,6 +1357,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             event.Handled = true;
             mSvcEvents.push_back(std::move(event));
             return {NativeA32HostAction::Resume};
+        }
+        if (kernelAddress && !fontBlock) {
+            event.Name += ":kernel-chosen-address-unsupported";
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Wait};
         }
         if (memoryBlock == nullptr ||
             !memoryBlock->Object->Type.starts_with("shared_memory:") ||

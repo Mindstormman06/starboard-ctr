@@ -1759,6 +1759,39 @@ void TestAptGetSharedFont() {
     state.r[3] = 0x10000000U;
     Require(again == address && guest.Svc(0, 0x1F) != NativeA32HostAction::Resume,
             "a second shared font block was mapped");
+
+    // Address 0 lets the kernel choose: the font goes to the address
+    // GetSharedFont returned (Tomodachi Life). Another block has no such address.
+    NativeA32CtrHostServices kernelHost(MakeConfig());
+    NativeA32Process kernelProcess(registry, kernelHost);
+    MakeGuestThreads(kernelProcess);
+    GuestThreads kernelGuest{kernelHost, kernelProcess};
+    const uint32_t kernelSrv = OpenSrv(kernelGuest);
+    uint32_t kernelApt = 0;
+    Require(GetServiceHandle(kernelGuest, kernelSrv, "APT:U", &kernelApt) == NativeA32HostAction::Resume,
+            "APT:U was not opened in the second process");
+    uint32_t fontHandle = 0, header = 0;
+    auto& kernelState = kernelGuest.State(0);
+    Require(kernelProcess.Memory().Write32(0x1FF82080, 0x00440000U), "cannot write APT:GetSharedFont");
+    kernelState.r[0] = kernelApt;
+    Require(kernelGuest.Svc(0, 0x32) == NativeA32HostAction::Resume &&
+                kernelProcess.Memory().Read32(0x1FF82080, &header) && header == 0x00440082U &&
+                kernelProcess.Memory().Read32(0x1FF82090, &fontHandle),
+            "APT:GetSharedFont failed in the second process");
+    kernelState.r[0] = fontHandle;
+    kernelState.r[1] = 0U;
+    kernelState.r[2] = 1U;
+    kernelState.r[3] = 0x10000000U;
+    uint32_t kernelMagic = 0;
+    Require(kernelGuest.Svc(0, 0x1F) == NativeA32HostAction::Resume && kernelState.r[0] == 0U &&
+                kernelProcess.Memory().Read32(0x18000080U, &kernelMagic) && kernelMagic == 0x554E4643U,
+            "MapMemoryBlock of the shared font at address 0 did not map it at 0x18000000");
+    kernelState.r[0] = 0xFFFF8001U;  // the current process is not a memory block
+    kernelState.r[1] = 0U;
+    Require(kernelGuest.Svc(0, 0x1F) != NativeA32HostAction::Resume &&
+                kernelHost.SvcEvents().back().Name == "MapMemoryBlock:kernel-chosen-address-unsupported",
+            "MapMemoryBlock at address 0 of another object was not named: " +
+                kernelHost.SvcEvents().back().Name);
 }
 
 // --- Applet de biblioteca no APT (seletor de Mii, 0x402) ------------------
