@@ -1325,6 +1325,23 @@ void TestGspFrameBoundaryProvider() {
             "a long frame did not reach the 5+ interval bucket");
 }
 
+// An interrupt before the title registers its GSP relay queue is dropped,
+// not a failure (the window loop stopped on "native VBlank could not enter
+// the GSP relay queue" when Tomodachi Life's boot outlasted a refresh).
+void TestGspInterruptBeforeRelayQueue() {
+    GspPresentFrameBoundaryProvider frameBoundary;
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.FrameBoundary = &frameBoundary;
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    auto& memory = process.Memory();
+    Require(host.SignalVBlank(memory) && frameBoundary.Stats().VBlanks == 1U &&
+                host.SignalPicaInterrupt(memory, Sm3dlPicaInterruptId::P3d),
+            "an interrupt before the GSP relay queue failed instead of being dropped");
+}
+
 void TestHostReportsGspFrameBoundaries() {
     GspPresentFrameBoundaryProvider frameBoundary;
     NativeA32CtrHostConfig config = MakeConfig();
@@ -3486,6 +3503,7 @@ int main() {
     TestFrameBoundaryProviderSelection();
     TestGspFrameBoundaryProvider();
     TestHostReportsGspFrameBoundaries();
+    TestGspInterruptBeforeRelayQueue();
     TestGspLibraryAppletCommands();
     TestGspReadHardwareRegisters();
     TestNamedCacheAndDaemonCommands();

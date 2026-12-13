@@ -667,7 +667,11 @@ bool NativeA32CtrHostServices::QueueGspInterrupt(NativeA32Memory& memory,
                                                  uint8_t interruptId) {
     if (!mGspSharedMemory || !mGspSharedMemory->MappedAddress.has_value() ||
         !mGspInterruptEvent) {
-        return false;
+        // No relay queue yet (RegisterInterruptRelayQueue, then the mapping
+        // of the GSP shared memory): the interrupt has nowhere to go and is
+        // dropped, as in Azahar. A VBlank comes first when a title's boot
+        // runs longer than a refresh.
+        return true;
     }
     const uint32_t relay =
         *mGspSharedMemory->MappedAddress + mGspThreadId * 0x40U;
