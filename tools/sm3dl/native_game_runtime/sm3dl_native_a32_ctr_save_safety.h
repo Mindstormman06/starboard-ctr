@@ -116,6 +116,10 @@ std::filesystem::path CtrSaveBackupRoot(const std::filesystem::path& saveDirecto
 bool CtrArchivePathContained(const std::filesystem::path& root, const std::filesystem::path& relative);
 // candidate (absoluto ou não) está dentro de root, lexicalmente.
 bool CtrPathWithin(const std::filesystem::path& root, const std::filesystem::path& candidate);
+// Moves directory to backupRoot/<name>-<date> (rename, or a checked copy and
+// then removal). True with *destination empty when directory does not exist.
+bool CtrMoveDirectoryAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
+                           const std::string& name, std::filesystem::path* destination);
 // Formato sintetizado de save legado (pasta com arquivos e sem .format):
 // {tamanho, dirs, arquivos, duplicado}. nullopt se a pasta não tem arquivo.
 std::optional<std::array<uint32_t, 4>> CtrLegacySaveFormatInfo(const std::filesystem::path& saveDirectory);

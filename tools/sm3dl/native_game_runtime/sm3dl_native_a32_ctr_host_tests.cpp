@@ -2387,6 +2387,126 @@ void TestFsCreateDirectory() {
     std::filesystem::remove_all(directory, ignored);
 }
 
+// fs:USER DeleteDirectory, RenameFile, GetArchiveResource, IsSdmcDetected,
+// IsSdmcWritable and DeleteExtSaveData (Tomodachi Life and Mario Kart 7).
+void TestFsDeleteDirectoryRenameAndExtData() {
+    const auto directory = std::filesystem::temp_directory_path() /
+                           "sm3dl_native_a32_ctr_host_test_delete_rename";
+    std::error_code ignored;
+    std::filesystem::remove_all(directory, ignored);
+    const auto save = directory / "save";
+    std::filesystem::create_directories(save / "empty");
+    std::filesystem::create_directories(save / "full");
+    const auto writeFile = [](const std::filesystem::path& path, std::string_view text) {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+        Require(out.good(), "cannot write a fixture file");
+    };
+    writeFile(save / "full" / "a.bin", "a");
+    writeFile(save / "old.bin", "old");
+    writeFile(save / "taken.bin", "taken");
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.SaveDataDirectory = save;
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t fs = 0;
+    Require(GetServiceHandle(guest, srv, "fs:USER", &fs) == NativeA32HostAction::Resume && fs != 0,
+            "fs:USER was not opened");
+    constexpr uint32_t command = 0x1FF82080;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write FS command");
+        }
+        guest.State(0).r[0] = fs;
+        Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "an FS request did not resume");
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read FS reply");
+        return value;
+    };
+    call({0x08010002U, 0x20U, 0U});
+    constexpr uint32_t pathAddress = 0x0FF00200, secondPath = 0x0FF00300;
+    Require(memory.Write32(pathAddress, 0), "cannot write the empty path");
+    call({0x080C00C2U, 4U, 1U, 1U, (1U << 14U) | 2U, pathAddress});
+    Require(word(1) == 0U, "OpenArchive(SaveData) failed");
+    const uint32_t archiveLow = word(2), archiveHigh = word(3);
+    const auto writePath = [&](uint32_t address, std::string_view path) {
+        std::vector<uint8_t> bytes(path.begin(), path.end());
+        bytes.push_back(0);
+        Require(memory.WriteBytes(address, bytes), "cannot write an FS path");
+        return static_cast<uint32_t>(bytes.size());
+    };
+    const auto deleteDirectory = [&](std::string_view path) {
+        const uint32_t size = writePath(pathAddress, path);
+        call({0x08060142U, 0U, archiveLow, archiveHigh, 3U, size, (size << 14U) | 2U, pathAddress});
+        Require(word(0) == 0x08060040U, "DeleteDirectory reply header");
+        return word(1);
+    };
+    Require(deleteDirectory("/empty") == 0U && !std::filesystem::exists(save / "empty"),
+            "DeleteDirectory(/empty) did not delete the empty directory");
+    Require(deleteDirectory("/full") == 0xC92044F0U && std::filesystem::exists(save / "full" / "a.bin"),
+            "a directory with a file is not DirectoryNotEmpty");
+    Require(deleteDirectory("/") == 0xC92044F0U, "the archive root is not DirectoryNotEmpty");
+    Require(deleteDirectory("/nope") == 0xC8804471U, "a missing directory is not PathNotFound");
+    Require(deleteDirectory("/old.bin") == 0xE0C04702U, "a file is not UnexpectedFileOrDirectory");
+    const auto renameFile = [&](std::string_view from, std::string_view to) {
+        const uint32_t fromSize = writePath(pathAddress, from), toSize = writePath(secondPath, to);
+        call({0x08050244U, 0U, archiveLow, archiveHigh, 3U, fromSize, archiveLow, archiveHigh, 3U, toSize,
+              (fromSize << 14U) | 2U, pathAddress, (toSize << 14U) | (1U << 10U) | 2U, secondPath});
+        Require(word(0) == 0x08050040U, "RenameFile reply header");
+        return word(1);
+    };
+    Require(renameFile("/old.bin", "/full/new.bin") == 0U && !std::filesystem::exists(save / "old.bin") &&
+                std::filesystem::file_size(save / "full" / "new.bin") == 3U,
+            "RenameFile(/old.bin, /full/new.bin) did not move the file");
+    Require(renameFile("/full/new.bin", "/taken.bin") == 0xC82044B4U &&
+                std::filesystem::file_size(save / "taken.bin") == 5U,
+            "renaming onto an existing file is not FileAlreadyExists or replaced it");
+    Require(renameFile("/gone.bin", "/x.bin") == 0xC8804470U, "a missing source is not FileNotFound");
+    Require(renameFile("/full/new.bin", "/nodir/x.bin") == 0xC8804471U,
+            "a missing destination folder is not PathNotFound");
+    Require(renameFile("/full", "/x.bin") == 0xE0C04702U, "renaming a directory is not UnexpectedFileOrDirectory");
+    Require(renameFile("/taken.bin", "/../escape.bin") != 0U && !std::filesystem::exists(directory / "escape.bin"),
+            "RenameFile left the archive");
+    call({0x08490040U, 1U});
+    Require(word(0) == 0x08490140U && word(1) == 0U && word(2) == 512U && word(3) == 0x4000U &&
+                word(4) == 0x80000U && word(5) == 0x80000U,
+            "GetArchiveResource did not give Azahar's sizes");
+    call({0x08170000U});
+    Require(word(0) == 0x08170080U && word(1) == 0U && word(2) == 1U, "IsSdmcDetected is not true");
+    call({0x08180000U});
+    Require(word(0) == 0x08180080U && word(1) == 0U && word(2) == 1U, "IsSdmcWritable is not true");
+    // DeleteExtSaveData moves the folder and its .format/.icon to extdata-backups.
+    constexpr uint32_t icon = 0x0FF00400;
+    Require(memory.WriteBytes(icon, std::vector<uint8_t>(0x10U, 0x11U)), "cannot write the extdata icon");
+    call({0x08510242U, 1U, 0x00030700U, 0U, 0U, 10U, 10U, 0x100000U, 0U, 0x10U, (0x10U << 4U) | 0xAU, icon});
+    Require(word(1) == 0U, "CreateExtSaveData failed");
+    const auto extdata = directory / "extdata" / "1" / "00000000" / "00030700";
+    std::filesystem::create_directories(extdata / "user");
+    writeFile(extdata / "user" / "ghost.dat", "ghost");
+    call({0x08520100U, 1U, 0x00030700U, 0U, 0U});
+    Require(word(0) == 0x08520040U && word(1) == 0U && !std::filesystem::exists(extdata) &&
+                !std::filesystem::exists(extdata.string() + ".format") &&
+                !std::filesystem::exists(extdata.string() + ".icon"),
+            "DeleteExtSaveData did not remove the extdata");
+    size_t kept = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(directory / "extdata-backups")) {
+        const auto name = entry.path().filename().string();
+        kept += name == "ghost.dat" || name.ends_with(".format") || name.ends_with(".icon");
+    }
+    Require(kept == 3U, "DeleteExtSaveData did not keep the files in extdata-backups");
+    call({0x08520100U, 1U, 0x00030700U, 0U, 0U});
+    Require(word(1) == 0U, "DeleteExtSaveData of missing extdata is not success");
+    std::filesystem::remove_all(directory, ignored);
+}
+
 void TestFsOpenDirectory() {
     const auto directory = std::filesystem::temp_directory_path() /
                            "sm3dl_native_a32_ctr_host_test_directory";
@@ -3101,6 +3221,7 @@ int main() {
     TestAptSoftwareKeyboard();
     TestFsOpenDirectory();
     TestFsCreateDirectory();
+    TestFsDeleteDirectoryRenameAndExtData();
     TestDeferredDeviceMemory();
     TestDeferredDeviceFailureAndOverwrite();
     TestGpuMemoryWriteOwnership();

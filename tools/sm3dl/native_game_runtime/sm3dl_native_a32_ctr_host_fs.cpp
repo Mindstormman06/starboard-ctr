@@ -92,6 +92,8 @@ NativeA32HostResult NativeA32CtrHostServices::FailFsRequest(
         case kFsOpenArchiveRequest: typeOffset = 8U; addressOffset = 20U; break;
         case kFsOpenDirectoryRequest: typeOffset = 12U; addressOffset = 24U; break;
         case kFsCreateDirectoryRequest: typeOffset = 16U; addressOffset = 32U; break;
+        case kFsDeleteDirectoryRequest: typeOffset = 16U; addressOffset = 28U; break;
+        case kFsRenameFileRequest: typeOffset = 16U; addressOffset = 44U; break;
         default: break;
         }
         uint32_t type = 0U, size = 0U, address = 0U;
@@ -682,6 +684,40 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
     }
     if (event.Detail == kFsCreateDirectoryRequest) {
         return CreateFsDirectory(state, memory, sessionType, commandBuffer, std::move(event));
+    }
+    if (event.Detail == kFsDeleteDirectoryRequest) {
+        return DeleteFsDirectory(state, memory, sessionType, commandBuffer, std::move(event));
+    }
+    if (event.Detail == kFsRenameFileRequest) {
+        return RenameFsFile(state, memory, sessionType, commandBuffer, std::move(event));
+    }
+    // GetArchiveResource: Azahar's fixed answer (512-byte sectors, 16 KiB
+    // clusters, 8 GiB capacity, all free). IsSdmcDetected/IsSdmcWritable:
+    // true, as Azahar's default virtual SD (extdata lives there).
+    if (event.Detail == kFsGetArchiveResourceRequest && memory.IsWritable(commandBuffer, 24U) &&
+        memory.Write32(commandBuffer, kFsGetArchiveResourceResponse) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess) &&
+        memory.Write32(commandBuffer + 8U, 512U) &&
+        memory.Write32(commandBuffer + 12U, 0x4000U) &&
+        memory.Write32(commandBuffer + 16U, 0x80000U) &&
+        memory.Write32(commandBuffer + 20U, 0x80000U)) {
+        state.r[0] = kResultSuccess;
+        event.Name += ":GetArchiveResource";
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
+    if ((event.Detail == kFsIsSdmcDetectedRequest || event.Detail == kFsIsSdmcWritableRequest) &&
+        memory.IsWritable(commandBuffer, 12U)) {
+        const bool detected = event.Detail == kFsIsSdmcDetectedRequest;
+        if (memory.Write32(commandBuffer, detected ? kFsIsSdmcDetectedResponse : kFsIsSdmcWritableResponse) &&
+            memory.Write32(commandBuffer + 4U, kResultSuccess) && memory.Write32(commandBuffer + 8U, 1U)) {
+            state.r[0] = kResultSuccess;
+            event.Name += detected ? ":IsSdmcDetected" : ":IsSdmcWritable";
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
     }
     if (event.Detail == kFsOpenFileDirectlyRequest) {
         std::array<uint32_t, 12> words{};
@@ -1371,6 +1407,50 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 detail << ":CreateExtSaveData:media=" << media << ":id=0x" << std::hex
                        << high << '_' << low;
                 event.Name += detail.str();
+                event.Detail = result;
+                event.Handled = true;
+                mSvcEvents.push_back(std::move(event));
+                return {NativeA32HostAction::Resume};
+            }
+        }
+    }
+    // DeleteExtSaveData (folder backend): the folder and its .format/.icon move
+    // to <extdata>-backups/delete-<media>-<high>-<low>-<date> instead of being
+    // erased; a missing extdata is success, as in Azahar.
+    if (event.Detail == kFsDeleteExtSaveDataRequest && sessionType == "client_session:fs:USER") {
+        std::array<uint32_t, 5> words{};
+        bool readable = memory.IsWritable(commandBuffer, 8U);
+        for (size_t index = 0; index < words.size(); ++index)
+            readable = readable && memory.Read32(commandBuffer + 4U * index, &words[index]);
+        if (readable) {
+            if (mConfig.Filesystem != nullptr || mConfig.SaveDataDirectory.empty()) {
+                return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                                     kFsNotImplemented, "delete-extdata-unsupported-on-this-backend");
+            }
+            const uint32_t media = words[1] & 0xFFU, low = words[2], high = words[3];
+            const auto directory = CtrExtDataDirectory(mConfig.SaveDataDirectory, media, low, high);
+            const auto base = CtrExtDataBaseDirectory(mConfig.SaveDataDirectory);
+            char name[48];
+            std::snprintf(name, sizeof(name), "delete-%u-%08x-%08x", media, high, low);
+            std::filesystem::path aside;
+            bool ok = media <= 1U &&
+                      CtrMoveDirectoryAside(directory, CtrSaveBackupRoot(base), name, &aside);
+            for (const char* suffix : {".format", ".icon"}) {
+                const std::filesystem::path sibling(directory.string() + suffix);
+                std::error_code error;
+                if (!ok || !std::filesystem::is_regular_file(sibling, error)) continue;
+                if (aside.empty()) {
+                    std::filesystem::create_directories(CtrSaveBackupRoot(base), error);
+                    aside = CtrSaveBackupRoot(base) / name;
+                }
+                std::filesystem::rename(sibling, std::filesystem::path(aside.string() + suffix), error);
+                ok = !error;
+            }
+            const uint32_t result = ok ? kResultSuccess : kFsBackendFailure;
+            if (memory.Write32(commandBuffer, kFsDeleteExtSaveDataResponse) &&
+                memory.Write32(commandBuffer + 4U, result)) {
+                state.r[0] = kResultSuccess;
+                event.Name += std::string(":DeleteExtSaveData:") + name;
                 event.Detail = result;
                 event.Handled = true;
                 mSvcEvents.push_back(std::move(event));

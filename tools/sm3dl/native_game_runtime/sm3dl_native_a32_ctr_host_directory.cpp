@@ -120,6 +120,18 @@ std::array<uint8_t, kDirectoryEntrySize> EncodeEntry(const DirectoryEntry& entry
     return raw;
 }
 
+// A regular file stands at some component of relative (the last included):
+// Azahar's PathParser FileInPath/FileFound, answered UnexpectedFileOrDirectory.
+bool FileInArchivePath(const std::filesystem::path& root, const std::filesystem::path& relative) {
+    auto prefix = root;
+    for (const auto& part : relative) {
+        prefix /= part;
+        std::error_code error;
+        if (std::filesystem::is_regular_file(prefix, error)) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
@@ -165,17 +177,8 @@ NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
                 result = kResultSuccess;
             } else {
                 // Arquivo no lugar (ou no meio) do caminho: UnexpectedFileOrDirectory.
-                bool fileInPath = false;
-                auto prefix = archive->Root;
-                for (const auto& part : *relative) {
-                    prefix /= part;
-                    std::error_code partError;
-                    if (std::filesystem::is_regular_file(prefix, partError)) {
-                        fileInPath = true;
-                        break;
-                    }
-                }
-                result = fileInPath ? kFsUnexpectedFileOrDirectory : kFsPathNotFound;
+                result = FileInArchivePath(archive->Root, *relative) ? kFsUnexpectedFileOrDirectory
+                                                                     : kFsPathNotFound;
             }
         }
     }
@@ -233,18 +236,8 @@ NativeA32HostResult NativeA32CtrHostServices::CreateFsDirectory(
             if (status.type() != std::filesystem::file_type::not_found) {
                 result = error ? kFsCommandNotAllowed : kFsDirectoryAlreadyExists;
             } else {
-                bool fileInPath = false;
-                auto prefix = archive->Root;
-                for (const auto& part : relative->parent_path()) {
-                    prefix /= part;
-                    std::error_code partError;
-                    if (std::filesystem::is_regular_file(prefix, partError)) {
-                        fileInPath = true;
-                        break;
-                    }
-                }
                 std::error_code parentError;
-                if (fileInPath) {
+                if (FileInArchivePath(archive->Root, *relative)) {
                     result = kFsUnexpectedFileOrDirectory;
                 } else if (!std::filesystem::is_directory(target.parent_path(), parentError)) {
                     result = kFsPathNotFound;
@@ -262,6 +255,160 @@ NativeA32HostResult NativeA32CtrHostServices::CreateFsDirectory(
     }
     state.r[0] = kResultSuccess;
     event.Name += ":CreateDirectory:" + DescribeLowPath(memory, pathType, pathSize, pathAddress);
+    event.Detail = result;
+    event.Handled = true;
+    mSvcEvents.push_back(std::move(event));
+    return {NativeA32HostAction::Resume};
+}
+
+// Azahar SaveDataArchive::DeleteDirectory: the root or a directory with
+// entries gives DirectoryNotEmpty, a missing path PathNotFound, a file
+// UnexpectedFileOrDirectory. A journal temporary counts as an entry.
+NativeA32HostResult NativeA32CtrHostServices::DeleteFsDirectory(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    const std::optional<std::string>& sessionType, uint32_t commandBuffer,
+    NativeA32CtrSvcEvent event) {
+    uint64_t archiveHandle = 0;
+    uint32_t pathType = 0, pathSize = 0, descriptor = 0, pathAddress = 0;
+    if (!memory.Read64(commandBuffer + 8U, &archiveHandle, nullptr) ||
+        !memory.Read32(commandBuffer + 16U, &pathType) ||
+        !memory.Read32(commandBuffer + 20U, &pathSize) ||
+        !memory.Read32(commandBuffer + 24U, &descriptor) ||
+        !memory.Read32(commandBuffer + 28U, &pathAddress) ||
+        (descriptor & 0x3FFU) != 2U || (descriptor >> 14U) != pathSize) {
+        return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                             kFsInvalidPath, "delete-directory-path-descriptor");
+    }
+    const auto archive = std::find_if(mArchives.begin(), mArchives.end(),
+        [archiveHandle](const ArchiveRecord& record) { return record.Handle == archiveHandle; });
+    const bool diskArchive = archive != mArchives.end() && mConfig.Filesystem == nullptr &&
+                             !archive->Root.empty() &&
+                             (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+    if (archive != mArchives.end() && !diskArchive) {
+        return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                             kFsNotImplemented, "delete-directory-archive-without-disk-backend");
+    }
+    const auto relative = DecodeArchiveRelativePath(memory, pathType, pathSize, pathAddress, true);
+    uint32_t result = kFsInvalidArchiveHandle;
+    if (archive != mArchives.end()) {
+        result = kFsInvalidPath;
+        if (relative && relative->empty()) {
+            result = kFsDirectoryNotEmpty;
+        } else if (relative && CtrArchivePathContained(archive->Root, *relative)) {
+            const auto target = archive->Root / *relative;
+            std::error_code error;
+            const auto status = std::filesystem::symlink_status(target, error);
+            if (status.type() == std::filesystem::file_type::not_found) {
+                result = FileInArchivePath(archive->Root, *relative) ? kFsUnexpectedFileOrDirectory
+                                                                     : kFsPathNotFound;
+            } else if (error) {
+                result = kFsCommandNotAllowed;
+            } else if (!std::filesystem::is_directory(status)) {
+                result = kFsUnexpectedFileOrDirectory;
+            } else {
+                std::error_code removeError;
+                const bool removed = std::filesystem::remove(target, removeError);
+                result = removed && !removeError ? kResultSuccess : kFsDirectoryNotEmpty;
+            }
+        }
+    }
+    if (!memory.Write32(commandBuffer, kFsDeleteDirectoryResponse) ||
+        !memory.Write32(commandBuffer + 4U, result)) {
+        return {NativeA32HostAction::Fault, std::nullopt, 0U, "DeleteDirectory reply write failed"};
+    }
+    state.r[0] = kResultSuccess;
+    event.Name += ":DeleteDirectory:" + DescribeLowPath(memory, pathType, pathSize, pathAddress);
+    event.Detail = result;
+    event.Handled = true;
+    mSvcEvents.push_back(std::move(event));
+    return {NativeA32HostAction::Resume};
+}
+
+// RenameFile inside one save or extdata archive on disk. Azahar answers every
+// failure with one status code; here a missing source is FileNotFound, an
+// existing destination FileAlreadyExists, a missing destination folder
+// PathNotFound and a directory or file in the way UnexpectedFileOrDirectory.
+// In the save, a file with a write not yet installed by the journal is not
+// renamed (CommandNotAllowed): the game closes or commits it first.
+NativeA32HostResult NativeA32CtrHostServices::RenameFsFile(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    const std::optional<std::string>& sessionType, uint32_t commandBuffer,
+    NativeA32CtrSvcEvent event) {
+    uint64_t sourceHandle = 0, destinationHandle = 0;
+    uint32_t sourceType = 0, sourceSize = 0, destinationType = 0, destinationSize = 0;
+    uint32_t sourceDescriptor = 0, sourceAddress = 0, destinationDescriptor = 0, destinationAddress = 0;
+    if (!memory.Read64(commandBuffer + 8U, &sourceHandle, nullptr) ||
+        !memory.Read32(commandBuffer + 16U, &sourceType) ||
+        !memory.Read32(commandBuffer + 20U, &sourceSize) ||
+        !memory.Read64(commandBuffer + 24U, &destinationHandle, nullptr) ||
+        !memory.Read32(commandBuffer + 32U, &destinationType) ||
+        !memory.Read32(commandBuffer + 36U, &destinationSize) ||
+        !memory.Read32(commandBuffer + 40U, &sourceDescriptor) ||
+        !memory.Read32(commandBuffer + 44U, &sourceAddress) ||
+        !memory.Read32(commandBuffer + 48U, &destinationDescriptor) ||
+        !memory.Read32(commandBuffer + 52U, &destinationAddress) ||
+        (sourceDescriptor & 0x3FFU) != 2U || (sourceDescriptor >> 14U) != sourceSize ||
+        (destinationDescriptor & 0x3FFU) != 2U || (destinationDescriptor >> 14U) != destinationSize) {
+        return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                             kFsInvalidPath, "rename-file-path-descriptor");
+    }
+    const auto find = [this](uint64_t handle) {
+        return std::find_if(mArchives.begin(), mArchives.end(),
+                            [handle](const ArchiveRecord& record) { return record.Handle == handle; });
+    };
+    const auto archive = find(sourceHandle);
+    uint32_t result = kFsInvalidArchiveHandle;
+    if (archive != mArchives.end() && find(destinationHandle) != mArchives.end()) {
+        if (destinationHandle != sourceHandle) {
+            return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                                 kFsNotImplemented, "rename-file-between-archives");
+        }
+        const bool diskArchive = mConfig.Filesystem == nullptr && !archive->Root.empty() &&
+                                 (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+        if (!diskArchive) {
+            return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                                 kFsNotImplemented, "rename-file-archive-without-disk-backend");
+        }
+        const auto from = DecodeArchiveRelativePath(memory, sourceType, sourceSize, sourceAddress);
+        const auto to = DecodeArchiveRelativePath(memory, destinationType, destinationSize, destinationAddress);
+        result = kFsInvalidPath;
+        if (from && to && CtrArchivePathContained(archive->Root, *from) &&
+            CtrArchivePathContained(archive->Root, *to)) {
+            const auto source = archive->Root / *from;
+            const auto destination = archive->Root / *to;
+            std::error_code error, destinationError, parentError;
+            const auto sourceStatus = std::filesystem::symlink_status(source, error);
+            const auto destinationStatus = std::filesystem::symlink_status(destination, destinationError);
+            auto* journal = archive->Id == kFsSaveDataArchiveId ? SaveJournal() : nullptr;
+            if (sourceStatus.type() == std::filesystem::file_type::not_found) {
+                result = FileInArchivePath(archive->Root, from->parent_path())
+                             ? kFsUnexpectedFileOrDirectory : kFsFileNotFound;
+            } else if (error || !std::filesystem::is_regular_file(sourceStatus)) {
+                result = error ? kFsCommandNotAllowed : kFsUnexpectedFileOrDirectory;
+            } else if (destinationStatus.type() != std::filesystem::file_type::not_found) {
+                result = destinationError ? kFsCommandNotAllowed
+                         : std::filesystem::is_regular_file(destinationStatus) ? kFsFileAlreadyExists
+                                                                               : kFsUnexpectedFileOrDirectory;
+            } else if (FileInArchivePath(archive->Root, to->parent_path())) {
+                result = kFsUnexpectedFileOrDirectory;
+            } else if (!std::filesystem::is_directory(destination.parent_path(), parentError)) {
+                result = kFsPathNotFound;
+            } else if (journal != nullptr &&
+                       (journal->ActivePath(source) != source || journal->ActivePath(destination) != destination)) {
+                result = kFsCommandNotAllowed;
+            } else {
+                std::error_code renameError;
+                std::filesystem::rename(source, destination, renameError);
+                result = renameError ? kFsCommandNotAllowed : kResultSuccess;
+            }
+        }
+    }
+    if (!memory.Write32(commandBuffer, kFsRenameFileResponse) || !memory.Write32(commandBuffer + 4U, result)) {
+        return {NativeA32HostAction::Fault, std::nullopt, 0U, "RenameFile reply write failed"};
+    }
+    state.r[0] = kResultSuccess;
+    event.Name += ":RenameFile:" + DescribeLowPath(memory, sourceType, sourceSize, sourceAddress) + "->" +
+                  DescribeLowPath(memory, destinationType, destinationSize, destinationAddress);
     event.Detail = result;
     event.Handled = true;
     mSvcEvents.push_back(std::move(event));

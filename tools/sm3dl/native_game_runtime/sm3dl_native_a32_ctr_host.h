@@ -645,8 +645,17 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::optional<std::string>& sessionType, uint32_t commandBuffer,
         NativeA32CtrSvcEvent event);
-    // fs:USER CreateDirectory in a save or extdata archive on disk.
+    // fs:USER CreateDirectory, DeleteDirectory and RenameFile in a save or
+    // extdata archive on disk.
     NativeA32HostResult CreateFsDirectory(
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        const std::optional<std::string>& sessionType, uint32_t commandBuffer,
+        NativeA32CtrSvcEvent event);
+    NativeA32HostResult DeleteFsDirectory(
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        const std::optional<std::string>& sessionType, uint32_t commandBuffer,
+        NativeA32CtrSvcEvent event);
+    NativeA32HostResult RenameFsFile(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::optional<std::string>& sessionType, uint32_t commandBuffer,
         NativeA32CtrSvcEvent event);

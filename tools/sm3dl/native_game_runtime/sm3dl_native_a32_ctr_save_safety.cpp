@@ -334,6 +334,27 @@ std::filesystem::path CtrSaveBackupRoot(const std::filesystem::path& saveDirecto
     return directory.parent_path() / (directory.filename().string() + "-backups");
 }
 
+bool CtrMoveDirectoryAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
+                           const std::string& name, std::filesystem::path* destination) {
+    destination->clear();
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(directory, error);
+    if (status.type() == std::filesystem::file_type::not_found) return true;
+    if (error || !std::filesystem::is_directory(status)) return false;
+    std::filesystem::create_directories(backupRoot, error);
+    if (error) return false;
+    const auto target = UnusedPath(backupRoot, name + "-" + Timestamp());
+    std::filesystem::rename(directory, target, error);
+    if (error) {
+        if (!CopyTree(directory, target) || FilesIn(target, true) != FilesIn(directory, true)) return false;
+        error.clear();
+        std::filesystem::remove_all(directory, error);
+        if (error) return false;
+    }
+    *destination = target;
+    return true;
+}
+
 bool CtrPathWithin(const std::filesystem::path& root, const std::filesystem::path& candidate) {
     if (root.empty() || candidate.empty()) return false;
     const auto within = candidate.lexically_normal().lexically_relative(CtrLexicalDirectory(root));

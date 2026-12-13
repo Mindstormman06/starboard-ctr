@@ -190,6 +190,23 @@ constexpr uint32_t kFsOpenDirectoryResponse = 0x080B0042U;
 constexpr uint32_t kFsCreateDirectoryRequest = 0x08090182U;
 constexpr uint32_t kFsCreateDirectoryResponse = 0x08090040U;
 constexpr uint32_t kFsDirectoryAlreadyExists = 0xC82044B9U;
+// DeleteDirectory(transaction, archive, path type, path size, path): only an
+// empty directory, as Azahar's SaveDataArchive.
+constexpr uint32_t kFsDeleteDirectoryRequest = 0x08060142U;
+constexpr uint32_t kFsDeleteDirectoryResponse = 0x08060040U;
+constexpr uint32_t kFsDirectoryNotEmpty = 0xC92044F0U;
+// RenameFile(transaction, source archive, type, size, destination archive,
+// type, size, source path in static buffer 0, destination path in buffer 1).
+constexpr uint32_t kFsRenameFileRequest = 0x08050244U;
+constexpr uint32_t kFsRenameFileResponse = 0x08050040U;
+// GetArchiveResource(media): sector size, cluster size, capacity and free
+// clusters. IsSdmcDetected / IsSdmcWritable: a bool after the result.
+constexpr uint32_t kFsGetArchiveResourceRequest = 0x08490040U;
+constexpr uint32_t kFsGetArchiveResourceResponse = 0x08490140U;
+constexpr uint32_t kFsIsSdmcDetectedRequest = 0x08170000U;
+constexpr uint32_t kFsIsSdmcDetectedResponse = 0x08170080U;
+constexpr uint32_t kFsIsSdmcWritableRequest = 0x08180000U;
+constexpr uint32_t kFsIsSdmcWritableResponse = 0x08180080U;
 constexpr uint32_t kDirectoryReadRequest = 0x08010042U;
 constexpr uint32_t kDirectoryReadResponse = 0x08010082U;
 constexpr uint32_t kDirectoryCloseRequest = 0x08020000U;
@@ -241,6 +258,9 @@ constexpr uint32_t kFsSharedExtSaveDataArchiveId = 7U;
 constexpr uint32_t kFsExtDataNotFound = 0xC8804478U;
 constexpr uint32_t kFsCreateExtSaveDataRequest = 0x08510242U;
 constexpr uint32_t kFsCreateExtSaveDataResponse = 0x08510042U;
+// DeleteExtSaveData(ExtSaveDataInfo: u8 media, u8, u16, u32 low, u32 high, u32).
+constexpr uint32_t kFsDeleteExtSaveDataRequest = 0x08520100U;
+constexpr uint32_t kFsDeleteExtSaveDataResponse = 0x08520040U;
 constexpr uint32_t kPlayCoinsExtDataLow = 0xF000000BU;
 
 inline bool IsCtrExtDataArchiveId(uint32_t id) {
