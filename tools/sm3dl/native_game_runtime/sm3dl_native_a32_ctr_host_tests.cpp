@@ -2913,8 +2913,8 @@ void TestFrdUser() {
                 word(2) == 0U && word(5) == 0U,
             "GetMyFriendKey is not a zero key");
     Require(call({0x00070000U}) == NativeA32HostAction::Resume && word(0) == 0x000700C0U &&
-                word(2) == (2U | (49U << 8U) | (2U << 16U) | (1U << 24U)) && word(3) == 1U,
-            "GetMyProfile does not follow cfg:u (Europe, United States, Washington DC, English)");
+                word(2) == (2U | (49U << 8U) | (2U << 16U) | (4U << 24U)) && word(3) == 1U,
+            "GetMyProfile does not follow cfg:u (Europe, United States, Washington DC, Italian)");
     Require(call({0x00090000U}) == NativeA32HostAction::Resume && word(0) == 0x000901C0U &&
                 word(2) == ('P' | ('l' << 16U)) && word(4) == ('e' | ('r' << 16U)) && word(5) == 0U &&
                 word(6) == 0U,
