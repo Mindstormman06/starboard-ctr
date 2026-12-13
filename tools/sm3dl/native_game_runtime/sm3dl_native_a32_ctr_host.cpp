@@ -715,8 +715,13 @@ bool NativeA32CtrHostServices::SetGspFramebuffer(
     uint32_t screenId, uint32_t activeBuffer, uint32_t addressLeft,
     uint32_t addressRight, uint32_t stride, uint32_t format,
     uint32_t shownBuffer) {
-    if (screenId >= mGspScreens.size() || activeBuffer >= 2U ||
-        shownBuffer >= 2U || stride == 0U || (format & 7U) > 4U) {
+    // Azahar (GPU::SetBufferSwap): active_fb 0 writes the first address pair
+    // and any other value the second; the register takes shown_fb & 0xFF and
+    // its renderer shows the second pair for any nonzero value. Rejecting
+    // values above 1 failed the update and kept the previous addresses.
+    activeBuffer = activeBuffer != 0U ? 1U : 0U;
+    shownBuffer = (shownBuffer & 0xFFU) != 0U ? 1U : 0U;
+    if (screenId >= mGspScreens.size() || stride == 0U || (format & 7U) > 4U) {
         return false;
     }
 #if defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)

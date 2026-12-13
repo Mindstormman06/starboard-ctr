@@ -4987,6 +4987,25 @@ int main() {
                 framebufferDirty == 0 && memory.Write8(0x10000001, 3) &&
                 memory.Write32(0x10000004, 0) && memory.Write32(0x10000008, 0),
             "a framebuffer update with index byte 2 did not apply entry 0");
+    // active_fb: 0 writes the first address pair, any other value the second;
+    // a nonzero shown_fb & 0xFF shows the second pair (Azahar). 2 and 3 are
+    // not rejected: they mean pair 1, shown 1.
+    Require(memory.Write8(topFramebufferUpdate, 0) &&
+                memory.Write8(topFramebufferUpdate + 1U, 1) &&
+                memory.Write32(topFramebufferInfo0, 2) &&
+                memory.Write32(topFramebufferInfo0 + 4U, 0x14008000) &&
+                memory.Write32(topFramebufferInfo0 + 8U, 0x14008000) &&
+                memory.Write32(topFramebufferInfo0 + 12U, 720) &&
+                memory.Write32(topFramebufferInfo0 + 16U, 2) &&
+                memory.Write32(topFramebufferInfo0 + 20U, 3) &&
+                memory.Write32(topFramebufferInfo0 + 24U, 0) &&
+                host.SignalVBlank(memory) && host.TopFramebuffer().has_value() &&
+                host.TopFramebuffer()->AddressLeft == 0x14008000 &&
+                host.TopFramebuffer()->BufferIndex == 1 &&
+                memory.Read8(topFramebufferUpdate + 1U, &framebufferDirty) &&
+                framebufferDirty == 0 && memory.Write8(0x10000001, 3) &&
+                memory.Write32(0x10000004, 0) && memory.Write32(0x10000008, 0),
+            "a framebuffer update with active_fb 2 and shown_fb 3 was not applied as pair 1, shown 1");
 
     constexpr uint32_t dmaSource = 0x14000100;
     constexpr uint32_t dmaDestination = 0x14000200;
