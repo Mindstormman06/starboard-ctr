@@ -33,9 +33,17 @@ constexpr size_t kSwkbdType = 0x00U;
 constexpr size_t kSwkbdButtonsMinusOne = 0x04U;
 constexpr size_t kSwkbdValidInput = 0x08U;
 constexpr size_t kSwkbdFilterFlags = 0x18U;
+constexpr size_t kSwkbdSaveStateFlags = 0x1CU;
 constexpr size_t kSwkbdMaxTextLength = 0x20U;
+constexpr size_t kSwkbdInitialTextOffset = 0x120U;
+constexpr size_t kSwkbdDictOffset = 0x124U;
+constexpr size_t kSwkbdInitialStatusOffset = 0x128U;
+constexpr size_t kSwkbdInitialLearningOffset = 0x12CU;
+constexpr size_t kSwkbdSharedMemorySize = 0x130U;
 constexpr size_t kSwkbdVersion = 0x134U;
 constexpr size_t kSwkbdReturnCode = 0x138U;
+constexpr size_t kSwkbdStatusOffset = 0x13CU;
+constexpr size_t kSwkbdLearningOffset = 0x140U;
 constexpr size_t kSwkbdTextOffset = 0x144U;
 constexpr size_t kSwkbdTextLength = 0x148U;
 constexpr size_t kSwkbdCallbackResult = 0x14CU;
@@ -405,12 +413,19 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             // back (the HLE keyboard answers at once with the username).
             std::fprintf(stderr,
                          "[ctr-host] software keyboard 0x%03x: type=%u buttons=%u valid_input=%u "
-                         "filter_flags=0x%x max_text_length=%u shared_memory=0x%08x+0x%x "
-                         "version=0x%x -> return_code=%d text_length=%u\n",
+                         "filter_flags=0x%x save_state_flags=0x%x max_text_length=%u "
+                         "shared_memory=0x%08x+0x%x size_field=0x%x offsets(initial_text=0x%x "
+                         "dict=0x%x initial_status=0x%x initial_learning=0x%x status=0x%x "
+                         "learning=0x%x) version=0x%x -> return_code=%d text_length=%u\n",
                          appletId, ReadLe32(config, kSwkbdType), ReadLe32(config, kSwkbdButtonsMinusOne) + 1U,
                          ReadLe32(config, kSwkbdValidInput), ReadLe32(config, kSwkbdFilterFlags),
+                         ReadLe32(config, kSwkbdSaveStateFlags),
                          config[kSwkbdMaxTextLength] | (config[kSwkbdMaxTextLength + 1U] << 8U), textAddress,
-                         static_cast<uint32_t>(record->Object->FileSize), ReadLe32(config, kSwkbdVersion),
+                         static_cast<uint32_t>(record->Object->FileSize), ReadLe32(config, kSwkbdSharedMemorySize),
+                         ReadLe32(config, kSwkbdInitialTextOffset), ReadLe32(config, kSwkbdDictOffset),
+                         ReadLe32(config, kSwkbdInitialStatusOffset), ReadLe32(config, kSwkbdInitialLearningOffset),
+                         ReadLe32(config, kSwkbdStatusOffset), ReadLe32(config, kSwkbdLearningOffset),
+                         ReadLe32(config, kSwkbdVersion),
                          static_cast<int32_t>(ReadLe32(config, kSwkbdReturnCode)),
                          config[kSwkbdTextLength] | (config[kSwkbdTextLength + 1U] << 8U));
             const uint32_t parent = slot.Parent;

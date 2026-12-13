@@ -1803,7 +1803,8 @@ void TestAptSoftwareKeyboard() {
             "the keyboard is registered before it was started");
     const std::string launchLog = CaptureStderr([&] { start(0x401U, 0U); });
     Require(launchLog.find("software keyboard 0x401: type=0 buttons=2 valid_input=0 filter_flags=0x0 "
-                           "max_text_length=4 shared_memory=0x00501000+0x1000") != std::string::npos &&
+                           "save_state_flags=0x0 max_text_length=4 shared_memory=0x00501000+0x1000") !=
+                    std::string::npos &&
                 launchLog.find("-> return_code=2 text_length=4") != std::string::npos,
             "no keyboard launch line: " + launchLog);
     std::vector<uint8_t> returned = receive(0x401U, 0xAU);
