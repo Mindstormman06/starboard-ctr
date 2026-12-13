@@ -201,6 +201,33 @@ void TestOpenLinkFile() {
     f.Call(link, {0x080C0000U});
     Require(f.State.r[0] == 0xC920181AU, "a closed file gave a link");
 }
+
+// FSFILE SetPriority (0x080A) / GetPriority (0x080B): A Link Between Worlds sets its
+// RomFS file's priority and stops with a fatal error if that fails. The value is kept
+// per handle and in savestates.
+void TestFilePriority() {
+    TestFs fs;
+    FsFixture f(fs);
+    Require(f.Call(f.Save, {0x080B0000U}).Action == NativeA32HostAction::Resume &&
+                f.State.r[0] == 0U && f.Word(0) == 0x080B0080U && f.Word(1) == 0U && f.Word(2) == 0U,
+            "default file priority");
+    Require(f.Call(f.Rom, {0x080A0040U, 1U}).Action == NativeA32HostAction::Resume &&
+                f.State.r[0] == 0U && f.Word(0) == 0x080A0040U && f.Word(1) == 0U,
+            "SetPriority reply");
+    f.Call(f.Rom, {0x080B0000U});
+    Require(f.Word(0) == 0x080B0080U && f.Word(1) == 0U && f.Word(2) == 1U, "GetPriority after SetPriority");
+    f.Call(f.Save, {0x080B0000U});
+    Require(f.Word(2) == 0U, "the priority is per file");
+    std::string error;
+    auto snapshot = f.Host.CaptureState();
+    f.Call(f.Rom, {0x080A0040U, 0U});
+    Require(f.Host.RestoreState(snapshot, f.Process, &error), error);
+    f.Call(f.Rom, {0x080B0000U});
+    Require(f.Word(1) == 0U && f.Word(2) == 1U, "restored file priority");
+    f.Read(f.Rom, 0U, 4U);
+    Require(f.Word(1) == 0U && f.Word(2) == 4U, "read after SetPriority");
+}
+
 void TestFsFailuresAndRestore() {
     TestFs fs;
     FsFixture f(fs);
@@ -2089,6 +2116,7 @@ int main(int argc, char** argv) {
         {"TestFsSdkInitializeAndPriority", TestFsSdkInitializeAndPriority},
         {"TestFsFailuresAndRestore", TestFsFailuresAndRestore},
         {"TestOpenLinkFile", TestOpenLinkFile},
+        {"TestFilePriority", TestFilePriority},
         {"TestFsRootedRoundTrip", TestFsRootedRoundTrip},
         {"TestSaveDataFormatInfo", TestSaveDataFormatInfo},
         {"TestSharedExtDataPlayCoins", TestSharedExtDataPlayCoins},

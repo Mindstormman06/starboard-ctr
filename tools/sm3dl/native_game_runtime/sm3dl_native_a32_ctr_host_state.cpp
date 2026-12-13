@@ -134,6 +134,9 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
         }
         // Só objetos criados pelo guest de outro título têm estes campos; o
         // estado do SM3DL continua com as mesmas chaves.
+        if (object.FilePriority != 0U) {
+            encodedObject["file_priority"] = object.FilePriority;
+        }
         if (object.MaximumCount != 0) {
             encodedObject["maximum_count"] = object.MaximumCount;
         }
@@ -462,6 +465,7 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             object->FileOpenMode = encoded.at("file_open_mode").get<uint32_t>();
             object->FileClosed = encoded.value("file_closed", false);
             object->SaveJournalWriter = encoded.value("save_journal_writer", uint64_t{0});
+            object->FilePriority = encoded.value("file_priority", uint32_t{0});
             if (isRomFsFile && (object->FileOffset != mConfig.RomFsImageOffset ||
                                 object->FileSize != mConfig.RomFsImageSize)) {
                 throw std::runtime_error("restored RomFS service view is incompatible");

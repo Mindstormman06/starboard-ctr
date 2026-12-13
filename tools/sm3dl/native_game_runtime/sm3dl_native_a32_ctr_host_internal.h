@@ -239,6 +239,11 @@ constexpr uint32_t kFileSetSizeResponse = 0x08050040U;
 constexpr uint32_t kFileCloseRequest = 0x08080000U;
 constexpr uint32_t kFileCloseResponse = 0x08080040U;
 constexpr uint32_t kFileFlushRequest = 0x08090000U;
+// FSFILE SetPriority / GetPriority (A Link Between Worlds sets its RomFS file's).
+constexpr uint32_t kFileSetPriorityRequest = 0x080A0040U;
+constexpr uint32_t kFileSetPriorityResponse = 0x080A0040U;
+constexpr uint32_t kFileGetPriorityRequest = 0x080B0000U;
+constexpr uint32_t kFileGetPriorityResponse = 0x080B0080U;
 constexpr uint32_t kFileFlushResponse = 0x08090040U;
 constexpr uint32_t kGspAcquireRightRequest = 0x00160042U;
 constexpr uint32_t kGspAcquireRightResponse = 0x00160040U;

@@ -244,6 +244,21 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Resume};
     };
+    if (event.Detail == kFileSetPriorityRequest) {
+        uint32_t priority = 0U;
+        if (!memory.Read32(commandBuffer + 4U, &priority)) {
+            return fail(kInvalidBufferDescriptor, "unreadable-priority");
+        }
+        file.FilePriority = priority;
+        return reply(kFileSetPriorityResponse, "SetPriority");
+    }
+    if (event.Detail == kFileGetPriorityRequest) {
+        if (!memory.IsWritable(commandBuffer, 12U) ||
+            !memory.Write32(commandBuffer + 8U, file.FilePriority)) {
+            return fail(kFsBackendFailure, "unwritable-command-buffer");
+        }
+        return reply(kFileGetPriorityResponse, "GetPriority");
+    }
     const bool needsCurrentSize =
         event.Detail != kFileFlushRequest && event.Detail != kFileCloseRequest;
     std::filesystem::path initialDiskPath;

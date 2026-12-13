@@ -409,6 +409,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         uint64_t FileOffset = 0;
         uint64_t FileSize = 0;
         uint32_t FileOpenMode = 0;
+        // FSFILE SetPriority/GetPriority: kept, has no effect on the host.
+        uint32_t FilePriority = 0;
         bool FileClosed = false;
         // Arquivo do save no backend de pasta: identificador deste handle
         // como escritor no diário (CtrSaveJournal; 0 = ainda não escreveu).
