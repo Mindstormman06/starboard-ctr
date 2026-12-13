@@ -1,4 +1,4 @@
-// CTR host services: the ndm:u, cfg:u, y2r:u and APT:U sessions.
+// CTR host services: the ndm:u, frd:u, cfg:u, y2r:u and APT:U sessions.
 #include "sm3dl_native_a32_ctr_host_internal.h"
 #include "sm3dl_native_a32_ctr_system_archives.h"
 
@@ -99,6 +99,95 @@ NativeA32HostResult NativeA32CtrHostServices::HandleNdmRequest(
     }
     mSvcEvents.push_back(std::move(event));
     return {NativeA32HostAction::Wait};
+}
+
+// SendSyncRequest on a client session of frd:u or frd:a (Azahar frd.cpp). Not
+// logged in, no friends; my profile follows the cfg:u region, country and
+// language; screen name and Mii are the ones the keyboard and the Mii selector
+// return. Commands not listed here go to the logging stub (other titles).
+NativeA32HostResult NativeA32CtrHostServices::HandleFrdRequest(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
+    const uint32_t header = event.Detail;
+    std::vector<uint32_t> reply;           // words after the result
+    std::optional<uint32_t> staticSize;    // bytes written to static buffer 0
+    std::string name;
+    const auto packBytes = [&reply](const std::vector<uint8_t>& bytes) {
+        for (size_t offset = 0; offset < bytes.size(); offset += 4U) {
+            uint32_t value = 0;
+            for (size_t index = 0; index < 4U && offset + index < bytes.size(); ++index)
+                value |= static_cast<uint32_t>(bytes[offset + index]) << (index * 8U);
+            reply.push_back(value);
+        }
+    };
+    switch (header) {
+    case kFrdHasLoggedInRequest: name = "HasLoggedIn"; reply = {0U}; break;
+    case kFrdIsOnlineRequest: name = "IsOnline"; reply = {0U}; break;
+    case kFrdGetMyFriendKeyRequest: name = "GetMyFriendKey"; reply.assign(4U, 0U); break;
+    case kFrdGetMyPreferenceRequest: name = "GetMyPreference"; reply = {1U, 1U, 0U}; break;
+    case kFrdGetMyProfileRequest:
+        name = "GetMyProfile";
+        // region, country, area (state), language, platform (Azahar: 1), padding.
+        packBytes({mConfig.SystemRegion, 49U, 2U, mConfig.SystemLanguage, 1U, 0U, 0U, 0U});
+        break;
+    case kFrdGetMyPresenceRequest: name = "GetMyPresence"; staticSize = kFrdMyPresenceSize; break;
+    case kFrdGetMyScreenNameRequest: {
+        name = "GetMyScreenName";
+        std::vector<uint8_t> bytes(0x14U, 0U);
+        for (size_t index = 0; index < kDefaultConsoleUsername.size() && index < 10U; ++index) {
+            bytes[index * 2U] = static_cast<uint8_t>(kDefaultConsoleUsername[index] & 0xFFU);
+            bytes[index * 2U + 1U] = static_cast<uint8_t>(kDefaultConsoleUsername[index] >> 8U);
+        }
+        packBytes(bytes);
+        reply.push_back(0U);
+        break;
+    }
+    case kFrdGetMyMiiRequest: name = "GetMyMii"; packBytes(CtrStandardMiiData()); break;
+    case kFrdGetFriendKeyListRequest: {
+        uint32_t count = 0;
+        if (!memory.Read32(commandBuffer + 8U, &count) || count > 100U) break;
+        name = "GetFriendKeyList";
+        reply = {0U};  // no friends
+        staticSize = count * kFrdFriendKeySize;
+        break;
+    }
+    case kFrdGetLastResponseResultRequest: name = "GetLastResponseResult"; break;
+    case kFrdSetClientSdkVersionRequest: name = "SetClientSdkVersion"; break;
+    default: break;
+    }
+    if (name.empty()) {
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Wait};
+    }
+    // Static buffer 0 of the reply: zeros into the receive buffer the thread
+    // set up at TLS+0x180 (descriptor, address), as large as the command fills.
+    uint32_t staticDescriptor = 0, staticAddress = 0;
+    if (staticSize) {
+        const uint32_t table = state.thread_pointer + 0x180U;
+        if (!memory.Read32(table, &staticDescriptor) || !memory.Read32(table + 4U, &staticAddress) ||
+            (staticDescriptor & 0x3C0FU) != 2U || (staticDescriptor >> 14U) < *staticSize ||
+            !memory.WriteBytes(staticAddress, std::vector<uint8_t>(*staticSize, 0U))) {
+            event.Name += ":" + name + ":no-receive-buffer";
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Wait};
+        }
+        reply.push_back((*staticSize << 14U) | 2U);
+        reply.push_back(staticAddress);
+    }
+    const uint32_t normal = 1U + static_cast<uint32_t>(reply.size()) - (staticSize ? 2U : 0U);
+    bool written = memory.Write32(commandBuffer, ((header >> 16U) << 16U) | (normal << 6U) |
+                                                     (staticSize ? 2U : 0U)) &&
+                   memory.Write32(commandBuffer + 4U, kResultSuccess);
+    for (size_t index = 0; written && index < reply.size(); ++index)
+        written = memory.Write32(commandBuffer + 8U + static_cast<uint32_t>(index) * 4U, reply[index]);
+    if (!written) {
+        return {NativeA32HostAction::Fault, std::nullopt, 0U, "frd reply write failed"};
+    }
+    state.r[0] = kResultSuccess;
+    event.Name += ":" + name;
+    event.Handled = true;
+    mSvcEvents.push_back(std::move(event));
+    return {NativeA32HostAction::Resume};
 }
 
 // err:f ThrowFatalError: the title gave up and asks ErrDisp for the fatal error

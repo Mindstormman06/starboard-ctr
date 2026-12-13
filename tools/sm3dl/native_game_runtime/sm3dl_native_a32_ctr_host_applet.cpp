@@ -198,6 +198,11 @@ std::vector<uint8_t> StandardMiiResult() {
 
 } // namespace
 
+std::vector<uint8_t> CtrStandardMiiData() {
+    const auto result = StandardMiiResult();
+    return {result.begin() + 0x0C, result.begin() + 0x0C + 0x60};
+}
+
 void NativeA32CtrHostServices::SendAptParameter(AptParameter parameter) {
     const bool toApplication = parameter.Destination == mAptApplicationId;
     mAptParameter = std::move(parameter);

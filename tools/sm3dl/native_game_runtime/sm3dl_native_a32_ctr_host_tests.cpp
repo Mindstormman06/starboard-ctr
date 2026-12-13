@@ -2877,6 +2877,83 @@ void TestSelfNcchArchive() {
 // aceita) e compara com a do SMDH (1.0 = 0x100, 0x2523CC). O stub respondia
 // sucesso sem escrever o buffer: versão < 0x100, o jogo pré-carregava o applet
 // do EULA (0x406) e esperava para sempre por ele. Azahar: EULA 0x7F.0x7F.
+// frd:u (Mario Kart 7 asks for its friend key, profile, screen name, Mii and
+// friend list): Azahar's answers instead of the logging stub, whose 16 zeroed
+// words left most of the 0x60-byte Mii as request bytes.
+void TestFrdUser() {
+    NativeA32CtrHostConfig config = MakeConfig();
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t frd = 0;
+    Require(GetServiceHandle(guest, srv, "frd:u", &frd) == NativeA32HostAction::Resume && frd != 0,
+            "frd:u was not opened");
+    constexpr uint32_t command = 0x1FF82080, receive = 0x0FF00800;
+    const auto call = [&](std::vector<uint32_t> words) {
+        std::vector<uint8_t> garbage(0x80U, 0xAAU);
+        Require(memory.WriteBytes(command, garbage), "cannot fill the command buffer");
+        for (size_t i = 0; i < words.size(); ++i)
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]), "cannot write frd command");
+        guest.State(0).r[0] = frd;
+        return guest.Svc(0, 0x32);
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read frd reply");
+        return value;
+    };
+    Require(call({0x00010000U}) == NativeA32HostAction::Resume && word(0) == 0x00010080U && word(1) == 0U &&
+                word(2) == 0U,
+            "HasLoggedIn is not false");
+    Require(call({0x00050000U}) == NativeA32HostAction::Resume && word(0) == 0x00050140U && word(1) == 0U &&
+                word(2) == 0U && word(5) == 0U,
+            "GetMyFriendKey is not a zero key");
+    Require(call({0x00070000U}) == NativeA32HostAction::Resume && word(0) == 0x000700C0U &&
+                word(2) == (2U | (49U << 8U) | (2U << 16U) | (1U << 24U)) && word(3) == 1U,
+            "GetMyProfile does not follow cfg:u (Europe, United States, Washington DC, English)");
+    Require(call({0x00090000U}) == NativeA32HostAction::Resume && word(0) == 0x000901C0U &&
+                word(2) == ('P' | ('l' << 16U)) && word(4) == ('e' | ('r' << 16U)) && word(5) == 0U &&
+                word(6) == 0U,
+            "GetMyScreenName is not the console user name");
+    Require(call({0x000A0000U}) == NativeA32HostAction::Resume && word(0) == 0x000A0640U && word(1) == 0U,
+            "GetMyMii reply header");
+    std::vector<uint8_t> mii(0x60U);
+    Require(memory.ReadBytes(command + 8U, mii), "cannot read the Mii");
+    uint16_t crc = 0;
+    for (size_t i = 0; i < 0x5EU; ++i) {
+        crc ^= static_cast<uint16_t>(mii[i] << 8U);
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc & 0x8000U) != 0U ? static_cast<uint16_t>((crc << 1U) ^ 0x1021U) : static_cast<uint16_t>(crc << 1U);
+    }
+    Require(mii[0] == 3U && mii[0x1A] == 'C' && mii[0x5E] == (crc >> 8U) && mii[0x5F] == (crc & 0xFFU),
+            "GetMyMii is not Azahar's standard Mii with a valid checksum");
+    // Static buffer replies go to the receive buffer at TLS+0x180.
+    Require(memory.Write32(0x1FF82180, (0x200U << 14U) | 2U) && memory.Write32(0x1FF82184, receive) &&
+                memory.WriteBytes(receive, std::vector<uint8_t>(0x200U, 0xAAU)),
+            "cannot set up the receive buffer");
+    Require(call({0x00080000U}) == NativeA32HostAction::Resume && word(0) == 0x00080042U && word(1) == 0U &&
+                word(2) == ((0x12CU << 14U) | 2U) && word(3) == receive,
+            "GetMyPresence did not answer with static buffer 0");
+    std::vector<uint8_t> presence(0x12DU);
+    Require(memory.ReadBytes(receive, presence) &&
+                std::all_of(presence.begin(), presence.end() - 1, [](uint8_t b) { return b == 0U; }) &&
+                presence.back() == 0xAAU,
+            "GetMyPresence did not zero exactly 0x12C bytes");
+    Require(call({0x00110080U, 0U, 4U}) == NativeA32HostAction::Resume && word(0) == 0x00110082U &&
+                word(1) == 0U && word(2) == 0U && word(3) == ((0x40U << 14U) | 2U),
+            "GetFriendKeyList is not an empty list");
+    Require(call({0x00320042U, 0x70000C8U, 0x20U, 0U}) == NativeA32HostAction::Resume &&
+                word(0) == 0x00320040U && word(1) == 0U,
+            "SetClientSdkVersion failed");
+    // A command without HLE: a named stop here (SM3DL's profile), the logging
+    // stub when the title profile stubs unknown services.
+    Require(call({0x00030002U, 0U, 0U}) != NativeA32HostAction::Resume, "frd Login without HLE resumed");
+}
+
 void TestCfgAzaharDefaultBlocks() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.StubUnknownServices = true;
@@ -2955,6 +3032,7 @@ void TestCfgAzaharDefaultBlocks() {
 
 int main() {
     TestCfgAzaharDefaultBlocks();
+    TestFrdUser();
     TestSelfNcchArchive();
     TestErrfFatalErrorIsReported();
     TestGuestStateDump();

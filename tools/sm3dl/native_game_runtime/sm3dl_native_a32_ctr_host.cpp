@@ -1732,6 +1732,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             return HandleNdmRequest(state, memory, context, sessionType,
                                     commandBuffer, std::move(event));
         }
+        if (*sessionType == "client_session:frd:u" || *sessionType == "client_session:frd:a") {
+            return HandleFrdRequest(state, memory, commandBuffer, std::move(event));
+        }
         if (*sessionType == "client_session:cfg:u") {
             return HandleCfgRequest(state, memory, context, sessionType,
                                     commandBuffer, std::move(event));
@@ -1825,7 +1828,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                 if (isAptAlias || serviceName == "fs:USER" ||
                     serviceName == "gsp::Gpu" || serviceName == "dsp::DSP" ||
                     serviceName == "cfg:u" || serviceName == "hid:USER" ||
-                    serviceName == "ndm:u" || serviceName == "y2r:u") {
+                    serviceName == "ndm:u" || serviceName == "y2r:u" ||
+                    serviceName == "frd:u" || serviceName == "frd:a") {
                     const uint32_t session = CreateHandle(
                         isAptAlias ? "client_session:APT:U" : ("client_session:" + serviceName));
                     if (memory.Write32(commandBuffer,

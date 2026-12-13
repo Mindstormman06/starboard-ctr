@@ -351,6 +351,25 @@ constexpr uint32_t kCfgLanguageBlockId = 0x000A0002U;
 constexpr uint32_t kCfgStereoCameraSettingsBlockId = 0x00050005U;
 constexpr uint32_t kCfgGetRegionRequest = 0x00020000U;
 constexpr uint32_t kCfgGetRegionResponse = 0x00020080U;
+// frd:u / frd:a (Azahar service/frd): the console is never logged in to the
+// friend server and has no friends; the user is the console user name with
+// Azahar's standard Mii.
+constexpr uint32_t kFrdHasLoggedInRequest = 0x00010000U;
+constexpr uint32_t kFrdIsOnlineRequest = 0x00020000U;
+constexpr uint32_t kFrdGetMyFriendKeyRequest = 0x00050000U;
+constexpr uint32_t kFrdGetMyPreferenceRequest = 0x00060000U;
+constexpr uint32_t kFrdGetMyProfileRequest = 0x00070000U;
+constexpr uint32_t kFrdGetMyPresenceRequest = 0x00080000U;
+constexpr uint32_t kFrdGetMyScreenNameRequest = 0x00090000U;
+constexpr uint32_t kFrdGetMyMiiRequest = 0x000A0000U;
+constexpr uint32_t kFrdGetFriendKeyListRequest = 0x00110080U;
+constexpr uint32_t kFrdGetLastResponseResultRequest = 0x00230000U;
+constexpr uint32_t kFrdSetClientSdkVersionRequest = 0x00320042U;
+constexpr uint32_t kFrdMyPresenceSize = 0x12CU;
+constexpr uint32_t kFrdFriendKeySize = 0x10U;
+// ChecksummedMiiData (0x60 bytes) of Azahar's standard Mii, as the Mii
+// selector returns it (sm3dl_native_a32_ctr_host_applet.cpp).
+std::vector<uint8_t> CtrStandardMiiData();
 constexpr uint32_t kHidGetIpcHandlesRequest = 0x000A0000U;
 constexpr uint32_t kHidGetIpcHandlesResponse = 0x000A0047U;
 constexpr uint32_t kSixCopyHandlesDescriptor = 0x14000000U;
