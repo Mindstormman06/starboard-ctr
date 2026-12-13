@@ -1198,6 +1198,9 @@ void NativeA32WindowSession::Setup() {
     if (const char* overrideValue = std::getenv("SM3DL_CANONICAL_STATE_IDS"))
       stateIds = overrideValue[0] == '1';
     Sm3dlNativeGame::SetSm3dlPicaCanonicalStateIdsEnabled(stateIds);
+    shaderSourceCache.MinimalPlan =
+        api.UsesMinimalPicaDrawView() && !stateIds &&
+        launch.PicaSemanticTracePath.empty();
   }
   auto &picaSemanticTrace = picaSemanticTraceStorage.emplace(
       launch.PicaSemanticTracePath);

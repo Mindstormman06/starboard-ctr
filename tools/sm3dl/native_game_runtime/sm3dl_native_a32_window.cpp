@@ -271,6 +271,9 @@ void NativeA32WindowSession::Run() {
 #include "sm3dl_product_graphics.inc"
         ;
     Fast::Deko3dConfigureGrass(kProductGraphics);
+    if (!apiPointer->UsesMinimalPicaDrawView()) {
+      shaderSourceCache.MinimalPlan = false;
+    }
   }
   // Guard pages (config/guard_alloc) from here on: the boot is left out (it
   // ran out of memory with every small block guarded).

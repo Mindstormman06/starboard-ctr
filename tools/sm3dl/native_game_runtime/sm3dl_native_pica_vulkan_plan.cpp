@@ -791,11 +791,36 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         SetError(error, "native PICA Vulkan draw uses a geometry shader");
         return false;
     }
+    const bool minimalPlan =
+        shaderCache != nullptr && shaderCache->MinimalPlan;
     uint16_t activeLoaderMask = 0U;
+    uint16_t fullNonZeroLoaderMask = 0x0FFFU;
+    if constexpr (ConsumeResources) {
+        if (minimalPlan) {
+            fullNonZeroLoaderMask = 0U;
+        }
+    }
     for (size_t i = 0; i < submission.State.VertexInput.Loaders.size(); ++i) {
         const auto& loader = submission.State.VertexInput.Loaders[i];
         if (loader.ComponentCount != 0U && loader.ByteStride != 0U) {
             activeLoaderMask |= static_cast<uint16_t>(1U << i);
+            if constexpr (ConsumeResources) {
+                if (minimalPlan) {
+                    fullNonZeroLoaderMask |= static_cast<uint16_t>(1U << i);
+                }
+            }
+        } else if constexpr (ConsumeResources) {
+            if (minimalPlan) {
+                uint64_t addrPair = 0U;
+                uint64_t lo = 0U;
+                uint64_t hi = 0U;
+                std::memcpy(&addrPair, &loader.DataOffset, 8U);
+                std::memcpy(&lo, &loader.ByteStride, 8U);
+                std::memcpy(&hi, &loader.ByteStride + 6U, 8U);
+                if ((addrPair | lo | (hi >> 16U)) != 0U) {
+                    fullNonZeroLoaderMask |= static_cast<uint16_t>(1U << i);
+                }
+            }
         }
     }
     plan.VertexBindings.reserve(
@@ -1245,17 +1270,31 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 plan.FragmentShader.StateKey = cached.ShaderStateKey;
                 AssignSharedPtr(plan.SharedFragmentShaderSource, cached.Source);
                 plan.FragmentShader.SourceIdentity = cached.Identity;
-                plan.FragmentShader.Hooks = cached.Hooks;
+                if (!minimalPlan) {
+                    plan.FragmentShader.Hooks = cached.Hooks;
+                } else if (plan.HasUninitializedLightBinding()) {
+                    plan.FragmentShader.Hooks = {};
+                }
                 if (cached.HasUber && cached.Uber.Available) {
                     plan.UberFragmentShader.StateKey = cached.Uber.StateKey;
                     plan.UberFragmentShader.SourceIdentity = cached.Uber.Identity;
-                    plan.UberFragmentShader.Hooks = cached.Uber.Hooks;
+                    if (!minimalPlan) {
+                        plan.UberFragmentShader.Hooks = cached.Uber.Hooks;
+                    } else if (plan.HasUninitializedLightBinding()) {
+                        plan.UberFragmentShader.Hooks = {};
+                    }
                     AssignSharedPtr(plan.SharedUberFragmentShaderSource,
                                     cached.Uber.Source);
                 } else {
-                    if (plan.HasUninitializedLightBinding() ||
-                        plan.UberFragmentShader.StateKey != 0U) {
+                    if (plan.HasUninitializedLightBinding()) {
                         plan.UberFragmentShader = {};
+                    } else if (plan.UberFragmentShader.StateKey != 0U) {
+                        if (minimalPlan) {
+                            plan.UberFragmentShader.StateKey = 0U;
+                            plan.UberFragmentShader.SourceIdentity = {};
+                        } else {
+                            plan.UberFragmentShader = {};
+                        }
                     }
                     if (plan.SharedUberFragmentShaderSource != nullptr) {
                         plan.SharedUberFragmentShaderSource.reset();
@@ -1431,8 +1470,15 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         }
     }
 
-    uint16_t fullNonZeroLoaderMask = 0x0FFFU;
-    if (l1 != nullptr) {
+    if (minimalPlan) {
+        if (plan.HasUninitializedLightBinding() ||
+            plan.CanonicalIdentity.PipelineId != 0U ||
+            plan.CanonicalIdentity.RasterStateId != 0U ||
+            plan.CanonicalIdentity.VertexProgramId != 0U ||
+            plan.CanonicalIdentity.FragmentProgramId != 0U) {
+            plan.CanonicalIdentity = {};
+        }
+    } else if (l1 != nullptr) {
         uint64_t rasterStateId = 0U;
         uint64_t pipelineId = 0U;
         ResolveRasterAndPipelineIds(

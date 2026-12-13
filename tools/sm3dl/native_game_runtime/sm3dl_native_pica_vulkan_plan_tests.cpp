@@ -1138,6 +1138,53 @@ int main() {
                 "pooled VertexPageL1 served stale shader after page-2 mutation");
     }
 
+    {
+        auto fullSub = submission;
+        fullSub.State.VertexInput.Loaders[7].DataOffset = 0x40U;
+        fullSub.State.VertexInput.Loaders[9].Components[3] = 2U;
+        Sm3dlNativeGame::Sm3dlPicaVulkanShaderSourceCache fullCache;
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan fullPlan(
+            Sm3dlNativeGame::Sm3dlPicaUninitializedTag{});
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+                    fullSub, fullPlan, &error, &fullCache),
+                error);
+
+        Sm3dlNativeGame::Sm3dlPicaVulkanShaderSourceCache minCache;
+        minCache.MinimalPlan = true;
+        auto minSubCold = submission;
+        minSubCold.State.VertexInput.Loaders[7].DataOffset = 0x40U;
+        minSubCold.State.VertexInput.Loaders[9].Components[3] = 2U;
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan minPlanCold(
+            Sm3dlNativeGame::Sm3dlPicaUninitializedTag{});
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+                    minSubCold, minPlanCold, &error, &minCache),
+                error);
+
+        auto minSubWarm = submission;
+        minSubWarm.State.VertexInput.Loaders[7].DataOffset = 0x40U;
+        minSubWarm.State.VertexInput.Loaders[9].Components[3] = 2U;
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan minPlanWarm(
+            Sm3dlNativeGame::Sm3dlPicaUninitializedTag{});
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+                    minSubWarm, minPlanWarm, &error, &minCache),
+                error);
+
+        Require(minCache.FragmentHits == 1U &&
+                    minPlanWarm.NonZeroLoaderMask == fullPlan.NonZeroLoaderMask &&
+                    (minPlanWarm.NonZeroLoaderMask & (1U << 7U)) != 0U &&
+                    (minPlanWarm.NonZeroLoaderMask & (1U << 9U)) != 0U &&
+                    minPlanWarm.GeometryIdentity == fullPlan.GeometryIdentity &&
+                    minPlanWarm.FragmentShader.StateKey ==
+                        fullPlan.FragmentShader.StateKey &&
+                    minPlanWarm.FragmentFeatures == fullPlan.FragmentFeatures &&
+                    minPlanWarm.CanonicalIdentity.PipelineId == 0U &&
+                    minPlanWarm.CanonicalIdentity.RasterStateId == 0U &&
+                    minPlanWarm.FragmentShader.Hooks.SchemaVersion == 0U &&
+                    Sm3dlNativeGame::ComputeSm3dlPicaVisualDrawIdentity(minPlanWarm) ==
+                        Sm3dlNativeGame::ComputeSm3dlPicaVisualDrawIdentity(fullPlan),
+                "MinimalPlan diverged in loader mask, features, or visual draw identity");
+    }
+
     auto consumingSubmission = submission;
     consumingSubmission.State.Textures[0].Enabled = true;
     consumingSubmission.State.Textures[0].Width = 16U;

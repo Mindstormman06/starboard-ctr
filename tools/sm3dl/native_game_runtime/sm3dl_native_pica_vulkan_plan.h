@@ -1105,6 +1105,9 @@ struct Sm3dlPicaVulkanShaderSourceCache {
     // Generate each specialized fragment program's parametric pair. The
     // specialized state key determines every input of the parametric program.
     bool UberFragments = false;
+    // Skip per-draw canonical raster/pipeline IDs and fragment hook layout
+    // copies for backends that never read them (UsesMinimalPicaDrawView()).
+    bool MinimalPlan = false;
     std::unordered_map<uint64_t, Sm3dlPicaVulkanCachedUberFragment>
         UberFragmentsBySpecializedKey;
     std::unordered_map<uint64_t, Sm3dlPicaVulkanCachedShaderSource>

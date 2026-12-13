@@ -10949,30 +10949,50 @@ bool AnalyzeAndSampleSm3dlPicaVisualFrameView(const Sm3dlPicaVisualFrame& previo
                                               float alpha, Sm3dlPicaVisualTransitionStats& stats,
                                               Sm3dlPicaVisualFrameViewSample& output,
                                               Sm3dlPicaVisualInterpolationTiming* timing) {
+    thread_local std::vector<VisualDrawDeltaFlags> drawDeltas;
+    drawDeltas.clear();
+    if (timing == nullptr) {
+        const auto matching = BuildVisualDrawMatching(previous, current);
+        stats = AnalyzeVisualTransitionWithMatching(previous, current, matching, &drawDeltas);
+        return SampleVisualFrameViewWithMatching(
+            previous, current, alpha, matching, output, drawDeltas);
+    }
+#if defined(__SWITCH__)
+    const uint64_t matchingStart = armGetSystemTick();
+    const auto matching = BuildVisualDrawMatching(previous, current);
+    const uint64_t analysisStart = armGetSystemTick();
+    stats = AnalyzeVisualTransitionWithMatching(previous, current, matching, &drawDeltas);
+    const uint64_t samplingStart = armGetSystemTick();
+    const bool sampled = SampleVisualFrameViewWithMatching(
+        previous, current, alpha, matching, output, drawDeltas);
+    const uint64_t finished = armGetSystemTick();
+    timing->MatchingNanoseconds += armTicksToNs(analysisStart - matchingStart);
+    timing->AnalysisNanoseconds += armTicksToNs(samplingStart - analysisStart);
+    timing->SamplingNanoseconds += armTicksToNs(finished - samplingStart);
+    return sampled;
+#else
     const auto matchingStart = std::chrono::steady_clock::now();
     const auto matching = BuildVisualDrawMatching(previous, current);
     const auto analysisStart = std::chrono::steady_clock::now();
-    std::vector<VisualDrawDeltaFlags> drawDeltas;
     stats = AnalyzeVisualTransitionWithMatching(previous, current, matching, &drawDeltas);
     const auto samplingStart = std::chrono::steady_clock::now();
     const bool sampled = SampleVisualFrameViewWithMatching(
         previous, current, alpha, matching, output, drawDeltas);
-    if (timing != nullptr) {
-        const auto finished = std::chrono::steady_clock::now();
-        timing->MatchingNanoseconds += static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                analysisStart - matchingStart)
-                .count());
-        timing->AnalysisNanoseconds += static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                samplingStart - analysisStart)
-                .count());
-        timing->SamplingNanoseconds += static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                finished - samplingStart)
-                .count());
-    }
+    const auto finished = std::chrono::steady_clock::now();
+    timing->MatchingNanoseconds += static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            analysisStart - matchingStart)
+            .count());
+    timing->AnalysisNanoseconds += static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            samplingStart - analysisStart)
+            .count());
+    timing->SamplingNanoseconds += static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            finished - samplingStart)
+            .count());
     return sampled;
+#endif
 }
 
 bool ViewSm3dlPicaVisualFrame(

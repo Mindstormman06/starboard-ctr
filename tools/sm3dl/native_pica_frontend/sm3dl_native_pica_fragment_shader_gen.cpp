@@ -598,9 +598,7 @@ void PopulateSm3dlPicaFragmentUniformState(
                 lightingMemo =
                     std::make_unique<std::array<PackedLightingSlot, 32U>>();
             }
-            const size_t memoMask =
-                Fast::PicaAbCycle::UseNewCaches() ? 31U : 3U;
-            auto& slot = (*lightingMemo)[lightingRevision & memoMask];
+            auto& slot = (*lightingMemo)[lightingRevision & 31U];
             if (slot.Revision != lightingRevision) {
                 PopulateSm3dlPicaFragmentLightingUniformState(lighting, slot.Packed);
                 slot.Revision = lightingRevision;
