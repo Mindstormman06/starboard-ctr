@@ -1347,6 +1347,31 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                      {"calls", calls},
                  });
                }
+               // GSP time by command kind (RequestDma ... CacheFlush, other).
+               nlohmann::json gspCommandsById = nlohmann::json::array();
+               {
+                   static constexpr std::array<const char*, 7> kGspCommandNames{
+                       "request_dma", "submit_command_list", "memory_fill",
+                       "display_transfer", "texture_copy", "cache_flush",
+                       "other"};
+                   static_assert(kGspCommandNames.size() ==
+                                 Sm3dlNativeGame::NativeA32CtrRuntimeProfile::kGspCommandSlots);
+                   for (size_t slot = 0; slot < kGspCommandNames.size(); ++slot) {
+                       if (ctrTiming.CommandPacketsById[slot] == 0U) {
+                           continue;
+                       }
+                       gspCommandsById.push_back({
+                           {"command", kGspCommandNames[slot]},
+                           {"packets", ctrTiming.CommandPacketsById[slot]},
+                           {"frontend_submit_seconds",
+                            ctrTiming.FrontendSubmitNanosecondsById[slot] *
+                                nanosecondsToSeconds},
+                           {"finish_seconds",
+                            ctrTiming.FinishNanosecondsById[slot] *
+                                nanosecondsToSeconds},
+                       });
+                   }
+               }
                const uint64_t measuredTriggerNanoseconds =
                    ctrTiming.CommandListReadNanoseconds +
                    ctrTiming.PicaFrontendSubmitNanoseconds;
@@ -1391,6 +1416,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                         nanosecondsToSeconds},
                    {"gsp_trigger_post_seconds",
                     triggerPostNanoseconds * nanosecondsToSeconds},
+                   {"gsp_commands_by_id", std::move(gspCommandsById)},
                    {"pica_submission_draw_calls",
                     picaSubmissionTiming.DrawCalls},
                    {"pica_submission_total_seconds",

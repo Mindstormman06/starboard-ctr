@@ -139,6 +139,19 @@ struct NativeA32CtrRuntimeProfile {
     uint64_t CommandListBytes = 0;
     uint64_t CommandListReadNanoseconds = 0;
     uint64_t PicaFrontendSubmitNanoseconds = 0;
+    // Per GSP command id (RequestDma 0 ... CacheFlush 5, any other id in
+    // slot 6): packets handled on the guest thread, their frontend submit
+    // time and their FinishGspCommandPacket time (fills, DMA, CPU transfer
+    // copies, interrupts). Packets the GX worker takes are counted only in
+    // CommandPackets.
+    static constexpr size_t kGspCommandSlots = 7U;
+    static constexpr size_t GspCommandSlot(uint32_t commandId) noexcept {
+        return commandId < kGspCommandSlots - 1U ? commandId
+                                                 : kGspCommandSlots - 1U;
+    }
+    std::array<uint64_t, kGspCommandSlots> CommandPacketsById{};
+    std::array<uint64_t, kGspCommandSlots> FrontendSubmitNanosecondsById{};
+    std::array<uint64_t, kGspCommandSlots> FinishNanosecondsById{};
     // Process-lifetime diagnostics; never rewound by a guest savestate.
     uint64_t FsUnservedRequests = 0;
     uint64_t RomFsStreamOpenCalls = 0;

@@ -5049,6 +5049,22 @@ int main() {
     Require(host.HandleSvc(0x32, state, memory, context).Action ==
                 NativeA32HostAction::Resume,
             "GSP DMA command did not resume");
+    // The profile counts the DMA packet in the RequestDma slot, and the
+    // per-command frontend submit times add up to the total.
+    {
+        const auto gspProfile = host.RuntimeProfile();
+        uint64_t submitById = 0;
+        for (const uint64_t value : gspProfile.FrontendSubmitNanosecondsById) {
+            submitById += value;
+        }
+        Require(gspProfile.CommandPacketsById[0] == 1U &&
+                    gspProfile.CommandPacketsById[6] == 0U &&
+                    NativeA32CtrRuntimeProfile::GspCommandSlot(5U) == 5U &&
+                    NativeA32CtrRuntimeProfile::GspCommandSlot(6U) == 6U &&
+                    NativeA32CtrRuntimeProfile::GspCommandSlot(0xFFU) == 6U &&
+                    submitById == gspProfile.PicaFrontendSubmitNanoseconds,
+                "GSP profile did not count the DMA packet by command id");
+    }
     std::array<uint8_t, dmaSourceBytes.size()> dmaDestinationBytes{};
     uint32_t processedQueueHeader = 0;
     uint8_t dmaInterrupt = 0;

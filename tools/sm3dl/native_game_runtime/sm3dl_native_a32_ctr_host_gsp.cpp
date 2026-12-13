@@ -630,9 +630,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                                   commandListWords),
                         &submissionResult, &picaError);
                     if (mConfig.ProfileRuntime) {
-                        mRuntimeProfile.PicaFrontendSubmitNanoseconds +=
-                            RuntimeProfileElapsedNanoseconds(
-                                submitStart);
+                        const uint64_t elapsed =
+                            RuntimeProfileElapsedNanoseconds(submitStart);
+                        mRuntimeProfile.PicaFrontendSubmitNanoseconds += elapsed;
+                        mRuntimeProfile.FrontendSubmitNanosecondsById
+                            [NativeA32CtrRuntimeProfile::GspCommandSlot(commandId)] += elapsed;
                     }
                 }
                 if (commandListFromSyncScratch &&
@@ -640,9 +642,20 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     mGspSyncCommandListScratch.swap(commandList);
                 }
                 if (submitted && !queuedToGxWorker) {
+                    const auto finishStart =
+                        mConfig.ProfileRuntime
+                            ? RuntimeProfileClock::now()
+                            : RuntimeProfileClock::time_point{};
                     submitted = FinishGspCommandPacket(
                         memory, packet, submissionResult, nullptr,
                         &picaError);
+                    if (mConfig.ProfileRuntime) {
+                        const size_t slot =
+                            NativeA32CtrRuntimeProfile::GspCommandSlot(commandId);
+                        ++mRuntimeProfile.CommandPacketsById[slot];
+                        mRuntimeProfile.FinishNanosecondsById[slot] +=
+                            RuntimeProfileElapsedNanoseconds(finishStart);
+                    }
                 }
                 if (!submitted) {
                     if (!picaError.empty()) {
