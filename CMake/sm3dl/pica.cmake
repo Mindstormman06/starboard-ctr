@@ -111,7 +111,7 @@ add_executable(sm3dl_native_pica_cache_inventory EXCLUDE_FROM_ALL
     tools/sm3dl/native_pica_frontend/sm3dl_native_pica_cache_inventory.cpp
     runtime/three_ds_recomp/src/fast/renderer3ds/pica_nri_shader_contract.cpp)
 target_link_libraries(sm3dl_native_pica_cache_inventory PRIVATE sm3dl_native_pica_frontend)
-# deko3d: GLSL 4.3 dos 4 programas paramétricos (uber) para o deko3d.pack
+# deko3d: GLSL 4.3 of the 4 parametric (uber) programs for the deko3d.pack
 # (tools/sm3dl/deko3d_shader_pack.py --glsl).
 add_executable(sm3dl_deko3d_register_glsl_dump EXCLUDE_FROM_ALL
     tools/sm3dl/deko3d_register_glsl_dump.cpp

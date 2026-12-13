@@ -1,8 +1,8 @@
-# Converte os materiais de todos os CMB do romfs em registradores do PICA
-# (TEV, buffer, texturas, alpha test) no formato de entrada de
-# sm3dl_deko3d_register_glsl_dump: "<id> <reg>=<valor> ...", um por material único.
+# Converts the materials of all CMB in the romfs into PICA registers
+# (TEV, buffer, textures, alpha test) in the input format of
+# sm3dl_deko3d_register_glsl_dump: "<id> <reg>=<value> ...", one per unique material.
 #
-#   python3 tools/sm3dl/cmb_tev_registers.py <pasta-romfs-extraida> <saida.txt>
+#   python3 tools/sm3dl/cmb_tev_registers.py <extracted-romfs-folder> <output.txt>
 import os
 import struct
 import sys
@@ -70,7 +70,7 @@ def scan(d: bytes, out: dict[tuple, dict[int, int]], lit: set[tuple], errors: li
                     try:
                         regs = material_registers(c, mats + 0xC + m * 0x15C, combs)
                     except KeyError as missing:
-                        errors.append(f'{name}: enum desconhecido 0x{missing.args[0]:x}')
+                        errors.append(f'{name}: unknown enum 0x{missing.args[0]:x}')
                         continue
                     key = tuple(sorted(regs.items()))
                     out.setdefault(key, regs)
@@ -91,13 +91,13 @@ def main() -> int:
             if name.endswith(('.zar', '.zsi', '.gar', '.cmb')):
                 with open(os.path.join(directory, name), 'rb') as f:
                     scan(f.read(), unique, lit, errors, name)
-    # <saida>.luz: ids dos materiais com luz de fragmento ligada em algum CMB.
+    # <output>.luz: ids of the materials with fragment lighting on in some CMB.
     with open(output, 'w') as f, open(output + '.luz', 'w') as luz:
         for index, (key, regs) in enumerate(unique.items()):
             f.write(f'm{index:04d} ' + ' '.join(f'{r:x}={v:x}' for r, v in sorted(regs.items())) + '\n')
             if key in lit:
                 luz.write(f'm{index:04d}\n')
-    print(f'{len(unique)} materiais únicos ({len(lit)} com luz de fragmento), {len(errors)} com enum desconhecido')
+    print(f'{len(unique)} unique materials ({len(lit)} with fragment lighting), {len(errors)} with unknown enum')
     for line in sorted(set(errors))[:10]:
         print(' ', line)
     return 0

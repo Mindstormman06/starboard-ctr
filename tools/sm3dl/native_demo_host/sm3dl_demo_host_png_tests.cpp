@@ -1,9 +1,9 @@
-// Captura PNG do quadro apresentado (--screenshot quadro.png).
+// PNG capture of the presented frame (--screenshot frame.png).
 //
-// O host só gravava BMP (RGBA5551 nas capturas determinísticas). Para ver a
-// primeira imagem de outro título (Super Mario 3D Land) o executável com
-// janela grava PNG RGB de 8 bits sem dependência externa; este teste
-// decodifica o PNG gerado (zlib "stored", CRC e Adler-32) e compara os pixels.
+// The host only wrote BMP (RGBA5551 in the deterministic captures). To view the
+// first image of another title (Super Mario 3D Land) the windowed executable
+// writes 8-bit RGB PNG with no external dependency; this test decodes
+// the generated PNG (zlib "stored", CRC and Adler-32) and compares the pixels.
 #include "sm3dl_demo_host_io.h"
 
 #include <cstdint>
@@ -40,7 +40,7 @@ void TestRoundTrip(uint32_t width, uint32_t height) {
     const auto png = EncodePngFromRgb8(width, height, rgb);
     Require(png.size() > 8 && png[0] == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G',
             "PNG signature");
-    // Percorre os chunks e confere o CRC de cada um.
+    // Walks the chunks and checks the CRC of each one.
     std::vector<uint8_t> zlib;
     size_t offset = 8;
     bool header = false, end = false;
@@ -61,7 +61,7 @@ void TestRoundTrip(uint32_t width, uint32_t height) {
         offset += 12u + length;
     }
     Require(header && end && offset == png.size(), "IHDR/IEND");
-    // zlib: blocos stored.
+    // zlib: stored blocks.
     Require(zlib.size() >= 6 && zlib[0] == 0x78 && ((zlib[0] << 8) | zlib[1]) % 31 == 0, "zlib header");
     std::vector<uint8_t> raw;
     size_t at = 2;
@@ -93,7 +93,7 @@ void TestRoundTrip(uint32_t width, uint32_t height) {
 
 int main() {
     TestRoundTrip(3, 2);
-    // Mais de 65535 bytes crus: vários blocos stored.
+    // More than 65535 raw bytes: several stored blocks.
     TestRoundTrip(400, 240);
     Require(EncodePngFromRgb8(0, 0, {}).empty(), "empty image must not encode");
     Require(ScreenshotPathIsPng("a/quadro.PNG") && !ScreenshotPathIsPng("a/quadro.bmp"),

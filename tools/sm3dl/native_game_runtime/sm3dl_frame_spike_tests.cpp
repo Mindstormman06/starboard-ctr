@@ -249,7 +249,7 @@ CadenceSim::Result RunDrift(bool pacerVsync, uint32_t framesInFlight) {
 
 void TestDriftDisappearsWithVsyncPacer(bool report) {
   if (report)
-    std::printf("deriva 60 s (display 0,2%% mais lento, swapchain 3, cabe no orçamento)\n");
+    std::printf("drift 60 s (display 0.2%% slower, swapchain 3, fits in the budget)\n");
   for (const uint32_t inFlight : {1U, 2U}) {
     const auto cpu = RunDrift(false, inFlight);
     const auto vsync = RunDrift(true, inFlight);

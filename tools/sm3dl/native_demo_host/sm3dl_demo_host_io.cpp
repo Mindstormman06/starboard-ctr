@@ -91,7 +91,7 @@ std::vector<uint8_t> EncodePngFromRgb8(uint32_t width, uint32_t height, const st
     if (width == 0 || height == 0 || rgb.size() < static_cast<size_t>(width) * height * 3u) {
         return png;
     }
-    // Dados crus: cada linha com o filtro 0 (None) na frente.
+    // Raw data: each row with filter 0 (None) in front.
     std::vector<uint8_t> raw;
     raw.reserve((static_cast<size_t>(width) * 3u + 1u) * height);
     for (uint32_t y = 0; y < height; ++y) {
@@ -99,7 +99,7 @@ std::vector<uint8_t> EncodePngFromRgb8(uint32_t width, uint32_t height, const st
         const auto* row = rgb.data() + static_cast<size_t>(y) * width * 3u;
         raw.insert(raw.end(), row, row + static_cast<size_t>(width) * 3u);
     }
-    // zlib: cabeçalho, blocos stored de até 65535 bytes, Adler-32.
+    // zlib: header, stored blocks of up to 65535 bytes, Adler-32.
     std::vector<uint8_t> zlib{0x78, 0x01};
     size_t offset = 0;
     do {
@@ -126,7 +126,7 @@ std::vector<uint8_t> EncodePngFromRgb8(uint32_t width, uint32_t height, const st
     std::vector<uint8_t> header;
     AppendBe32(header, width);
     AppendBe32(header, height);
-    header.insert(header.end(), {8, 2, 0, 0, 0}); // 8 bits, RGB, deflate, filtro 0, sem entrelaçar
+    header.insert(header.end(), {8, 2, 0, 0, 0}); // 8 bits, RGB, deflate, filter 0, no interlace
     AppendPngChunk(png, "IHDR", header);
     AppendPngChunk(png, "IDAT", zlib);
     AppendPngChunk(png, "IEND", {});

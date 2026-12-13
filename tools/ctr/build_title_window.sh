@@ -119,6 +119,6 @@ SM3DL_SHADER_PREPARATION=${SM3DL_SHADER_PREPARATION:-sync} \
   > "$RUN_DIR/stdout.log" 2> "$RUN_DIR/stderr.log"
 STATUS=$?
 set -e
-echo "saída $STATUS; stderr: $RUN_DIR/stderr.log"
-ls -1 "$SHOTS"/*.png 2>/dev/null || echo "nenhuma captura gravada"
+echo "exit $STATUS; stderr: $RUN_DIR/stderr.log"
+ls -1 "$SHOTS"/*.png 2>/dev/null || echo "no screenshot written"
 exit "$STATUS"

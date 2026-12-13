@@ -148,8 +148,8 @@ void RegisterCurrentThread(SwitchThreadRole role) {
             svcSetThreadCoreMask(self, planPlacement.IdealCore, planPlacement.CoreMask);
         }
     }
-    // Slot do watchdog de travamento (sm3dl_hang_watchdog.h) para os papéis
-    // que ele acompanha.
+    // Hang watchdog slot (sm3dl_hang_watchdog.h) for the roles
+    // that it tracks.
     switch (role) {
     case SwitchThreadRole::Game: HangWatch::Bind(HangWatch::Thread::Game, self); break;
     case SwitchThreadRole::Render: HangWatch::Bind(HangWatch::Thread::Render, self); break;

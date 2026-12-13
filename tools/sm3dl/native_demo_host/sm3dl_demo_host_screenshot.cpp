@@ -58,8 +58,8 @@ void MaybeWriteFramebufferScreenshot(const Args& args, Fast::GfxRenderingAPI& ap
         : args.ScreenshotSequence ? ScreenshotSequenceFramePath(args.ScreenshotPath, frameCount) : args.ScreenshotPath;
     // Forced (developer lab) captures keep the full 8-bit precision; the
     // deterministic captures keep their RGBA5551 baseline.
-    // Um caminho .png (--screenshot quadro.png) grava PNG RGB de 8 bits; o
-    // .bmp de sempre segue igual (RGBA5551, ou RGB8 nas forçadas).
+    // A .png path (--screenshot frame.png) writes 8-bit RGB PNG; the
+    // usual .bmp stays the same (RGBA5551, or RGB8 for forced ones).
     const bool png = ScreenshotPathIsPng(screenshotPath);
     std::vector<uint8_t> rgb(forced || png ? static_cast<size_t>(width) * height * 3u : 0U);
     if (png && api.ReadFramebufferRgb8ToCPU(width, height, rgb.data())) {
