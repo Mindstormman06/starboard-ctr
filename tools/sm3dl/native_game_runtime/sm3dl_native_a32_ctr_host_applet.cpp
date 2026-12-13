@@ -29,9 +29,12 @@ constexpr uint32_t kAptMiiSelectorEd1 = 0x202U;
 constexpr uint32_t kAptMiiSelectorEd2 = 0x402U;
 // SoftwareKeyboardConfig (applets/swkbd.h, libctru SwkbdState): 0x400 bytes.
 constexpr uint32_t kSwkbdConfigSize = 0x400U;
+constexpr size_t kSwkbdType = 0x00U;
 constexpr size_t kSwkbdButtonsMinusOne = 0x04U;
+constexpr size_t kSwkbdValidInput = 0x08U;
 constexpr size_t kSwkbdFilterFlags = 0x18U;
 constexpr size_t kSwkbdMaxTextLength = 0x20U;
+constexpr size_t kSwkbdVersion = 0x134U;
 constexpr size_t kSwkbdReturnCode = 0x138U;
 constexpr size_t kSwkbdTextOffset = 0x144U;
 constexpr size_t kSwkbdTextLength = 0x148U;
@@ -398,6 +401,18 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
                 event.Name += ":StartLibraryApplet" + id + ":SoftwareKeyboard:unwritable-text";
                 return std::nullopt;
             }
+            // One line per launch: what the title asked for and what it gets
+            // back (the HLE keyboard answers at once with the username).
+            std::fprintf(stderr,
+                         "[ctr-host] software keyboard 0x%03x: type=%u buttons=%u valid_input=%u "
+                         "filter_flags=0x%x max_text_length=%u shared_memory=0x%08x+0x%x "
+                         "version=0x%x -> return_code=%d text_length=%u\n",
+                         appletId, ReadLe32(config, kSwkbdType), ReadLe32(config, kSwkbdButtonsMinusOne) + 1U,
+                         ReadLe32(config, kSwkbdValidInput), ReadLe32(config, kSwkbdFilterFlags),
+                         config[kSwkbdMaxTextLength] | (config[kSwkbdMaxTextLength + 1U] << 8U), textAddress,
+                         static_cast<uint32_t>(record->Object->FileSize), ReadLe32(config, kSwkbdVersion),
+                         static_cast<int32_t>(ReadLe32(config, kSwkbdReturnCode)),
+                         config[kSwkbdTextLength] | (config[kSwkbdTextLength + 1U] << 8U));
             const uint32_t parent = slot.Parent;
             if ((ReadLe32(config, kSwkbdFilterFlags) & kSwkbdFilterCallback) != 0U) {
                 // The application checks the text in its callback first.
