@@ -1985,6 +1985,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
                : static_cast<int64_t>(static_cast<uint64_t>(state.r[0]) |
                                       (static_cast<uint64_t>(state.r[4]) << 32U));
     if (handleCount > 0x40U) {
+        event.Name += ":count=" + std::to_string(handleCount);
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Wait};
     }
@@ -1997,6 +1998,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
             handle = state.r[0];
         } else if (!memory.Read32(handlesAddress + index * sizeof(uint32_t),
                                   &handle)) {
+            event.Name += detail + ":handle list not readable";
             mSvcEvents.push_back(std::move(event));
             return {NativeA32HostAction::Wait};
         }
@@ -2007,6 +2009,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
         detail += type.value_or("invalid");
         const auto* record = LookupHandle(handle);
         if (record == nullptr) {
+            // The fault line names the handle: often 0 from the zeroed reply
+            // of a service without HLE that should have returned an event.
+            event.Name += detail;
             mSvcEvents.push_back(std::move(event));
             return {NativeA32HostAction::Wait};
         }
@@ -2313,6 +2318,12 @@ void NativeA32CtrHostServices::ExpireSynchronizationTimeouts() {
     }
 }
 
+bool IsStubEventHandleCommand(std::string_view service, uint32_t command) noexcept {
+    if (service.starts_with("stub:")) service.remove_prefix(5U);
+    // cecd GetCecInfoEventHandle and GetChangeStateEventHandle (Azahar cecd.cpp).
+    return (service == "cecd:u" || service == "cecd:s") && (command == 0x000FU || command == 0x0010U);
+}
+
 NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::string& sessionType, uint32_t commandBuffer,
@@ -2331,6 +2342,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
     const uint32_t translateWords = header & 0x3FU;
     const std::string key = service + ":" + std::to_string(command);
     const uint64_t count = ++mStubServiceCallCounts[key];
+    // Event-handle getters: the zeroed reply would give the guest handle 0,
+    // which its next wait rejects (Mario Kart 7 waits on the cecd:u event in a
+    // worker thread). These answer with an event that is never signaled, as
+    // Azahar's cecd.cpp does while no StreetPass data arrives.
+    const bool eventGetter = IsStubEventHandleCommand(service, command);
     if (count <= 4U || (count & (count - 1U)) == 0U) {
         std::ostringstream line;
         line << "[ctr-host] IPC without HLE: service=\"" << service
@@ -2348,16 +2364,25 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
             line << (word == 0U ? "" : ",") << "0x" << std::hex << value
                  << std::dec;
         }
-        line << "] -> stub: success";
+        line << (eventGetter ? "] -> stub: success with an event that is never signaled"
+                             : "] -> stub: success");
         std::fprintf(stderr, "%s\n", line.str().c_str());
     }
-    bool written = memory.Write32(commandBuffer, (command << 16U) | 0x40U) &&
+    bool written = memory.Write32(commandBuffer, (command << 16U) | (eventGetter ? 0x42U : 0x40U)) &&
                    memory.Write32(commandBuffer + 4U, kResultSuccess);
     for (uint32_t word = 2U; written && word < 16U; ++word) {
         written = memory.Write32(commandBuffer + word * 4U, 0U);
     }
     event.Name += ":stub:cmd=0x";
     AppendHex8(event.Name, command);
+    if (written && eventGetter) {
+        auto object = std::make_shared<KernelObject>();
+        object->Type = "event:stub:" + service;
+        object->ResetType = 0U;
+        // Word 2 stays 0: the descriptor that copies one handle.
+        written = memory.Write32(commandBuffer + 12U, CreateHandle(object));
+        event.Name += ":event";
+    }
     if (!written) {
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Wait};

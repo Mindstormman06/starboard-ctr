@@ -772,4 +772,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     std::vector<uint32_t> mGspSyncCommandListScratch;
 };
 
+// Commands of services without HLE that return an event handle; the stub
+// session answers them with an event that is never signaled.
+bool IsStubEventHandleCommand(std::string_view service, uint32_t command) noexcept;
+
 } // namespace Sm3dlNativeGame

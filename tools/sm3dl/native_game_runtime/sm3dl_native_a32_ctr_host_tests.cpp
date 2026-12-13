@@ -1079,6 +1079,59 @@ void TestUnknownServicesAreLoggedStubs() {
                 memory.Read32(0x1FF82080, &header) && header == 0x00090040,
             "srv:Subscribe was not stubbed");
 
+    // cecd:u event-handle getters return an event that is never signaled,
+    // not the handle 0 of the zeroed stub reply (Mario Kart 7 waits on it).
+    uint32_t cecd = 0;
+    CaptureStderr([&] { GetServiceHandle(guest, srv, "cecd:u", &cecd); });
+    Require(cecd != 0, "cecd:u was not opened");
+    std::vector<uint32_t> cecdEvents;
+    for (const uint32_t command : {0x000FU, 0x0010U}) {
+        Require(memory.Write32(0x1FF82080, command << 16U) && memory.Write32(0x1FF8208C, 0xDEADBEEFU),
+                "cannot write the cecd:u event request");
+        guest.State(0).r[0] = cecd;
+        uint32_t descriptor = 1;
+        uint32_t eventHandle = 0;
+        const std::string eventLog = CaptureStderr([&] { stubbed = guest.Svc(0, 0x32); });
+        Require(stubbed == NativeA32HostAction::Resume && memory.Read32(0x1FF82080, &header) &&
+                    header == ((command << 16U) | 0x42U) && memory.Read32(0x1FF82084, &result) &&
+                    result == 0 && memory.Read32(0x1FF82088, &descriptor) && descriptor == 0 &&
+                    memory.Read32(0x1FF8208C, &eventHandle) && eventHandle != 0 &&
+                    eventHandle != 0xDEADBEEFU &&
+                    host.SvcEvents().back().Name.ends_with(":event"),
+                "a cecd:u event-handle getter did not return an event handle");
+#if !defined(_WIN32)
+        Require(eventLog.find("-> stub: success with an event that is never signaled") != std::string::npos,
+                "the cecd:u stub line does not say it returned an event: " + eventLog);
+#endif
+        cecdEvents.push_back(eventHandle);
+    }
+    // Threads 0 and 2 park on the two events: valid, and never signaled.
+    for (const uint32_t thread : {0U, 2U}) {
+        Require(guest.Wait1(thread, cecdEvents[thread == 0U ? 0U : 1U], -1) == NativeA32HostAction::Wait &&
+                    host.SvcEvents().back().Handled &&
+                    host.SvcEvents().back().Name.find("=event:stub:stub:cecd:u") != std::string::npos,
+                "the cecd:u event was not a waitable, unsignaled event");
+    }
+    // A wait on an invalid handle still stops the guest, and its fault line
+    // names every handle of the list.
+    Require(memory.Write32(0x1FF82100, cecd) && memory.Write32(0x1FF82104, 0U),
+            "cannot write the WaitSynchronizationN handle list");
+    auto& waiter = guest.State(1);
+    waiter.r[1] = 0x1FF82100;
+    waiter.r[2] = 2;
+    waiter.r[3] = 0;
+    waiter.r[0] = 0xFFFFFFFFU;
+    waiter.r[4] = 0xFFFFFFFFU;
+    char cecdHex[9];
+    std::snprintf(cecdHex, sizeof(cecdHex), "%08x", cecd);
+    NativeA32HostAction invalidWait{};
+    CaptureStderr([&] { invalidWait = guest.Svc(1, 0x25); });
+    Require(invalidWait == NativeA32HostAction::Fault &&
+                host.SvcEvents().back().Name.find(
+                    std::string("WaitSynchronizationN:any:0x") + cecdHex + "=client_session:stub:cecd:u,0x00000000=invalid") !=
+                    std::string::npos,
+            "the failed wait does not name its handles: " + host.SvcEvents().back().Name);
+
     // Perfil SM3DL: serviço desconhecido continua falha nomeada.
     NativeA32CtrHostServices strictHost(MakeConfig());
     NativeA32Process strictProcess(registry, strictHost);
