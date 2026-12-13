@@ -2035,6 +2035,23 @@ std::optional<PlaceView> InvertPlaceView(const VisualViewRows& v) {
     view.Translation = {v[0][3], v[1][3], v[2][3]};
     return view;
 }
+// rows: a 3x4 matrix [L | t] already in world space (identity view).
+bool MatrixPlaceWorld(const std::array<float, 4>* rows, DrawPlace& place) noexcept {
+    float norm = 0.0F;
+    for (size_t row = 0; row < 3U; ++row) {
+        const float tx = rows[row][3];
+        if (!PlainFloat(tx)) return false;
+        place.Translation[row] = tx;
+        for (size_t column = 0; column < 3U; ++column) {
+            const float value = rows[row][column];
+            if (!PlainFloat(value)) return false;
+            place.Linear[row * 3U + column] = value;
+            norm += value * value;
+        }
+    }
+    place.LinearNorm = std::sqrt(norm);
+    return PlainFloat(place.LinearNorm);
+}
 // rows: a 3x4 matrix [L | t].
 bool MatrixPlace(const std::array<float, 4>* rows, const PlaceView& view, DrawPlace& place) {
     for (int row = 0; row < 3; ++row)
@@ -2158,31 +2175,36 @@ DrawUniformReads UniformReadsByDraw(const Sm3dlPicaVulkanDrawPlan& draw) {
         uint32_t Booleans;
         DrawUniformReads Reads;
     };
+    struct L1Slot {
+        const std::vector<uint32_t>* Words = nullptr;
+        uint32_t MainOffset = 0U;
+        uint32_t Booleans = 0U;
+        DrawUniformReads Reads{};
+    };
     static thread_local std::vector<Entry> memo;
-    static thread_local const std::vector<uint32_t>* lastWords = nullptr;
-    static thread_local uint32_t lastMainOffset = 0U;
-    static thread_local uint32_t lastBooleans = 0U;
-    static thread_local DrawUniformReads lastReads{};
+    static thread_local std::array<L1Slot, 16> l1{};
     const auto* wordsPtr = program->ProgramWords.get();
     const uint32_t mainOffset = program->MainOffset;
     const uint32_t booleans = draw.VertexShader.Uniforms.BooleanMask;
-    if (lastWords == wordsPtr && lastMainOffset == mainOffset &&
-        lastBooleans == booleans) [[likely]] {
-        return lastReads;
+    const size_t l1Idx =
+        ((reinterpret_cast<uintptr_t>(wordsPtr) >> 4U) ^
+         (static_cast<uintptr_t>(mainOffset) * 31U) ^
+         static_cast<uintptr_t>(booleans)) & 15U;
+    auto& slot = l1[l1Idx];
+    if (slot.Words == wordsPtr && slot.MainOffset == mainOffset &&
+        slot.Booleans == booleans) [[likely]] {
+        return slot.Reads;
     }
     for (const auto& entry : memo) {
         if (entry.Words.get() == wordsPtr && entry.MainOffset == mainOffset &&
             entry.Booleans == booleans) {
-            lastWords = wordsPtr;
-            lastMainOffset = mainOffset;
-            lastBooleans = booleans;
-            lastReads = entry.Reads;
+            slot = {wordsPtr, mainOffset, booleans, entry.Reads};
             return entry.Reads;
         }
     }
     if (memo.size() >= 96U) {
         memo.clear();
-        lastWords = nullptr;
+        l1 = {};
     }
     DrawUniformReads reads{};
     static thread_local std::vector<uint8_t> visited;
@@ -2191,10 +2213,7 @@ DrawUniformReads UniformReadsByDraw(const Sm3dlPicaVulkanDrawPlan& draw) {
     WalkProgramRows(*program->ProgramWords, mainOffset, program->ProgramWords->size(), booleans, visited,
                     reads, ended, 0);
     memo.push_back({program->ProgramWords, mainOffset, booleans, reads});
-    lastWords = wordsPtr;
-    lastMainOffset = mainOffset;
-    lastBooleans = booleans;
-    lastReads = reads;
+    slot = {wordsPtr, mainOffset, booleans, reads};
     return reads;
 }
 
@@ -2277,7 +2296,6 @@ PlaceMove MeasurePairMove(const Sm3dlPicaVulkanDrawPlan& before, const Sm3dlPica
     const RowMask read = RowsReadByDraw(after);
     if (read[0] == 0U && read[1] == 0U) return move;
     const auto reads = [&](size_t row) { return ((read[row >> 6U] >> (row & 63U)) & 1U) != 0U; };
-    const PlaceView worldRows;
     for (size_t row = 0; row < kRows;) {
         if (!changed(row)) {
             ++row;
@@ -2297,8 +2315,11 @@ PlaceMove MeasurePairMove(const Sm3dlPicaVulkanDrawPlan& before, const Sm3dlPica
             for (size_t reading = 0; reading < 2U; ++reading) {
                 DrawPlace from;
                 DrawPlace to;
-                if (MatrixPlace(&a[start], reading == 1U ? *previousView : worldRows, from) &&
-                    MatrixPlace(&b[start], reading == 1U ? *currentView : worldRows, to)) {
+                const bool ok = reading == 0U
+                                    ? (MatrixPlaceWorld(&a[start], from) && MatrixPlaceWorld(&b[start], to))
+                                    : (MatrixPlace(&a[start], *previousView, from) &&
+                                       MatrixPlace(&b[start], *currentView, to));
+                if (ok) {
                     const float value = PlaceCost(from, to);
                     if (value < cost) {
                         cost = value;
@@ -2528,21 +2549,32 @@ bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisua
     const PlaceView& currentView = *views.CurrentPlace;
 
     static thread_local PlacePairingScratch scratch;
-    const PlaceView worldRows;
-    for (size_t reading = 0; reading < 2U; ++reading) {
-        scratch.Previous[reading].resize(previousCount);
-        scratch.Current[reading].resize(currentCount);
-        for (size_t n = 0; n < previousCount; ++n) {
-            if (!MatrixPlace(&previousDraws[previousIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
-                             reading == 1U ? previousView : worldRows, scratch.Previous[reading][n])) {
-                return false;
-            }
+    scratch.Previous[0].resize(previousCount);
+    scratch.Current[0].resize(currentCount);
+    for (size_t n = 0; n < previousCount; ++n) {
+        if (!MatrixPlaceWorld(&previousDraws[previousIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
+                              scratch.Previous[0][n])) {
+            return false;
         }
-        for (size_t n = 0; n < currentCount; ++n) {
-            if (!MatrixPlace(&currentDraws[currentIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
-                             reading == 1U ? currentView : worldRows, scratch.Current[reading][n])) {
-                return false;
-            }
+    }
+    for (size_t n = 0; n < currentCount; ++n) {
+        if (!MatrixPlaceWorld(&currentDraws[currentIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
+                              scratch.Current[0][n])) {
+            return false;
+        }
+    }
+    scratch.Previous[1].resize(previousCount);
+    scratch.Current[1].resize(currentCount);
+    for (size_t n = 0; n < previousCount; ++n) {
+        if (!MatrixPlace(&previousDraws[previousIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
+                         previousView, scratch.Previous[1][n])) {
+            return false;
+        }
+    }
+    for (size_t n = 0; n < currentCount; ++n) {
+        if (!MatrixPlace(&currentDraws[currentIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
+                         currentView, scratch.Current[1][n])) {
+            return false;
         }
     }
     ++gPlacePairingStats.Groups;

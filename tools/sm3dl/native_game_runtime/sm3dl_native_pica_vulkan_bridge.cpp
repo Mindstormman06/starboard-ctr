@@ -284,7 +284,7 @@ struct PackedFragmentSlot {
 struct PackedUniformScratch {
     alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
         Vertex{};
-    std::array<PackedFragmentSlot, 64U> FragmentSlots{};
+    std::array<PackedFragmentSlot, 128U> FragmentSlots{};
     uint64_t FragmentScratchTag = NextFragmentScratchTag();
     uint64_t NextFragmentGeneration = 1U;
     std::array<Sm3dl::Renderer::PicaVertexBindingView, 16> Bindings{};
@@ -396,10 +396,61 @@ bool WithSm3dlPicaVulkanDrawView(
     std::span<const uint8_t> fragmentUniforms;
     uint64_t fragmentUniformGeneration = 0U;
     if (needFragmentUniforms) {
-        const uint64_t slotKey =
-            fragmentUniformState.ProgramRevision ^
-            (fragmentUniformState.LightingRevision * 0x9E3779B97F4A7C15ULL);
-        constexpr size_t fragmentSlotMask = 63U;
+        // Mix the fast-varying material header (TEV constants, combiner color,
+        // alpha ref, fragment control, fog color, depth/LUT ids) into the slot
+        // index so alternating materials sharing the same ProgramRevision and
+        // LightingRevision land in distinct slots and preserve their Generation
+        // for O(1) backend fast-path reuse.
+        auto mix64 = [](uint64_t h, uint64_t v) noexcept {
+            h ^= v * 0x9E3779B97F4A7C15ULL;
+            return (h << 27U) | (h >> 37U);
+        };
+        uint64_t slotKey = fragmentUniformState.ProgramRevision;
+        slotKey = mix64(slotKey, fragmentUniformState.LightingRevision);
+        slotKey = mix64(slotKey, fragmentUniformState.FogLut.MutationIdentity());
+        slotKey = mix64(slotKey, fragmentUniformState.ProcTexProgram.Lut.MutationIdentity());
+        static_assert(sizeof(fragmentUniformState.TevConstants) +
+                          sizeof(fragmentUniformState.CombinerBufferColor) +
+                          sizeof(fragmentUniformState.AlphaReference) ==
+                      116U);
+        const auto* tevBytes =
+            reinterpret_cast<const uint8_t*>(&fragmentUniformState.TevConstants);
+        uint64_t tevFold0 = 0U;
+        uint64_t tevFold1 = 0U;
+        for (size_t off = 0U; off < 112U; off += 16U) {
+            uint64_t w0 = 0U;
+            uint64_t w1 = 0U;
+            std::memcpy(&w0, tevBytes + off, 8U);
+            std::memcpy(&w1, tevBytes + off + 8U, 8U);
+            tevFold0 = mix64(tevFold0, w0);
+            tevFold1 = mix64(tevFold1, w1);
+        }
+        uint32_t alphaBits = 0U;
+        std::memcpy(&alphaBits, &fragmentUniformState.AlphaReference, 4U);
+        uint64_t ctrl0 = 0U;
+        uint64_t ctrl1 = 0U;
+        std::memcpy(&ctrl0, fragmentUniformState.FragmentControl.data(), 8U);
+        std::memcpy(&ctrl1, fragmentUniformState.FragmentControl.data() + 2U, 8U);
+        uint64_t fog0 = 0U;
+        uint64_t fog1 = 0U;
+        std::memcpy(&fog0, fragmentUniformState.FogColor.data(), 8U);
+        std::memcpy(&fog1, fragmentUniformState.FogColor.data() + 2U, 8U);
+        uint32_t depthRangeBits = 0U;
+        uint32_t nearPlaneBits = 0U;
+        std::memcpy(&depthRangeBits, &viewport.DepthRange, 4U);
+        std::memcpy(&nearPlaneBits, &viewport.NearPlane, 4U);
+        const uint64_t vpWord =
+            (static_cast<uint64_t>(depthRangeBits) |
+             (static_cast<uint64_t>(nearPlaneBits) << 32U)) ^
+            (viewport.ZBuffering ? 0ULL : 1ULL);
+        slotKey ^= tevFold0 ^ (tevFold1 * 0xBF58476D1CE4E5B9ULL);
+        slotKey = mix64(slotKey, ctrl0 ^ (ctrl1 * 0x94D049BB133111EBULL));
+        slotKey = mix64(slotKey, fog0 ^ fog1 ^ (static_cast<uint64_t>(alphaBits) << 17U));
+        slotKey = mix64(slotKey, vpWord);
+        slotKey ^= slotKey >> 33U;
+        slotKey *= 0xFF51AFD7ED558CCDULL;
+        slotKey ^= slotKey >> 33U;
+        constexpr size_t fragmentSlotMask = 127U;
         auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
         uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
         const bool slotChanged = PackFragmentUniformsInto(
