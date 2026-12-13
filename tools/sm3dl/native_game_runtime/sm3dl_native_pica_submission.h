@@ -33,6 +33,11 @@ inline uint64_t HashSm3dlPicaSnapshot(std::span<const uint8_t> bytes) {
 
 class NativeA32Memory;
 
+// FCRAM and the linear window it is seen through (Old 3DS, 128 MiB).
+inline constexpr uint32_t kPicaFcramPhysicalAddress = 0x20000000U;
+inline constexpr uint32_t kPicaLinearWindowGuestAddress = 0x14000000U;
+inline constexpr size_t kPicaLinearWindowSize = 0x08000000U;
+
 struct Sm3dlPicaPhysicalMemoryRegion {
     uint32_t PhysicalBaseAddress = 0;
     uint32_t GuestBaseAddress = 0;

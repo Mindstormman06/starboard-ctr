@@ -453,6 +453,34 @@ int main() {
                     unmappedQueue.InvalidTexturesDisabled() == 1U,
                 "a texture outside mapped guest memory is drawn as a disabled unit");
     }
+    // The shared font past the heap: physical 0x24000000 + n is guest
+    // 0x18000000 + n (FCRAM's linear window), where APT:GetSharedFont maps it.
+    {
+        Require(memory.MapRegion({"shared_font", 0x18000000U, 0x1000U, true, false, {}},
+                                 &error),
+                error);
+        Require(memory.WriteBytes(0x18000000U, texture), "cannot write shared font texels");
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView fontMemory(
+            memory, {{0x20000000U, 0x14000000U, 0x2000U}});
+        Require(fontMemory.Translate(0x24000010U, 16U) == std::optional<uint32_t>(0x18000010U) &&
+                    !fontMemory.Translate(0x20100000U, 16U).has_value() &&
+                    !fontMemory.Translate(0x27FFF000U, 0x2000U).has_value(),
+                "FCRAM's linear window does not reach the shared font");
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue fontQueue(std::move(fontMemory), true);
+        auto fontPacket = packet;
+        fontPacket.Registers[0x085] = 0x24000000U >> 3U;
+        Require(fontQueue.SubmitDrawPacket(fontPacket, &error), error);
+        const auto& fontDraw = fontQueue.PendingDraws().front();
+        Require(fontDraw.State.Textures[0].Enabled && fontQueue.InvalidTexturesDisabled() == 0U &&
+                    fontDraw.Resources.back().Kind ==
+                        Sm3dlNativeGame::Sm3dlPicaResourceKind::Texture,
+                "a texture in the shared font (physical 0x24000000) was not captured");
+        // A heap seen elsewhere (not at 0x14000000) keeps its own size.
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView otherBase(
+            memory, {{0x20000000U, 0x30000000U, 0x2000U}});
+        Require(!otherBase.Translate(0x24000000U, 16U).has_value(),
+                "a heap not at 0x14000000 was widened to the linear window");
+    }
 
     const auto hashBytes = [](std::span<const uint8_t> bytes) {
         uint64_t hash = 1469598103934665603ULL;

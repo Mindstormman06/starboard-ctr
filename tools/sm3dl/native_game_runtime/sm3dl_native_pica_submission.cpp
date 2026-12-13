@@ -197,6 +197,18 @@ Sm3dlPicaPhysicalMemoryView::Sm3dlPicaPhysicalMemoryView(
     if (!mReadView) {
         throw std::invalid_argument("PICA memory view requires a read callback");
     }
+    // FCRAM's linear window covers all 128 MiB: physical 0x20000000 + n is
+    // guest 0x14000000 + n past the application's heap too. The shared font is
+    // there (APT:GetSharedFont maps it at 0x18000000), and a title converts its
+    // glyph sheets with that rule (Tomodachi Life samples physical 0x24005880).
+    // Translate and the reads still need the guest bytes mapped.
+    for (auto& region : mRegions) {
+        if (region.PhysicalBaseAddress == kPicaFcramPhysicalAddress &&
+            region.GuestBaseAddress == kPicaLinearWindowGuestAddress &&
+            region.Size < kPicaLinearWindowSize) {
+            region.Size = kPicaLinearWindowSize;
+        }
+    }
     mValidRegions.reserve(mRegions.size());
     for (const auto& region : mRegions) {
         if (RangeFits(region.PhysicalBaseAddress, region.Size) &&
