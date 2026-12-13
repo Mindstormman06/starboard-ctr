@@ -1390,6 +1390,33 @@ void TestThumbInterworking(bool armBlocks) {
            "Thumb SVC resumes at the next halfword with the host's result");
 }
 
+// A dispatch fault reports the words at the top of the faulting thread's
+// stack: Thumb code pushes a word and stops at an undefined instruction.
+void TestFaultReportsGuestStack() {
+    const sm3dl::recomp::a32::Registry emptyRegistry{};
+    TestHostServices services;
+    Sm3dlNativeGame::NativeA32Process process(emptyRegistry, services);
+    constexpr uint32_t kThumb = 0x00003000U;
+    const std::array<uint8_t, 8> thumb{
+        0x5A, 0x20, // movs r0, #0x5A
+        0x01, 0xB4, // push {r0}
+        0x00, 0xDE, // udf #0
+        0x00, 0x00,
+    };
+    std::string error;
+    Expect(process.MapRegion({"thumb", kThumb, thumb.size(), false, true, thumb}, &error) &&
+               process.MapRegion({"data", kData, 0x100U, true, false, {}}, &error),
+           "map the stack-report regions");
+    Expect(process.CreatePrimaryThread(
+               {kThumb | 1U, kStack, 0x1000U, kTls, 0x100U, 0, 0U, 0x10U, 0x03C00000U}, &error),
+           "create the stack-report thread");
+    const auto run = process.Run();
+    if (run.Kind != Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted ||
+        run.Error.find(" stack=0000005A") == std::string::npos) {
+        throw std::runtime_error("a dispatch fault reports the pushed word at the top of the stack: " + run.Error);
+    }
+}
+
 void TestFallbackBoundary() {
     const sm3dl::recomp::a32::Registry emptyRegistry{};
     TestHostServices services;
@@ -2209,6 +2236,7 @@ int main(int argc, char** argv) {
     TestPrioritySchedulerAndTls();
         TestProcessStateRoundTrip();
         TestThumbInterworking(true);
+        TestFaultReportsGuestStack();
         TestFallbackBoundary();
         TestBlockEntryCallback();
         TestBlockEntryCallbackFilter();
@@ -2221,6 +2249,7 @@ int main(int argc, char** argv) {
         // initialization does not dispatch.
         TestPrioritySchedulerAndTls(false);
         TestThumbInterworking(false);
+        TestFaultReportsGuestStack();
         std::cout << "sm3dl_native_a32_process_tests: 12 interpreter-dispatcher cases "
                      "do not apply in whole-AOT product mode\n";
 #endif

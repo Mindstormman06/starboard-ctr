@@ -16,6 +16,8 @@ namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kFallbackBoundaryDetail = 0x41333248U;
+// Guest stack words a dispatch fault reports (from SP up).
+constexpr uint32_t kFaultStackWords = 16U;
 using TimingClock = std::chrono::steady_clock;
 
 uint64_t ElapsedNanoseconds(TimingClock::time_point start) {
@@ -741,13 +743,24 @@ NativeA32ProcessRunResult NativeA32Process::Run(
                     return std::string(encoded);
                 }() +
                 " detail=" + std::to_string(exit.detail) + [&] {
-                    // Registradores da thread no fault: sem eles o pc só diz
-                    // onde, não com que objeto.
+                    // The thread's registers at the fault: without them the pc
+                    // says only where, not with which object. The words at the
+                    // top of its stack follow: a function that pushed LR names
+                    // its caller there, which finds callers that no static
+                    // reference shows (a computed Thumb function pointer).
                     const auto& guest = CurrentThreadState();
                     std::string registers = " thread=" + std::to_string(mCurrentThreadId);
                     for (size_t index = 0; index < 16U; ++index) {
                         char encoded[24]{};
                         std::snprintf(encoded, sizeof(encoded), " r%zu=%08X", index, guest.r[index]);
+                        registers += encoded;
+                    }
+                    registers += " stack=";
+                    for (uint32_t index = 0; index < kFaultStackWords; ++index) {
+                        uint32_t word = 0;
+                        if (!mMemory.Read32(guest.r[13] + index * 4U, &word)) break;
+                        char encoded[12]{};
+                        std::snprintf(encoded, sizeof(encoded), index == 0U ? "%08X" : ",%08X", word);
                         registers += encoded;
                     }
                     return registers;
