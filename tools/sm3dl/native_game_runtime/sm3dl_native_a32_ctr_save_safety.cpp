@@ -173,7 +173,7 @@ bool CopyBytes(const std::filesystem::path& source, const std::filesystem::path&
     const bool verified = ReadBytes(destination, copy) && copy.size() == bytes.size() &&
                           Checksum(copy) == Checksum(bytes);
     if (!verified) {
-        std::fprintf(stderr, "SM3DL_SAVE_COPY_MISMATCH %s -> %s (%zu de %zu bytes; cópia descartada)\n",
+        std::fprintf(stderr, "SM3DL_SAVE_COPY_MISMATCH %s -> %s (%zu of %zu bytes; copy discarded)\n",
                      source.string().c_str(), destination.string().c_str(), copy.size(), bytes.size());
         std::filesystem::remove(destination, error);
     }
@@ -312,7 +312,7 @@ void MoveAside(const std::filesystem::path& directory, const std::filesystem::pa
             std::filesystem::remove(path, moveError);
         }
         std::fprintf(stderr, "SM3DL_SAVE_RECOVERED %s %s -> %s%s\n", reason, path.string().c_str(),
-                     destination.string().c_str(), moveError ? " (FALHOU)" : "");
+                     destination.string().c_str(), moveError ? " (FAILED)" : "");
     }
 }
 
@@ -379,8 +379,8 @@ std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::pa
     if (normal == sm3dlSave || CtrPathWithin(sm3dlSave, normal) || CtrPathWithin(normal, sm3dlSave)) {
         const auto own = CtrSwitchSaveDataDirectory(false, titleId);
         std::fprintf(stderr,
-                     "SM3DL_SAVE_LAYOUT título %016llx não usa a pasta de save do SM3DL (%s); "
-                     "usando %s\n",
+                     "SM3DL_SAVE_LAYOUT title %016llx does not use the SM3DL save folder (%s); "
+                     "using %s\n",
                      static_cast<unsigned long long>(titleId.value_or(0U)), normal.string().c_str(),
                      own.string().c_str());
         return own;
@@ -617,8 +617,8 @@ bool ReplaceCtrSaveFile(const std::filesystem::path& source, const std::filesyst
             std::error_code backError;
             RenamePath(previous, destination, backError);
             std::fprintf(stderr, "SM3DL_SAVE_REPLACE_FAILED %s: %s\n", destination.string().c_str(),
-                         backError ? "versões em .sm3dl-old e .sm3dl-new até a recuperação"
-                                   : "versão anterior devolvida; a nova fica em .sm3dl-new");
+                         backError ? "versions kept in .sm3dl-old and .sm3dl-new until recovery"
+                                   : "previous version restored; the new one stays in .sm3dl-new");
             return false;
         }
         std::error_code removeError;
@@ -672,8 +672,8 @@ void CtrSaveJournal::RecoverOnce() {
         const auto target = WithoutSuffix(path, kCtrSaveJournalCommittedSuffix);
         const bool finished = ReplaceCtrSaveFile(path, target);
         if (!finished) mStranded.insert(Key(target));  // a E/S lê o .new até instalar
-        std::fprintf(stderr, "SM3DL_SAVE_RECOVERED troca interrompida de %s %s\n", target.string().c_str(),
-                     finished ? "concluída" : "FALHOU (lendo do .sm3dl-new)");
+        std::fprintf(stderr, "SM3DL_SAVE_RECOVERED interrupted replace of %s %s\n", target.string().c_str(),
+                     finished ? "finished" : "FAILED (reading from .sm3dl-new)");
     }
     // <nome>.sm3dl-old: versão anterior tirada do lugar por uma troca. Se o
     // arquivo sumiu (queda entre os dois renames, sem .new), ela volta; se o
@@ -685,12 +685,12 @@ void CtrSaveJournal::RecoverOnce() {
         if (present) std::filesystem::remove(path, fixError);
         else std::filesystem::rename(path, target, fixError);
         std::fprintf(stderr, "SM3DL_SAVE_RECOVERED %s %s%s\n", target.string().c_str(),
-                     present ? "versão anterior que sobrou removida" : "versão anterior devolvida",
-                     fixError ? " (FALHOU)" : "");
+                     present ? "leftover previous version removed" : "previous version restored",
+                     fixError ? " (FAILED)" : "");
     }
     // Temporário sem confirmação: escrita que não chegou ao Flush/Close. O
     // save continua o anterior; o temporário vai para os backups.
-    MoveAside(mDirectory, mBackupRoot, temporary, "escrita não confirmada");
+    MoveAside(mDirectory, mBackupRoot, temporary, "unconfirmed write");
 }
 
 void CtrSaveJournal::PrepareSessionBackup() {
@@ -845,7 +845,7 @@ bool CtrSaveJournal::CommitNow(const std::string& key) {
         mPending.erase(pending);
         std::error_code existsError;
         if (std::filesystem::exists(temporary, existsError))
-            MoveAside(mDirectory, mBackupRoot, {temporary}, "transação com escrita que falhou");
+            MoveAside(mDirectory, mBackupRoot, {temporary}, "transaction with a failed write");
         return false;
     }
     const auto committed = WithSuffix(file, kCtrSaveJournalCommittedSuffix);
@@ -856,7 +856,7 @@ bool CtrSaveJournal::CommitNow(const std::string& key) {
     mPending.erase(pending);
     if (!ReplaceCtrSaveFile(committed, file)) {
         mStranded.insert(key);
-        std::fprintf(stderr, "SM3DL_SAVE_COMMIT_FAILED %s (fica em %s até instalar)\n", file.string().c_str(),
+        std::fprintf(stderr, "SM3DL_SAVE_COMMIT_FAILED %s (kept in %s until it is installed)\n", file.string().c_str(),
                      committed.string().c_str());
         return false;
     }

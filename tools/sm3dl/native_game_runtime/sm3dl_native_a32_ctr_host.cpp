@@ -784,7 +784,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvc(
                 sessionType.has_value() &&
                 sessionType->starts_with("client_session:")) {
                 NativeA32CtrSvcEvent stubEvent = *event;
-                stubEvent.Name += ":sem-HLE";
+                stubEvent.Name += ":no-HLE";
                 return HandleStubServiceRequest(
                     state, memory, *sessionType, state.thread_pointer + 0x80U,
                     std::move(stubEvent));

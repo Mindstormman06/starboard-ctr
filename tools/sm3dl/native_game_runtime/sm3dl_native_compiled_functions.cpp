@@ -1084,8 +1084,8 @@ void RegisterSm3dlGuestOverrideProfileHook(
 std::string DescribeSm3dlGuestOverrides() {
 #if defined(SM3DL_GUEST_OVERRIDES)
     std::string text = Sm3dlGuestOverridesEnabled()
-        ? "# substituicoes nativas: ligadas\n"
-        : "# substituicoes nativas: desligadas (config/guest_overrides_off)\n";
+        ? "# native overrides: on\n"
+        : "# native overrides: off (config/guest_overrides_off)\n";
     const auto* table = Sm3dlGuestOverrideTable();
     for (size_t i = 0; i < Sm3dlGuestOverrideCount(); ++i) {
         char line[160];
@@ -1097,7 +1097,7 @@ std::string DescribeSm3dlGuestOverrides() {
     }
     return text;
 #else
-    return "# substituicoes nativas: nao compiladas neste build\n";
+    return "# native overrides: not compiled into this build\n";
 #endif
 }
 

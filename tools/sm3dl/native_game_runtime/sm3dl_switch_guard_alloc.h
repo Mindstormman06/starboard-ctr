@@ -8,7 +8,7 @@
 // objeto de 57 a 72 bytes que já tinha sido liberado (uso após o free), e
 // determinística.
 //
-// Dois modos (5º campo de config/guard_alloc):
+// Dois modos (5º campo de config/guard_alloc; "canary"/"page" em inglês também valem):
 //
 // "canario" (padrão): o bloco é o objeto com um cabeçalho de 384 bytes antes
 // (alocação comum, sem chamada ao kernel). No free o cabeçalho guarda uma

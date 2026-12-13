@@ -492,8 +492,8 @@ NativeA32HostResult NativeA32CtrHostServices::OpenCtrSystemArchiveRomFs(
         memory.Write32(commandBuffer + 12U, handle)) {
         if (archive->Substitute) {
             std::fprintf(stderr,
-                         "SM3DL_SYSTEM_ARCHIVE title=%016llx: fonte CHN/KOR/TWN ausente; "
-                         "servindo a substituta JPN/EUR/USA (ideogramas da região faltam)\n",
+                         "SM3DL_SYSTEM_ARCHIVE title=%016llx: no CHN/KOR/TWN font; "
+                         "serving the JPN/EUR/USA substitute (the region's ideographs are missing)\n",
                          static_cast<unsigned long long>(titleId));
         }
         event.Name += ":SystemArchive:" + std::string(archive->Name);
@@ -1418,8 +1418,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 if (const auto legacy = CtrLegacySaveFormatInfo(mConfig.SaveDataDirectory)) {
                     info = *legacy;
                     std::fprintf(stderr,
-                                 "SM3DL_FS_SAVE_ADOPTED %s sem .format: formato sintetizado "
-                                 "(%u bytes, %u pastas, %u arquivos)\n",
+                                 "SM3DL_FS_SAVE_ADOPTED %s without .format: format synthesized "
+                                 "(%u bytes, %u directories, %u files)\n",
                                  mConfig.SaveDataDirectory.string().c_str(), info[0], info[1], info[2]);
                 } else {
                     result = kFsNotFormatted;

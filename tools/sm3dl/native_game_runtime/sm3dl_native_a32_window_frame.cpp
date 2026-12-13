@@ -2220,7 +2220,7 @@ bool NativeA32WindowSession::RunFrame() {
                 .Str(" steps=").Dec(heap.Steps).Str(" host_frames=").Dec(runFrameCount);
             perf << ' ' << text.Data();
             Sm3dlNativeGame::HangWatch::ReportEvent(
-                "HEAP CORROMPIDO (varredura dos bins do malloc)", text.Data());
+                "HEAP CORRUPTED (scan of the malloc bins)", text.Data());
           }
         }
         uint64_t usedMemory = 0U;

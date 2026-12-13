@@ -1632,7 +1632,7 @@ void NativeA32WindowSession::Setup() {
       std::error_code framesInFlightError;
       if (std::filesystem::exists(titleHooks.Identity.SwitchConfigPath("frames_in_flight"),
                                   framesInFlightError)) {
-        std::fprintf(stderr, "SM3DL frames_in_flight ignorado (1 quadro em voo)\n");
+        std::fprintf(stderr, "SM3DL frames_in_flight ignored (1 frame in flight)\n");
       }
       renderStream.SetMaxFramesInFlight(1U);
     }

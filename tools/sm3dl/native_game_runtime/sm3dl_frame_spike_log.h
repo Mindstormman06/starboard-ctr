@@ -159,7 +159,7 @@ private:
 // Anel SPSC de tamanho fixo: Push só na render thread, Drain só no
 // consumidor. Cheio: descarta e conta.
 template <size_t Capacity> class FrameSpikeRing {
-  static_assert((Capacity & (Capacity - 1U)) == 0U, "potência de 2");
+  static_assert((Capacity & (Capacity - 1U)) == 0U, "power of 2");
 
 public:
   bool Push(const FrameSpikeRecord &record) {

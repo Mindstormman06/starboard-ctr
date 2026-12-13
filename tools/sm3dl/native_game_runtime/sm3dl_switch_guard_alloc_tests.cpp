@@ -34,6 +34,13 @@ void TestParse() {
             "page mode must clamp the quarantine (32768 closed pages broke audio and FS)");
     Require(ParseConfig("57 72 2000 100 pagina", config) && config.QuarantineBlocks == 2000U,
             "page mode below the clamp is kept");
+    Require(ParseConfig("57 72 32768 32768 page", config) && config.GuardMode == Mode::Page,
+            "the English word page selects page mode");
+    Require(ParseConfig("57 72 32768 32768 pagina", config) && ParseConfig("57 72 canary", config) &&
+                config.GuardMode == Mode::Canary,
+            "the English word canary selects canary mode");
+    Require(ParseConfig("57 72 canar", config) == false && ParseConfig("57 72 pages", config) == false,
+            "a mode word must match a whole word");
     Require(ParseConfig("57 72 canario", config) && config.GuardMode == Mode::Canary &&
                 config.QuarantineBlocks == 131072U,
             "mode right after the range");

@@ -275,7 +275,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             return result(kAptResultAlreadyExists, name + id + ":AlreadyExists");
         }
         if (!IsHleLibraryApplet(appletId)) {
-            return result(kAptResultAppletNotSupported, name + id + ":sem-HLE");
+            return result(kAptResultAppletNotSupported, name + id + ":no-HLE");
         }
         slot = {appletId, mAptApplicationId, true, preload, false, 0U};
         return result(kResultSuccess, name + id + ":" + LibraryAppletName(appletId));
