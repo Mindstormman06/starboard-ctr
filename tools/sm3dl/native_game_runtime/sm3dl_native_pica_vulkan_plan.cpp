@@ -61,17 +61,6 @@ size_t AlignUp(size_t value, size_t alignment) {
     return (value + alignment - 1U) & ~(alignment - 1U);
 }
 
-template <typename Submission>
-inline auto FindResource(Submission& submission, Sm3dlPicaResourceKind kind,
-                         uint8_t slot = 0) -> decltype(submission.Resources.data()) {
-    for (auto& resource : submission.Resources) {
-        if (resource.Kind == kind && resource.Slot == slot) {
-            return &resource;
-        }
-    }
-    return nullptr;
-}
-
 // The fixed binding's bytes: the (0,0,0,1) slot plus one float4 per default
 // attribute, built on the stack.
 struct FixedBindingScratch {
@@ -826,6 +815,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     uint64_t vertexShaderKey = 0;
     uint64_t canonicalVertexProgramId = 0;
     const auto& packet = submission.Packet;
+    const uint64_t regSlabId = packet.Registers.ImmutableSlabId();
     const bool useNewCaches =
         shaderCache != nullptr && Fast::PicaAbCycle::UseNewCaches();
     auto* l1 = shaderCache != nullptr ? &shaderCache->L1.Ensure() : nullptr;
@@ -834,57 +824,123 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         shaderCache->TevMode == Sm3dlPicaTevMode::Parametric;
     Sm3dlPicaVulkanCachedVertexStructuralState* vertexEntry = nullptr;
     if (shaderCache != nullptr) {
-        Sm3dlPicaVulkanVertexStructuralStateKey structuralKey(
-            kSm3dlPicaUninitialized);
         const auto& geomShader = packet.GeometryShaderView();
-        structuralKey.VertexProgramMutationIdentity =
-            packet.VertexShader.Program.MutationIdentity();
-        structuralKey.VertexSwizzleMutationIdentity =
-            packet.VertexShader.Swizzles.MutationIdentity();
-        structuralKey.GeometryProgramMutationIdentity =
-            geomShader.Program.MutationIdentity();
-        structuralKey.GeometrySwizzleMutationIdentity =
-            geomShader.Swizzles.MutationIdentity();
-        structuralKey.VertexProgramWordCount =
-            packet.VertexShader.ProgramWordCount;
-        structuralKey.VertexSwizzleWordCount =
-            packet.VertexShader.SwizzleWordCount;
-        structuralKey.GeometryProgramWordCount =
-            geomShader.ProgramWordCount;
-        structuralKey.GeometrySwizzleWordCount =
-            geomShader.SwizzleWordCount;
-        const uint32_t* page2 = packet.Registers.PageData(0x040U >> 5U);
-        std::memcpy(structuralKey.InterfaceWords.data(), page2 + (0x04FU & 31U),
-                    8U * sizeof(uint32_t));
-        const uint32_t* page21 = packet.Registers.PageData(0x2A0U >> 5U);
-        structuralKey.InterfaceWords[8] = packet.Registers[0x229U];
-        structuralKey.InterfaceWords[9] = page21[0x2B9U & 31U];
-        structuralKey.InterfaceWords[10] = page21[0x2BAU & 31U];
-        structuralKey.InterfaceWords[11] = page21[0x2BDU & 31U];
-        structuralKey.InputRegisterByAttribute =
-            submission.State.ShaderInterface.InputRegisterByAttribute;
-        const size_t vL1Mask =
-            useNewCaches
-                ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
-                : 63U;
-        const size_t vL1Slot =
-            MixPlanHash64(Sm3dlPicaVulkanVertexStructuralStateKeyHash{}(structuralKey)) &
-            vL1Mask;
-        auto* vNode = l1->VertexStructuralL1[vL1Slot];
-        if (vNode == nullptr || !(vNode->first == structuralKey)) {
-            auto cached = shaderCache->VertexStructuralStates.find(structuralKey);
-            if (cached == shaderCache->VertexStructuralStates.end()) {
-                Sm3dlPicaVulkanCachedVertexStructuralState cachedState;
-                cachedState.ShaderStateKey =
-                    ComputeSm3dlPicaVertexShaderStateKey(submission.Packet);
-                cachedState.CanonicalProgramId =
-                    BuildSm3dlPicaCanonicalVertexProgramId(
-                        submission.Packet, submission.State);
-                cached = shaderCache->VertexStructuralStates.emplace(
-                    std::move(structuralKey), std::move(cachedState)).first;
+        const uint64_t vpMutId = packet.VertexShader.Program.MutationIdentity();
+        const uint64_t vsMutId = packet.VertexShader.Swizzles.MutationIdentity();
+        const uint64_t gpMutId = geomShader.Program.MutationIdentity();
+        const uint64_t gsMutId = geomShader.Swizzles.MutationIdentity();
+        const size_t vpWords = packet.VertexShader.ProgramWordCount;
+        const size_t vsWords = packet.VertexShader.SwizzleWordCount;
+        const size_t gpWords = geomShader.ProgramWordCount;
+        const size_t gsWords = geomShader.SwizzleWordCount;
+        uint64_t inRegLo = 0U;
+        uint64_t inRegHi = 0U;
+        std::memcpy(
+            &inRegLo,
+            submission.State.ShaderInterface.InputRegisterByAttribute.data(), 8U);
+        std::memcpy(
+            &inRegHi,
+            submission.State.ShaderInterface.InputRegisterByAttribute.data() + 8U,
+            8U);
+
+        const bool vPageCacheable =
+            regSlabId != 0U &&
+            ((vpWords | vsWords | gpWords | gsWords) <= 0xFFFFU);
+        uint64_t vRegSlots = 0U;
+        uint64_t vWordCounts = 0U;
+        size_t vPageSlot = 0U;
+        Sm3dlPicaVulkanShaderSourceCache::VertexStructuralMap::value_type* vNode =
+            nullptr;
+        if (vPageCacheable) {
+            vRegSlots =
+                static_cast<uint64_t>(packet.Registers.PageSlot(0x040U >> 5U)) |
+                (static_cast<uint64_t>(packet.Registers.PageSlot(0x220U >> 5U)) << 16U) |
+                (static_cast<uint64_t>(packet.Registers.PageSlot(0x2A0U >> 5U)) << 32U);
+            vWordCounts =
+                static_cast<uint64_t>(vpWords) |
+                (static_cast<uint64_t>(vsWords) << 16U) |
+                (static_cast<uint64_t>(gpWords) << 32U) |
+                (static_cast<uint64_t>(gsWords) << 48U);
+            const auto matchesVertexPage =
+                [&](const Sm3dlPicaVulkanShaderSourceCache::VertexPageL1Entry& e) noexcept {
+                    return e.SlabId == regSlabId &&
+                           ((e.RegSlots ^ vRegSlots) |
+                            (e.WordCounts ^ vWordCounts) |
+                            (e.VertexProgramMutationIdentity ^ vpMutId) |
+                            (e.VertexSwizzleMutationIdentity ^ vsMutId) |
+                            (e.GeometryProgramMutationIdentity ^ gpMutId) |
+                            (e.GeometrySwizzleMutationIdentity ^ gsMutId) |
+                            (e.InputRegLo ^ inRegLo) |
+                            (e.InputRegHi ^ inRegHi)) == 0U;
+                };
+            if (matchesVertexPage(l1->LastVertexPage)) {
+                vNode = l1->LastVertexPage.Node;
+            } else {
+                constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
+                constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
+                vPageSlot = static_cast<size_t>(
+                    MixPlanHash64(vpMutId ^ (vRegSlots * kMul1) ^ (inRegLo * kMul2)) &
+                    (Sm3dlPicaVulkanShaderSourceCache::kVertexPageL1Slots - 1U));
+                const auto& vpEntry = l1->VertexPageL1[vPageSlot];
+                if (matchesVertexPage(vpEntry)) {
+                    vNode = vpEntry.Node;
+                    l1->LastVertexPage = vpEntry;
+                }
             }
-            vNode = &*cached;
-            l1->VertexStructuralL1[vL1Slot] = vNode;
+        }
+        if (vNode == nullptr) {
+            Sm3dlPicaVulkanVertexStructuralStateKey structuralKey(
+                kSm3dlPicaUninitialized);
+            structuralKey.VertexProgramMutationIdentity = vpMutId;
+            structuralKey.VertexSwizzleMutationIdentity = vsMutId;
+            structuralKey.GeometryProgramMutationIdentity = gpMutId;
+            structuralKey.GeometrySwizzleMutationIdentity = gsMutId;
+            structuralKey.VertexProgramWordCount = vpWords;
+            structuralKey.VertexSwizzleWordCount = vsWords;
+            structuralKey.GeometryProgramWordCount = gpWords;
+            structuralKey.GeometrySwizzleWordCount = gsWords;
+            const uint32_t* page2 = packet.Registers.PageData(0x040U >> 5U);
+            std::memcpy(structuralKey.InterfaceWords.data(), page2 + (0x04FU & 31U),
+                        8U * sizeof(uint32_t));
+            const uint32_t* page21 = packet.Registers.PageData(0x2A0U >> 5U);
+            structuralKey.InterfaceWords[8] = packet.Registers[0x229U];
+            structuralKey.InterfaceWords[9] = page21[0x2B9U & 31U];
+            structuralKey.InterfaceWords[10] = page21[0x2BAU & 31U];
+            structuralKey.InterfaceWords[11] = page21[0x2BDU & 31U];
+            std::memcpy(structuralKey.InputRegisterByAttribute.data(), &inRegLo, 8U);
+            std::memcpy(structuralKey.InputRegisterByAttribute.data() + 8U, &inRegHi,
+                        8U);
+            const size_t vL1Mask =
+                useNewCaches
+                    ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
+                    : 63U;
+            const size_t vL1Slot =
+                MixPlanHash64(
+                    Sm3dlPicaVulkanVertexStructuralStateKeyHash{}(structuralKey)) &
+                vL1Mask;
+            vNode = l1->VertexStructuralL1[vL1Slot];
+            if (vNode == nullptr || !(vNode->first == structuralKey)) {
+                auto cached = shaderCache->VertexStructuralStates.find(structuralKey);
+                if (cached == shaderCache->VertexStructuralStates.end()) {
+                    Sm3dlPicaVulkanCachedVertexStructuralState cachedState;
+                    cachedState.ShaderStateKey =
+                        ComputeSm3dlPicaVertexShaderStateKey(submission.Packet);
+                    cachedState.CanonicalProgramId =
+                        BuildSm3dlPicaCanonicalVertexProgramId(
+                            submission.Packet, submission.State);
+                    cached = shaderCache->VertexStructuralStates.emplace(
+                        std::move(structuralKey), std::move(cachedState)).first;
+                }
+                vNode = &*cached;
+                l1->VertexStructuralL1[vL1Slot] = vNode;
+            }
+            if (vPageCacheable) {
+                const Sm3dlPicaVulkanShaderSourceCache::VertexPageL1Entry entry{
+                    regSlabId, vRegSlots, vWordCounts, vpMutId, vsMutId, gpMutId,
+                    gsMutId, inRegLo, inRegHi, vNode};
+                l1->VertexPageL1[vPageSlot] = entry;
+                l1->LastVertexPage = entry;
+            }
         }
         vertexEntry = &vNode->second;
         vertexShaderKey = vertexEntry->ShaderStateKey;
@@ -993,40 +1049,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     }
 
     auto buildFragmentStructuralKey =
-        [&](Sm3dlPicaVulkanFragmentStructuralStateKey& key) -> bool {
-        const auto& state = submission.State;
-        if (state.Textures[0].Type >= 16U || state.Textures[1].Type >= 16U ||
-            state.Textures[2].Type >= 16U) {
-            return false;
-        }
-        const Sm3dlPicaTevMode tevMode = shaderCache->TevMode;
-        const bool fastMath = TevExpressions::FragmentFastMath();
-        const bool hasValidLuts =
-            packet.LightingLuts != nullptr &&
-            packet.LightingLuts->ContentHashAvailable &&
-            packet.LightingLuts->ContentHash != 0U;
-        uint32_t flags = state.Texture2UsesCoordinate1 ? 1U : 0U;
-        if (state.Textures[0].Enabled) flags |= 1U << 1U;
-        if (state.Textures[1].Enabled) flags |= 1U << 2U;
-        if (state.Textures[2].Enabled) flags |= 1U << 3U;
-        flags |= (static_cast<uint32_t>(state.Textures[0].Type) << 4U);
-        flags |= (static_cast<uint32_t>(state.Textures[1].Type) << 8U);
-        flags |= (static_cast<uint32_t>(state.Textures[2].Type) << 12U);
-        const bool specRasterDepth = Sm3dlPicaFragmentDepthIsRasterDepth(
-            state, Sm3dlPicaTevMode::Specialized);
-        if (specRasterDepth) {
-            flags |= 1U << 16U;
-        }
-        if (tevMode == Sm3dlPicaTevMode::Specialized
-                ? specRasterDepth
-                : Sm3dlPicaFragmentDepthIsRasterDepth(state, tevMode)) {
-            flags |= 1U << 17U;
-        }
-        flags |= (static_cast<uint32_t>(tevMode) & 3U) << 18U;
-        if (fastMath) flags |= 1U << 20U;
-        if (shaderCache->UberFragments) flags |= 1U << 21U;
-        if (hasValidLuts) flags |= 1U << 22U;
-
+        [&](Sm3dlPicaVulkanFragmentStructuralStateKey& key,
+            uint32_t flags) -> bool {
         const uint32_t* page4 = packet.Registers.PageData(0x080U >> 5U);
         const uint32_t* page5 = packet.Registers.PageData(0x0A0U >> 5U);
         const uint32_t* page6 = packet.Registers.PageData(0x0C0U >> 5U);
@@ -1099,56 +1123,151 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     Sm3dlPicaVulkanFragmentStructuralStateKey fragStructuralKey(
         kSm3dlPicaUninitialized);
     size_t fL1Slot = 0U;
-    const bool fragCacheable =
-        shaderCache != nullptr && buildFragmentStructuralKey(fragStructuralKey);
-    if (fragCacheable) {
-        const size_t fL1Mask =
-            useNewCaches
-                ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
-                : 63U;
-        fL1Slot =
-            MixPlanHash64(Sm3dlPicaVulkanFragmentStructuralStateKeyHash{}(fragStructuralKey)) &
-            fL1Mask;
-        auto* fNode = l1->FragmentStructuralL1[fL1Slot];
-        if (fNode == nullptr || !(fNode->first == fragStructuralKey)) {
-            const auto fragIt =
-                shaderCache->FragmentStructuralStates.find(fragStructuralKey);
-            if (fragIt != shaderCache->FragmentStructuralStates.end()) {
-                fNode = &*fragIt;
-                l1->FragmentStructuralL1[fL1Slot] = fNode;
-            } else {
+    bool fragCacheable = false;
+    bool fPageCacheable = false;
+    uint64_t fSlots4To7 = 0U;
+    uint64_t fSlots10To13 = 0U;
+    uint64_t fSlots8_14_Flags = 0U;
+    size_t fPageSlot = 0U;
+    if (shaderCache != nullptr) {
+        const auto& state = submission.State;
+        if (state.Textures[0].Type < 16U && state.Textures[1].Type < 16U &&
+            state.Textures[2].Type < 16U) {
+            const Sm3dlPicaTevMode tevMode = shaderCache->TevMode;
+            const bool fastMath = TevExpressions::FragmentFastMath();
+            const bool hasValidLuts =
+                packet.LightingLuts != nullptr &&
+                packet.LightingLuts->ContentHashAvailable &&
+                packet.LightingLuts->ContentHash != 0U;
+            uint32_t flags = state.Texture2UsesCoordinate1 ? 1U : 0U;
+            if (state.Textures[0].Enabled) flags |= 1U << 1U;
+            if (state.Textures[1].Enabled) flags |= 1U << 2U;
+            if (state.Textures[2].Enabled) flags |= 1U << 3U;
+            flags |= (static_cast<uint32_t>(state.Textures[0].Type) << 4U);
+            flags |= (static_cast<uint32_t>(state.Textures[1].Type) << 8U);
+            flags |= (static_cast<uint32_t>(state.Textures[2].Type) << 12U);
+            const bool specRasterDepth = Sm3dlPicaFragmentDepthIsRasterDepth(
+                state, Sm3dlPicaTevMode::Specialized);
+            if (specRasterDepth) {
+                flags |= 1U << 16U;
+            }
+            if (tevMode == Sm3dlPicaTevMode::Specialized
+                    ? specRasterDepth
+                    : Sm3dlPicaFragmentDepthIsRasterDepth(state, tevMode)) {
+                flags |= 1U << 17U;
+            }
+            flags |= (static_cast<uint32_t>(tevMode) & 3U) << 18U;
+            if (fastMath) flags |= 1U << 20U;
+            if (shaderCache->UberFragments) flags |= 1U << 21U;
+            if (hasValidLuts) flags |= 1U << 22U;
+
+            Sm3dlPicaVulkanShaderSourceCache::FragmentStructuralMap::value_type*
                 fNode = nullptr;
-            }
-        }
-        if (fNode != nullptr && fNode->second.HasSource) {
-            const auto& cached = fNode->second;
-            canonicalFragmentProgramId = cached.CanonicalProgramId;
-            plan.FragmentFeatures = cached.Features;
-            plan.FragmentShader.StateKey = cached.ShaderStateKey;
-            AssignSharedPtr(plan.SharedFragmentShaderSource, cached.Source);
-            plan.FragmentShader.SourceIdentity = cached.Identity;
-            plan.FragmentShader.Hooks = cached.Hooks;
-            if (cached.HasUber && cached.Uber.Available) {
-                plan.UberFragmentShader.StateKey = cached.Uber.StateKey;
-                plan.UberFragmentShader.SourceIdentity = cached.Uber.Identity;
-                plan.UberFragmentShader.Hooks = cached.Uber.Hooks;
-                AssignSharedPtr(plan.SharedUberFragmentShaderSource,
-                                cached.Uber.Source);
-            } else {
-                if (plan.HasUninitializedLightBinding() ||
-                    plan.UberFragmentShader.StateKey != 0U) {
-                    plan.UberFragmentShader = {};
+            if (regSlabId != 0U) {
+                fPageCacheable = true;
+                fSlots4To7 =
+                    static_cast<uint64_t>(packet.Registers.PageSlot(4U)) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(5U)) << 16U) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(6U)) << 32U) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(7U)) << 48U);
+                fSlots10To13 =
+                    static_cast<uint64_t>(packet.Registers.PageSlot(10U)) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(11U)) << 16U) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(12U)) << 32U) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(13U)) << 48U);
+                fSlots8_14_Flags =
+                    static_cast<uint64_t>(packet.Registers.PageSlot(8U)) |
+                    (static_cast<uint64_t>(packet.Registers.PageSlot(14U)) << 16U) |
+                    (static_cast<uint64_t>(flags) << 32U);
+                const auto matchesFragPage =
+                    [&](const Sm3dlPicaVulkanShaderSourceCache::FragmentPageL1Entry& e) noexcept {
+                        return e.SlabId == regSlabId &&
+                               ((e.Slots4To7 ^ fSlots4To7) |
+                                (e.Slots10To13 ^ fSlots10To13) |
+                                (e.Slots8_14_Flags ^ fSlots8_14_Flags)) == 0U;
+                    };
+                if (matchesFragPage(l1->LastFragmentPage)) {
+                    fNode = l1->LastFragmentPage.Node;
+                } else {
+                    constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
+                    constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
+                    fPageSlot = static_cast<size_t>(
+                        MixPlanHash64(fSlots4To7 ^ (fSlots10To13 * kMul1) ^
+                                      (fSlots8_14_Flags * kMul2)) &
+                        (Sm3dlPicaVulkanShaderSourceCache::kFragmentPageL1Slots - 1U));
+                    const auto& fpEntry = l1->FragmentPageL1[fPageSlot];
+                    if (matchesFragPage(fpEntry)) {
+                        fNode = fpEntry.Node;
+                        l1->LastFragmentPage = fpEntry;
+                    }
                 }
-                if (plan.SharedUberFragmentShaderSource != nullptr) {
-                    plan.SharedUberFragmentShaderSource.reset();
+            }
+            if (fNode == nullptr) {
+                fragCacheable =
+                    buildFragmentStructuralKey(fragStructuralKey, flags);
+                if (fragCacheable) {
+                    const size_t fL1Mask =
+                        useNewCaches
+                            ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
+                            : 63U;
+                    fL1Slot =
+                        MixPlanHash64(
+                            Sm3dlPicaVulkanFragmentStructuralStateKeyHash{}(
+                                fragStructuralKey)) &
+                        fL1Mask;
+                    fNode = l1->FragmentStructuralL1[fL1Slot];
+                    if (fNode == nullptr || !(fNode->first == fragStructuralKey)) {
+                        const auto fragIt =
+                            shaderCache->FragmentStructuralStates.find(
+                                fragStructuralKey);
+                        if (fragIt != shaderCache->FragmentStructuralStates.end()) {
+                            fNode = &*fragIt;
+                            l1->FragmentStructuralL1[fL1Slot] = fNode;
+                        } else {
+                            fNode = nullptr;
+                        }
+                    }
+                    if (fNode != nullptr && fNode->second.HasSource &&
+                        fPageCacheable &&
+                        (fragStructuralKey.Reg080 & (1U << 10U)) == 0U) {
+                        const Sm3dlPicaVulkanShaderSourceCache::FragmentPageL1Entry fp{
+                            regSlabId, fSlots4To7, fSlots10To13, fSlots8_14_Flags,
+                            fNode};
+                        l1->FragmentPageL1[fPageSlot] = fp;
+                        l1->LastFragmentPage = fp;
+                    }
                 }
             }
-            PopulateSm3dlPicaFragmentUniformState(
-                submission.Packet, plan.FragmentShader.Uniforms,
-                &cached.TevProgram, &cached.LightingProgram,
-                cached.ProgramRevision);
-            ++shaderCache->FragmentHits;
-            fragmentStructuralHit = true;
+            if (fNode != nullptr && fNode->second.HasSource) {
+                const auto& cached = fNode->second;
+                canonicalFragmentProgramId = cached.CanonicalProgramId;
+                plan.FragmentFeatures = cached.Features;
+                plan.FragmentShader.StateKey = cached.ShaderStateKey;
+                AssignSharedPtr(plan.SharedFragmentShaderSource, cached.Source);
+                plan.FragmentShader.SourceIdentity = cached.Identity;
+                plan.FragmentShader.Hooks = cached.Hooks;
+                if (cached.HasUber && cached.Uber.Available) {
+                    plan.UberFragmentShader.StateKey = cached.Uber.StateKey;
+                    plan.UberFragmentShader.SourceIdentity = cached.Uber.Identity;
+                    plan.UberFragmentShader.Hooks = cached.Uber.Hooks;
+                    AssignSharedPtr(plan.SharedUberFragmentShaderSource,
+                                    cached.Uber.Source);
+                } else {
+                    if (plan.HasUninitializedLightBinding() ||
+                        plan.UberFragmentShader.StateKey != 0U) {
+                        plan.UberFragmentShader = {};
+                    }
+                    if (plan.SharedUberFragmentShaderSource != nullptr) {
+                        plan.SharedUberFragmentShaderSource.reset();
+                    }
+                }
+                PopulateSm3dlPicaFragmentUniformState(
+                    submission.Packet, plan.FragmentShader.Uniforms,
+                    &cached.TevProgram, &cached.LightingProgram,
+                    cached.ProgramRevision);
+                ++shaderCache->FragmentHits;
+                fragmentStructuralHit = true;
+            }
         }
     }
 
@@ -1275,6 +1394,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 kMaxFragmentStructuralStates) {
                 shaderCache->FragmentStructuralStates.clear();
                 l1->FragmentStructuralL1.fill(nullptr);
+                l1->FragmentPageL1.fill({});
+                l1->LastFragmentPage = {};
             }
             Sm3dlPicaVulkanCachedFragmentStructuralState entry;
             entry.CanonicalProgramId = canonicalFragmentProgramId;
@@ -1291,12 +1412,22 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             entry.HasUber = hasUber;
             entry.Uber = std::move(cachedUber);
             plan.FragmentShader.Uniforms.ProgramRevision = entry.ProgramRevision;
-            if ((fragStructuralKey.Reg080 & (1U << 10U)) == 0U) {
+            const bool noProcTex =
+                (fragStructuralKey.Reg080 & (1U << 10U)) == 0U;
+            if (noProcTex) {
                 fragStructuralKey.ProcTexLutIdentities = {};
             }
             auto [inserted, _] = shaderCache->FragmentStructuralStates.emplace(
                 std::move(fragStructuralKey), std::move(entry));
-            l1->FragmentStructuralL1[fL1Slot] = &*inserted;
+            auto* insertedNode = &*inserted;
+            l1->FragmentStructuralL1[fL1Slot] = insertedNode;
+            if (fPageCacheable && noProcTex) {
+                const Sm3dlPicaVulkanShaderSourceCache::FragmentPageL1Entry fp{
+                    regSlabId, fSlots4To7, fSlots10To13, fSlots8_14_Flags,
+                    insertedNode};
+                l1->FragmentPageL1[fPageSlot] = fp;
+                l1->LastFragmentPage = fp;
+            }
         }
     }
 
@@ -1377,9 +1508,35 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                           ? -static_cast<int32_t>(
                                 submission.MinimumVertexIndex)
                           : 0;
+    using ResourcePtr = decltype(submission.Resources.data());
+    ResourcePtr indexResource = nullptr;
+    std::array<ResourcePtr, 12> loaderResources{};
+    std::array<ResourcePtr, 3> textureResources{};
+    if constexpr (!PreparationOnly) {
+        for (auto& resource : submission.Resources) {
+            switch (resource.Kind) {
+            case Sm3dlPicaResourceKind::IndexBuffer:
+                if (resource.Slot == 0U && indexResource == nullptr) {
+                    indexResource = &resource;
+                }
+                break;
+            case Sm3dlPicaResourceKind::VertexLoader:
+                if (resource.Slot < loaderResources.size() &&
+                    loaderResources[resource.Slot] == nullptr) {
+                    loaderResources[resource.Slot] = &resource;
+                }
+                break;
+            case Sm3dlPicaResourceKind::Texture:
+                if (resource.Slot < textureResources.size() &&
+                    textureResources[resource.Slot] == nullptr) {
+                    textureResources[resource.Slot] = &resource;
+                }
+                break;
+            }
+        }
+    }
     if (plan.Indexed && !PreparationOnly) {
-        auto* indices = FindResource(
-            submission, Sm3dlPicaResourceKind::IndexBuffer);
+        auto* indices = indexResource;
         if (indices == nullptr) {
             SetError(error, "native PICA Vulkan draw has no index snapshot");
             return false;
@@ -1419,9 +1576,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
          loaderBits &= loaderBits - 1U) {
         const size_t loaderIndex = static_cast<size_t>(std::countr_zero(loaderBits));
         const auto& loader = vertex.Loaders[loaderIndex];
-        auto* resource = FindResource(
-            submission, Sm3dlPicaResourceKind::VertexLoader,
-            static_cast<uint8_t>(loaderIndex));
+        auto* resource = loaderResources[loaderIndex];
         if (resource == nullptr && !PreparationOnly) {
             SetError(error, "native PICA Vulkan draw has no vertex snapshot");
             return false;
@@ -1618,9 +1773,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     for (uint32_t texBits = enabledTextureMask; texBits != 0U;
          texBits &= texBits - 1U) {
         const size_t texture = static_cast<size_t>(std::countr_zero(texBits));
-        auto* resource = FindResource(
-            submission, Sm3dlPicaResourceKind::Texture,
-            static_cast<uint8_t>(texture));
+        auto* resource = textureResources[texture];
         if (resource == nullptr) {
             SetError(error, "native PICA Vulkan draw has no texture snapshot");
             return false;

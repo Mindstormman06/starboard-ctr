@@ -1038,6 +1038,8 @@ struct Sm3dlPicaVulkanCachedFixedBinding {
 
 struct Sm3dlPicaVulkanShaderSourceCache {
     static constexpr size_t kStructuralL1Slots = 256U;
+    static constexpr size_t kVertexPageL1Slots = 32U;
+    static constexpr size_t kFragmentPageL1Slots = 64U;
     static constexpr size_t kRasterCacheSets = 64U;
     static constexpr size_t kRasterCacheWays = 2U;
     static constexpr size_t kRasterCacheSlots = kRasterCacheSets * kRasterCacheWays;
@@ -1053,7 +1055,34 @@ struct Sm3dlPicaVulkanShaderSourceCache {
         Sm3dlPicaVulkanCachedFragmentStructuralState,
         Sm3dlPicaVulkanFragmentStructuralStateKeyHash>;
 
+    struct VertexPageL1Entry {
+        uint64_t SlabId = 0U;
+        uint64_t RegSlots = 0U;
+        uint64_t WordCounts = 0U;
+        uint64_t VertexProgramMutationIdentity = 0U;
+        uint64_t VertexSwizzleMutationIdentity = 0U;
+        uint64_t GeometryProgramMutationIdentity = 0U;
+        uint64_t GeometrySwizzleMutationIdentity = 0U;
+        uint64_t InputRegLo = 0U;
+        uint64_t InputRegHi = 0U;
+        VertexStructuralMap::value_type* Node = nullptr;
+    };
+
+    struct FragmentPageL1Entry {
+        uint64_t SlabId = 0U;
+        uint64_t Slots4To7 = 0U;
+        uint64_t Slots10To13 = 0U;
+        uint64_t Slots8_14_Flags = 0U;
+        FragmentStructuralMap::value_type* Node = nullptr;
+    };
+
     struct L1Tables {
+        VertexPageL1Entry LastVertexPage{};
+        FragmentPageL1Entry LastFragmentPage{};
+        alignas(64) std::array<VertexPageL1Entry, kVertexPageL1Slots>
+            VertexPageL1{};
+        alignas(64) std::array<FragmentPageL1Entry, kFragmentPageL1Slots>
+            FragmentPageL1{};
         alignas(64) std::array<VertexStructuralMap::value_type*, kStructuralL1Slots>
             VertexStructuralL1{};
         alignas(64) std::array<FragmentStructuralMap::value_type*, kStructuralL1Slots>

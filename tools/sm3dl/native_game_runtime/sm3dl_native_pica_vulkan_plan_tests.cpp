@@ -1063,6 +1063,81 @@ int main() {
                     cachedPlan.CanonicalIdentity.VertexProgramId,
             "PICA structural cache ignored mutation or changed canonical identity");
 
+    {
+        // Pooled-slab VertexPageL1 & FragmentPageL1 fast-path and invalidation.
+        using RegArray = std::decay_t<decltype(submission.Packet.Registers)>;
+        typename RegArray::Writer writer;
+        auto flatRegs = submission.Packet.Registers.ToArray();
+        uint32_t dirtyMask = 0U;
+        auto pooledSub = submission;
+        writer.SnapshotInto(flatRegs, dirtyMask, pooledSub.Packet.Registers);
+        Require(pooledSub.Packet.Registers.ImmutableSlabId() != 0U,
+                "pooled register writer must produce a non-zero immutable slab id");
+        Sm3dlNativeGame::Sm3dlPicaVulkanShaderSourceCache pageCache;
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan pooledPlanA;
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
+                    pooledSub, pooledPlanA, &error, &pageCache),
+                error);
+        Require(pageCache.VertexMisses == 1U && pageCache.FragmentMisses == 1U,
+                "pooled page cache cold build count mismatch");
+
+        // Unrelated page mutation (page 16, register 0x203) keeps vertex/fragment
+        // page slots unchanged and must hit LastVertexPage & LastFragmentPage.
+        flatRegs[0x203U] ^= 0x10U;
+        dirtyMask = 1U << (0x203U >> 5U);
+        writer.SnapshotInto(flatRegs, dirtyMask, pooledSub.Packet.Registers);
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan pooledPlanB;
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
+                    pooledSub, pooledPlanB, &error, &pageCache),
+                error);
+        Require(pageCache.VertexHits == 1U && pageCache.FragmentHits == 1U &&
+                    pageCache.VertexStructuralStates.size() == 1U &&
+                    pageCache.FragmentStructuralStates.size() == 1U &&
+                    pooledPlanB.CanonicalIdentity.VertexProgramId ==
+                        pooledPlanA.CanonicalIdentity.VertexProgramId &&
+                    pooledPlanB.CanonicalIdentity.FragmentProgramId ==
+                        pooledPlanA.CanonicalIdentity.FragmentProgramId,
+                "pooled PageL1 did not hit on unrelated register mutation");
+
+        // Structural fragment register mutation (TEV stage 0 color source in page 6)
+        // allocates a new page-6 slot and must invalidate FragmentPageL1.
+        flatRegs[0x0C0U] ^= 0x00000001U;
+        dirtyMask = 1U << (0x0C0U >> 5U);
+        writer.SnapshotInto(flatRegs, dirtyMask, pooledSub.Packet.Registers);
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan pooledPlanC;
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
+                    pooledSub, pooledPlanC, &error, &pageCache),
+                error);
+        Require(pageCache.VertexHits == 2U && pageCache.FragmentMisses == 2U &&
+                    pooledPlanC.CanonicalIdentity.FragmentProgramId !=
+                        pooledPlanA.CanonicalIdentity.FragmentProgramId,
+                "pooled FragmentPageL1 served stale shader after page-6 mutation");
+
+        // StateFlags change on the same slab/page slots must invalidate FragmentPageL1.
+        auto flagSub = pooledSub;
+        flagSub.State.Texture2UsesCoordinate1 = !flagSub.State.Texture2UsesCoordinate1;
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan pooledPlanFlags;
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
+                    flagSub, pooledPlanFlags, &error, &pageCache),
+                error);
+        Require(pageCache.FragmentStructuralStates.size() == 3U,
+                "pooled FragmentPageL1 ignored StateFlags change on identical pages");
+
+        // Structural vertex register mutation (output map in page 2) allocates a
+        // new page-2 slot and must invalidate VertexPageL1.
+        flatRegs[0x050U] ^= 0x01000000U;
+        dirtyMask = 1U << (0x050U >> 5U);
+        writer.SnapshotInto(flatRegs, dirtyMask, pooledSub.Packet.Registers);
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan pooledPlanD;
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
+                    pooledSub, pooledPlanD, &error, &pageCache),
+                error);
+        Require(pageCache.VertexStructuralStates.size() == 2U &&
+                    pooledPlanD.CanonicalIdentity.VertexProgramId !=
+                        pooledPlanA.CanonicalIdentity.VertexProgramId,
+                "pooled VertexPageL1 served stale shader after page-2 mutation");
+    }
+
     auto consumingSubmission = submission;
     consumingSubmission.State.Textures[0].Enabled = true;
     consumingSubmission.State.Textures[0].Width = 16U;
