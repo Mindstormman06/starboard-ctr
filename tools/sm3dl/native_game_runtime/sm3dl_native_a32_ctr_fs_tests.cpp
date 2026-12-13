@@ -1384,6 +1384,17 @@ void TestTitleSaveLayout() {
                 ResolveCtrTitleSaveDataDirectory("sdmc:/switch/sm3dl/savedata-mario", false, 1U) ==
                     fs::path("sdmc:/switch/sm3dl/savedata-mario"),
             "unrelated folders must not be redirected");
+    // By title id (the NRO's window): SM3DL's releases and a run without an
+    // id keep the folder; another title (Mario Kart 7) gets its own.
+    for (const uint64_t id : {0x0004000000053F00ULL, 0x0004000000054000ULL, 0x0004000000054100ULL}) {
+        Require(ResolveCtrTitleSaveDataDirectory(sm3dl, std::optional<uint64_t>{id}) == sm3dl,
+                "SM3DL save path redirected by its id");
+    }
+    Require(ResolveCtrTitleSaveDataDirectory(sm3dl, std::optional<uint64_t>{}) == sm3dl,
+            "a run without a title id left the SM3DL folder");
+    Require(ResolveCtrTitleSaveDataDirectory(sm3dl, std::optional<uint64_t>{0x0004000000030700ULL}) ==
+                fs::path("sdmc:/switch/sm3dl/0004000000030700/savedata"),
+            "another title by its id kept the SM3DL save folder");
     Require(CtrSaveFormatPath("sdmc:/switch/sm3dl/savedata/") == fs::path("sdmc:/switch/sm3dl/savedata.format") &&
                 CtrSaveBackupRoot("sdmc:/switch/sm3dl/savedata/") ==
                     fs::path("sdmc:/switch/sm3dl/savedata-backups"),

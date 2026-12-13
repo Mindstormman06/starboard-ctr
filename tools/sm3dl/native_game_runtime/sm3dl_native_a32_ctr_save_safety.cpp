@@ -2,6 +2,8 @@
 // docs/pesquisas/2026-11-05-saves-seguros.md).
 #include "sm3dl_native_a32_ctr_save_safety.h"
 
+#include "ctr_title_profile.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -434,6 +436,11 @@ std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::pa
         return own;
     }
     return requested;
+}
+
+std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::path& requested,
+                                                       std::optional<uint64_t> titleId) {
+    return ResolveCtrTitleSaveDataDirectory(requested, !titleId.has_value() || IsSm3dlTitleId(*titleId), titleId);
 }
 
 namespace {

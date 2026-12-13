@@ -260,7 +260,7 @@ void NativeA32WindowSession::Setup() {
           ? launch.A32ProcessManifestPath.parent_path() /
                 "sm3dl_native_savedata"
           : launch.SaveDataDirectory,
-      true, manifest->TitleId);
+      manifest->TitleId);
   if (defaultDesktopSave) {
     Sm3dlNativeGame::MigrateLegacyCtrSaveDataIfNeeded(
         hostConfig.SaveDataDirectory,
