@@ -7785,9 +7785,10 @@ void InterpolateVisualVertexUniforms(
                             }
                             return true;
                         };
-                        // BW6d: Verified slope memo across consecutive scrolling frames:
-                        // cuts 4 + 8*changedCount (12..36) CPU shader evals down to 2 verified evals.
+                        // BW6d / BW16-2: Verified slope memo with 64-bit KeyHash pre-filter across
+                        // consecutive scrolling frames (cuts 4 + 8*k CPU shader evals down to 2).
                         struct TexProbeMemoEntry {
+                            uint64_t KeyHash = 0U;
                             uint64_t ProgId = 0U;
                             uint32_t MainOffset = 0U;
                             uint32_t BooleanMask = 0U;
@@ -7800,6 +7801,7 @@ void InterpolateVisualVertexUniforms(
                             std::array<uint32_t, 32> UnchangedTexBits{};
                             uint8_t UnchangedTexCount = 0U;
                             uint8_t ProvenCount = 0U;
+                            bool Valid = false;
                             std::array<ProvenTranslation, 16> Proven{};
                         };
                         static thread_local std::array<TexProbeMemoEntry, 32> probeMemo{};
@@ -7836,13 +7838,34 @@ void InterpolateVisualVertexUniforms(
                             }
                         }
 
+                        uint64_t probeKeyHash = 0U;
+                        if (canMemoProbe) {
+                            probeKeyHash = progId ^
+                                (uint64_t{currentProgram->MainOffset} << 32U) ^
+                                uint64_t{current.VertexShader.Uniforms.BooleanMask};
+                            probeKeyHash = (probeKeyHash ^ texRowsMask[0]) * 1099511628211ULL;
+                            probeKeyHash = (probeKeyHash ^ texRowsMask[1]) * 1099511628211ULL;
+                            probeKeyHash =
+                                (probeKeyHash ^
+                                 ((uint64_t{curUnchangedCount} << 8U) | uint64_t{changedCount})) *
+                                1099511628211ULL;
+                            for (size_t ci = 0; ci < changedCount; ++ci) {
+                                probeKeyHash =
+                                    (probeKeyHash ^
+                                     ((uint64_t{changedComps[ci].Row} << 8U) | changedComps[ci].Comp)) *
+                                    1099511628211ULL;
+                            }
+                        }
+
                         std::array<ProvenTranslation, 16> proven{};
                         size_t provenCount = 0U;
                         bool probeMemoVerified = false;
                         const auto baseBA = evalAt(before, vA);
                         if (canMemoProbe && baseBA.Completed) {
                             for (const auto& entry : probeMemo) {
-                                if (entry.ProvenCount != changedCount ||
+                                if (!entry.Valid ||
+                                    entry.KeyHash != probeKeyHash ||
+                                    entry.ProvenCount != changedCount ||
                                     entry.ProgId != progId ||
                                     entry.MainOffset != currentProgram->MainOffset ||
                                     entry.BooleanMask != current.VertexShader.Uniforms.BooleanMask ||
@@ -7924,25 +7947,124 @@ void InterpolateVisualVertexUniforms(
                         bool probeReady = probeMemoVerified;
                         if (!probeMemoVerified && baseBA.Completed) {
                             const auto baseBB = evalAt(before, vB);
-                            const auto baseAA = evalAt(after, vA);
-                            const auto baseAB = evalAt(after, vB);
-                            if (baseBB.Completed && baseAA.Completed && baseAB.Completed) {
+                            if (baseBB.Completed) {
                                 auto scratchBefore = before;
                                 auto scratchAfter = after;
+                                bool afterBaseEvaluated = false;
+                                bool afterBaseCompleted = false;
+                                PicaVertexProgramCpuResult baseAA{};
+                                PicaVertexProgramCpuResult baseAB{};
                                 constexpr float kProbeDelta = 0.25F;
+                                // Exact necessary spread bound for the 8-sample check:
+                                // if maxS - minS <= 1e-4 * max(1, |meanS|), then since
+                                // |meanS| <= max(|s_k|) <= max(|sub|) + (maxS - minS),
+                                // any subset must satisfy (subMax - subMin) <= (1e-4 / (1 - 1e-4)) * max(1, |subMax|, |subMin|).
+                                constexpr double kSubsetSpreadTol = 1.0002e-4;
+                                bool afterBaseFailed = false;
                                 for (size_t i = 0; i < changedCount && provenCount < proven.size(); ++i) {
                                     const uint8_t row = changedComps[i].Row;
                                     const uint8_t comp = changedComps[i].Comp;
                                     const float origB = before[row][comp];
                                     const float origA = after[row][comp];
+
+                                    // Stage 1 (2 evals): +delta on before (vA, vB). Rejects
+                                    // vertex-dependent UV scales/rotations and aliased/leaking
+                                    // uniforms immediately before running the remaining 6 evals.
                                     scratchBefore[row][comp] = origB + kProbeDelta;
                                     const auto bAp = evalAt(scratchBefore, vA);
                                     const auto bBp = evalAt(scratchBefore, vB);
+                                    if (!bAp.Completed || !bBp.Completed ||
+                                        !nonTexUnchanged(bAp, baseBA) || !nonTexUnchanged(bBp, baseBB)) {
+                                        scratchBefore[row][comp] = origB;
+                                        continue;
+                                    }
+                                    std::array<double, 6> s0Arr{};
+                                    std::array<double, 6> s2Arr{};
+                                    bool stage1Ok = true;
+                                    for (size_t tc = 0; tc < 6U; ++tc) {
+                                        const auto [reg, oComp] = outSem[kTexSemantics[tc]];
+                                        if (reg >= 16U || oComp >= 4U) continue;
+                                        const double s0 =
+                                            (double(bAp.Outputs[reg][oComp]) - double(baseBA.Outputs[reg][oComp])) / kProbeDelta;
+                                        const double s2 =
+                                            (double(bBp.Outputs[reg][oComp]) - double(baseBB.Outputs[reg][oComp])) / kProbeDelta;
+                                        if (!std::isfinite(s0) || !std::isfinite(s2)) {
+                                            stage1Ok = false;
+                                            break;
+                                        }
+                                        if ((s0 != 0.0 || s2 != 0.0) && texAliased[tc]) {
+                                            stage1Ok = false;
+                                            break;
+                                        }
+                                        const double absMax = std::max(std::abs(s0), std::abs(s2));
+                                        if (std::abs(s0 - s2) > kSubsetSpreadTol * std::max(1.0, absMax)) {
+                                            stage1Ok = false;
+                                            break;
+                                        }
+                                        s0Arr[tc] = s0;
+                                        s2Arr[tc] = s2;
+                                    }
+                                    if (!stage1Ok) {
+                                        scratchBefore[row][comp] = origB;
+                                        continue;
+                                    }
+
+                                    // Stage 2 (2 evals): -delta on before (vA, vB).
                                     scratchBefore[row][comp] = origB - kProbeDelta;
                                     const auto bAm = evalAt(scratchBefore, vA);
                                     const auto bBm = evalAt(scratchBefore, vB);
                                     scratchBefore[row][comp] = origB;
+                                    if (!bAm.Completed || !bBm.Completed ||
+                                        !nonTexUnchanged(bAm, baseBA) || !nonTexUnchanged(bBm, baseBB)) {
+                                        continue;
+                                    }
+                                    std::array<double, 6> s1Arr{};
+                                    std::array<double, 6> s3Arr{};
+                                    bool stage2Ok = true;
+                                    for (size_t tc = 0; tc < 6U; ++tc) {
+                                        const auto [reg, oComp] = outSem[kTexSemantics[tc]];
+                                        if (reg >= 16U || oComp >= 4U) continue;
+                                        const double s1 =
+                                            (double(baseBA.Outputs[reg][oComp]) - double(bAm.Outputs[reg][oComp])) / kProbeDelta;
+                                        const double s3 =
+                                            (double(baseBB.Outputs[reg][oComp]) - double(bBm.Outputs[reg][oComp])) / kProbeDelta;
+                                        if (!std::isfinite(s1) || !std::isfinite(s3)) {
+                                            stage2Ok = false;
+                                            break;
+                                        }
+                                        const double subMin = std::min({s0Arr[tc], s1, s2Arr[tc], s3});
+                                        const double subMax = std::max({s0Arr[tc], s1, s2Arr[tc], s3});
+                                        if ((subMin != 0.0 || subMax != 0.0) && texAliased[tc]) {
+                                            stage2Ok = false;
+                                            break;
+                                        }
+                                        const double absMax = std::max(std::abs(subMin), std::abs(subMax));
+                                        if ((subMax - subMin) > kSubsetSpreadTol * std::max(1.0, absMax)) {
+                                            stage2Ok = false;
+                                            break;
+                                        }
+                                        s1Arr[tc] = s1;
+                                        s3Arr[tc] = s3;
+                                    }
+                                    if (!stage2Ok) {
+                                        continue;
+                                    }
 
+                                    // Lazily evaluate after endpoints only once a component passes
+                                    // the before-side derivative check.
+                                    if (!afterBaseEvaluated) {
+                                        afterBaseEvaluated = true;
+                                        baseAA = evalAt(after, vA);
+                                        baseAB = evalAt(after, vB);
+                                        afterBaseCompleted = baseAA.Completed && baseAB.Completed;
+                                    }
+                                    if (!afterBaseCompleted) {
+                                        afterBaseFailed = true;
+                                        provenCount = 0U;
+                                        break;
+                                    }
+
+                                    // Stage 3 (4 evals): +/-delta on after (vA, vB).
                                     scratchAfter[row][comp] = origA + kProbeDelta;
                                     const auto aAp = evalAt(scratchAfter, vA);
                                     const auto aBp = evalAt(scratchAfter, vB);
@@ -7951,13 +8073,10 @@ void InterpolateVisualVertexUniforms(
                                     const auto aBm = evalAt(scratchAfter, vB);
                                     scratchAfter[row][comp] = origA;
 
-                                    if (!bAp.Completed || !bBp.Completed || !bAm.Completed || !bBm.Completed ||
-                                        !aAp.Completed || !aBp.Completed || !aAm.Completed || !aBm.Completed) {
+                                    if (!aAp.Completed || !aBp.Completed || !aAm.Completed || !aBm.Completed) {
                                         continue;
                                     }
-                                    if (!nonTexUnchanged(bAp, baseBA) || !nonTexUnchanged(bBp, baseBB) ||
-                                        !nonTexUnchanged(bAm, baseBA) || !nonTexUnchanged(bBm, baseBB) ||
-                                        !nonTexUnchanged(aAp, baseAA) || !nonTexUnchanged(aBp, baseAB) ||
+                                    if (!nonTexUnchanged(aAp, baseAA) || !nonTexUnchanged(aBp, baseAB) ||
                                         !nonTexUnchanged(aAm, baseAA) || !nonTexUnchanged(aBm, baseAB)) {
                                         continue;
                                     }
@@ -7969,10 +8088,10 @@ void InterpolateVisualVertexUniforms(
                                         const auto [reg, oComp] = outSem[kTexSemantics[tc]];
                                         if (reg >= 16U || oComp >= 4U) continue;
                                         const double s[8] = {
-                                            (double(bAp.Outputs[reg][oComp]) - double(baseBA.Outputs[reg][oComp])) / kProbeDelta,
-                                            (double(baseBA.Outputs[reg][oComp]) - double(bAm.Outputs[reg][oComp])) / kProbeDelta,
-                                            (double(bBp.Outputs[reg][oComp]) - double(baseBB.Outputs[reg][oComp])) / kProbeDelta,
-                                            (double(baseBB.Outputs[reg][oComp]) - double(bBm.Outputs[reg][oComp])) / kProbeDelta,
+                                            s0Arr[tc],
+                                            s1Arr[tc],
+                                            s2Arr[tc],
+                                            s3Arr[tc],
                                             (double(aAp.Outputs[reg][oComp]) - double(baseAA.Outputs[reg][oComp])) / kProbeDelta,
                                             (double(baseAA.Outputs[reg][oComp]) - double(aAm.Outputs[reg][oComp])) / kProbeDelta,
                                             (double(aBp.Outputs[reg][oComp]) - double(baseAB.Outputs[reg][oComp])) / kProbeDelta,
@@ -8008,25 +8127,29 @@ void InterpolateVisualVertexUniforms(
                                         proven[provenCount++] = cand;
                                     }
                                 }
-                                if (canMemoProbe && provenCount > 0U && provenCount == changedCount) {
-                                    auto& dst = probeMemo[(probeMemoCursor++) & 31U];
-                                    dst.ProgId = progId;
-                                    dst.MainOffset = currentProgram->MainOffset;
-                                    dst.BooleanMask = current.VertexShader.Uniforms.BooleanMask;
-                                    dst.Integers = ints;
-                                    dst.Semantics = outSem;
-                                    dst.AttrArity = attrArity;
-                                    dst.AttrConstant = attrConstant;
-                                    dst.AttrConstantValues = attrConstantValues;
-                                    dst.TexRows = texRowsMask;
-                                    dst.UnchangedTexBits = curUnchangedBits;
-                                    dst.UnchangedTexCount = curUnchangedCount;
-                                    dst.ProvenCount = static_cast<uint8_t>(provenCount);
-                                    for (size_t ci = 0; ci < provenCount; ++ci) {
-                                        dst.Proven[ci] = proven[ci];
+                                if (!afterBaseFailed) {
+                                    if (canMemoProbe && provenCount > 0U && provenCount == changedCount) {
+                                        auto& dst = probeMemo[(probeMemoCursor++) & 31U];
+                                        dst.KeyHash = probeKeyHash;
+                                        dst.ProgId = progId;
+                                        dst.MainOffset = currentProgram->MainOffset;
+                                        dst.BooleanMask = current.VertexShader.Uniforms.BooleanMask;
+                                        dst.Integers = ints;
+                                        dst.Semantics = outSem;
+                                        dst.AttrArity = attrArity;
+                                        dst.AttrConstant = attrConstant;
+                                        dst.AttrConstantValues = attrConstantValues;
+                                        dst.TexRows = texRowsMask;
+                                        dst.UnchangedTexBits = curUnchangedBits;
+                                        dst.UnchangedTexCount = curUnchangedCount;
+                                        dst.ProvenCount = static_cast<uint8_t>(provenCount);
+                                        dst.Valid = true;
+                                        for (size_t ci = 0; ci < provenCount; ++ci) {
+                                            dst.Proven[ci] = proven[ci];
+                                        }
                                     }
+                                    probeReady = true;
                                 }
-                                probeReady = true;
                             }
                         }
                         if (probeReady) {

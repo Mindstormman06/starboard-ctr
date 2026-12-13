@@ -1092,6 +1092,43 @@ int main() {
                     dRefreshed[0].Resources[1].SharedBytes != firstTex[73U] &&
                     dRefreshed[0].Resources[1].ResolvedBytes()[0] == 0x55U,
                 "2-way L1 cache missed in-place mutation");
+
+        // Adaptive global write certificate cooldown: simulated concurrent guest
+        // writes on an unrelated page mid-batch must keep cached resources valid
+        // AND still observe real in-place mutations during cooldown.
+        q.BeginCommandListBatch();
+        for (uint32_t step = 0U; step < 80U; ++step) {
+            const std::array<uint8_t, 4> noise{
+                static_cast<uint8_t>(step), 0x11U, 0x22U, 0x33U};
+            // Unrelated page near the top of the 128 KiB mapping.
+            Require(mem.WriteBytes(0x1401F000U, noise), "write unrelated noise page");
+            if (step == 20U) {
+                const std::array<uint8_t, 4> mutMid{0x99U, 0xAAU, 0xBBU, 0xCCU};
+                Require(mem.WriteBytes(0x14000100U + 5U * 32U, mutMid),
+                        "mutate vtx 5 during cooldown");
+                Require(mem.WriteBytes(0x14004000U + 5U * 256U, mutMid),
+                        "mutate tex 5 during cooldown");
+            }
+            const uint32_t drawIdx = (step == 20U) ? 5U : (step % 4U);
+            Require(q.SubmitDrawPacket(makeDrawAt(drawIdx), &error), error);
+        }
+        q.EndCommandListBatch();
+        const auto batchDraws = q.TakePendingDraws();
+        Require(batchDraws.size() == 80U, "batched cooldown draw count mismatch");
+        for (uint32_t step = 0U; step < 80U; ++step) {
+            if (step == 20U) {
+                Require(batchDraws[step].Resources[0].SharedBytes != firstVtx[5U] &&
+                            batchDraws[step].Resources[0].ResolvedBytes()[0] == 0x99U &&
+                            batchDraws[step].Resources[1].SharedBytes != firstTex[5U] &&
+                            batchDraws[step].Resources[1].ResolvedBytes()[0] == 0x99U,
+                        "cooldown path missed in-place mutation");
+            } else {
+                const uint32_t idx = step % 4U;
+                Require(batchDraws[step].Resources[0].SharedBytes == firstVtx[idx] &&
+                            batchDraws[step].Resources[1].SharedBytes == firstTex[idx],
+                        "cooldown path failed to reuse unchanged resource");
+            }
+        }
     }
 
     std::cout << "sm3dl_native_pica_submission_tests: ok\n";

@@ -894,12 +894,13 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         uint64_t drawSubmissionId, uint32_t physicalAddress, size_t byteCount,
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
 
+    bool ConfirmGlobalCert(uint64_t& drawGlobalCert) noexcept;
     bool CaptureIndexAndVertexResources(Sm3dlPicaDrawSubmission &submission,
-                                        uint64_t drawGlobalCert,
+                                        uint64_t &drawGlobalCert,
                                         std::string *error);
     bool CaptureGeometryResource(
         Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
-        uint32_t firstElement, size_t byteCount, uint64_t drawGlobalCert,
+        uint32_t firstElement, size_t byteCount, uint64_t &drawGlobalCert,
         Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
         std::string *error, GeometrySnapshotCacheEntry **entry = nullptr);
     bool SubmitDrawLocked(
@@ -913,7 +914,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     void FlushStagedDrawsLocked();
     void UpdatePendingFlagLocked() noexcept;
     bool CaptureTextureResources(Sm3dlPicaDrawSubmission &submission,
-                                 uint64_t drawGlobalCert,
+                                 uint64_t &drawGlobalCert,
                                  std::string *error);
 
     static constexpr uint8_t kOverrideViewport = 1U << 0U;
@@ -1083,6 +1084,15 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         RenderTargetStamp* Entry = nullptr;
     };
     uint32_t mCommandListBatchDepth = 0U;
+    // Adaptive global write certificate cooldown: under gx_worker=1, Core 0
+    // writes continuously so per-draw LDAR on mRangeGeneration bounces Core 0's
+    // cache line without hitting LastVerifiedGlobalCert. Once a mid-batch cert
+    // change is observed, skip GlobalWriteCertificateAcquire() for a cooldown
+    // window and verify directly via read-mostly per-page write generations.
+    static constexpr uint32_t kGlobalCertCooldownDraws = 64U;
+    uint64_t mLastDrawGlobalCert = 0U;
+    uint32_t mBatchDrawCount = 0U;
+    uint32_t mCertCooldownDraws = 0U;
     PendingRenderTargetStamp mPendingColorStamp{};
     PendingRenderTargetStamp mPendingDepthStamp{};
     // The last generation computed for the color and depth target stamps, with
