@@ -378,9 +378,6 @@ constexpr uint32_t kPtmGetStepHistoryRequest = 0x000B00C2U;
 constexpr uint32_t kPtmGetStepHistoryResponse = 0x000B0042U;
 constexpr uint32_t kPtmGetTotalStepCountRequest = 0x000C0000U;
 constexpr uint32_t kPtmBatteryLevelFull = 5U;
-// ChecksummedMiiData (0x60 bytes) of Azahar's standard Mii, as the Mii
-// selector returns it (sm3dl_native_a32_ctr_host_applet.cpp).
-std::vector<uint8_t> CtrStandardMiiData();
 constexpr uint32_t kHidGetIpcHandlesRequest = 0x000A0000U;
 constexpr uint32_t kHidGetIpcHandlesResponse = 0x000A0047U;
 constexpr uint32_t kSixCopyHandlesDescriptor = 0x14000000U;
@@ -625,6 +622,9 @@ uint64_t NanosecondsToCtrTicks(uint64_t nanoseconds) {
 
 } // namespace
 
+// ChecksummedMiiData (0x60 bytes) of Azahar's standard Mii, as the Mii
+// selector returns it (sm3dl_native_a32_ctr_host_applet.cpp).
+std::vector<uint8_t> CtrStandardMiiData();
 // <directory>/<nome> (icon, banner ou logo); nullopt = seção inexistente.
 std::optional<std::vector<uint8_t>> ReadCtrExeFsSection(const std::filesystem::path& directory,
                                                         std::string_view name);
