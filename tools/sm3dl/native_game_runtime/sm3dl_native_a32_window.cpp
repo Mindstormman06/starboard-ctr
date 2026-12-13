@@ -205,13 +205,22 @@ RunUntilGuestWait(Sm3dlNativeGame::NativeA32Process &process,
 #else
   const auto slowGuest = [] {};
 #endif
+  gForegroundSpinYielded = false;
   auto result = process.Run(wholeAotBlockBudget);
   slowGuest();
+  uint32_t foregroundSlices = 0U;
   while (result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded) {
     // Low-priority workers may poll indefinitely. Once the foreground is
     // waiting, let the host deliver its timers, HID and GPU completions.
     // The worker stays Ready and resumes after those events, not next boot.
     if (process.OnlyBackgroundThreadsReady()) return result;
+    // A spinning foreground thread (ForegroundSpinSlices, ctr_title_profile.h)
+    // also lets the host deliver them; the next run starts with the
+    // highest-priority ready thread.
+    if (gForegroundSpinSlices != 0U && ++foregroundSlices >= gForegroundSpinSlices) {
+      gForegroundSpinYielded = true;
+      return result;
+    }
     if (attention != nullptr && attention->load(std::memory_order_acquire)) return result;
     if (deadline != nullptr && std::chrono::steady_clock::now() >= *deadline) return result;
     if (diagnoseWait && std::chrono::steady_clock::now() - waitStart > std::chrono::seconds(20)) {

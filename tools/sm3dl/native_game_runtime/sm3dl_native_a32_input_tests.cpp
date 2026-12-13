@@ -114,6 +114,19 @@ void EmitMouseAimTimeline(const std::filesystem::path& path, std::string_view ax
         {"frame_origin", "run"}, {"segments", segments}}.dump(2));
 }
 
+// ForegroundSpinSlices: off for SM3DL (all three regions) and a run without a
+// title id, on for any other title.
+void TestForegroundSpinSlices() {
+    for (const uint64_t id : {0x0004000000053F00ULL, 0x0004000000054000ULL, 0x0004000000054100ULL}) {
+        Require(SelectCtrTitleProfile(id).ForegroundSpinSlices == 0U, "SM3DL must run until its threads wait");
+    }
+    Require(SelectCtrTitleProfile(std::nullopt).ForegroundSpinSlices == 0U,
+            "a run without a title id must run until its threads wait");
+    Require(SelectCtrTitleProfile(0x00040000001D1A00ULL).ForegroundSpinSlices == 8U &&
+                SelectCtrTitleProfile(0x0004000000030700ULL).ForegroundSpinSlices == 8U,
+            "other titles give the host its turn after 8 slices");
+}
+
 // Single-screen input defaults from ctr_title_profile.h.
 void TestSingleScreenInput() {
     const auto fallback = SelectCtrTitleProfile(std::nullopt);
@@ -1425,6 +1438,7 @@ int main(int argc, char** argv) {
     Require(rejectedUnknownButton, "unknown native HID button was accepted");
 
     TestSingleScreenInput();
+    TestForegroundSpinSlices();
 
     std::error_code ignored;
     std::filesystem::remove(path, ignored);

@@ -3015,10 +3015,12 @@ void NativeA32WindowSession::RunGuestRefresh(
         gxHoldEarlyConfigured != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kGxHold);
     gxWorker->TickRefresh(Sm3dlNativeGame::NativeA32DeferredReadResolves(), gxHoldEarly);
   }
+  // A foreground thread that spun ForegroundSpinSlices also ends the
+  // guest's part of the refresh (gForegroundSpinYielded).
   const auto guestAtWaitBoundary = [&] {
     return processResult.Kind !=
                Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded ||
-           process.OnlyBackgroundThreadsReady();
+           process.OnlyBackgroundThreadsReady() || gForegroundSpinYielded;
   };
   phaseStart = std::chrono::steady_clock::now();
   const auto guestRefreshStart = phaseStart;

@@ -85,6 +85,15 @@ struct CtrTitleProfile {
     // stick: in a level the right stick also holds D-pad left or right
     // (config/rstick_camera containing 0 turns it off).
     bool RightStickTurnsCamera = true;
+    // A foreground thread that runs this many dispatch slices (about 2 ms
+    // each on the Switch) while no thread of it or above reaches a wait gives
+    // the host its turn: the refresh goes on, the VBlank and the other
+    // interrupts are delivered, and a higher-priority thread they wake runs
+    // first. On the 3DS the interrupt preempts the spinning thread (Luigi's
+    // Mansion polls a flag set by its interrupt-driven threads after it
+    // saves). 0: the run goes on until the threads wait (SM3DL, whose timing
+    // is tuned to that). config/foreground_spin_slices overrides it.
+    uint32_t ForegroundSpinSlices = 8U;
     // The title reads the pad once per game step and makes a long jump only
     // when the crouch was seen a step before the jump: a jump pressed with a
     // fresh crouch is passed up to two refreshes later, in the next step
@@ -93,9 +102,17 @@ struct CtrTitleProfile {
     bool CrouchJumpBuffer = true;
 };
 
+// Super Mario 3D Land (EU, US, JP).
+constexpr bool IsSm3dlTitleId(uint64_t titleId) noexcept {
+    return titleId == 0x0004000000053F00ULL || titleId == 0x0004000000054000ULL ||
+           titleId == 0x0004000000054100ULL;
+}
+
 inline CtrTitleProfile GenericTitleProfile(std::optional<uint64_t> titleId = std::nullopt) {
     CtrTitleProfile profile;
     profile.TitleId = titleId;
+    // SM3DL, and a run without a title id, keep running until the threads wait.
+    if (!titleId.has_value() || IsSm3dlTitleId(*titleId)) profile.ForegroundSpinSlices = 0U;
     return profile;
 }
 

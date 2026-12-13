@@ -194,6 +194,18 @@ void NativeA32WindowSession::Setup() {
                      ? titleHooks.SelectProfile(manifest->TitleId)
                      : Sm3dlNativeGame::SelectCtrTitleProfile(manifest->TitleId);
   genericTitle = !titleProfile.LegacyGuestHooks;
+  gForegroundSpinSlices = titleProfile.ForegroundSpinSlices;
+#if defined(__SWITCH__)
+  if (std::ifstream file(titleHooks.Identity.SwitchConfigPath("foreground_spin_slices")); file) {
+    file >> gForegroundSpinSlices;
+  }
+#else
+  if (const char* value = std::getenv("SM3DL_FOREGROUND_SPIN_SLICES")) {
+    gForegroundSpinSlices = static_cast<uint32_t>(std::strtoul(value, nullptr, 10));
+  }
+#endif
+  std::fprintf(stderr, "SM3DL_FOREGROUND_SPIN slices=%u%s\n", gForegroundSpinSlices,
+               gForegroundSpinSlices == 0U ? " (off: runs until the threads wait)" : "");
   std::fprintf(stderr,
                "SM3DL_TITLE_PROFILE title_id=%016llx profile=%s\n",
                static_cast<unsigned long long>(manifest->TitleId.value_or(0U)),

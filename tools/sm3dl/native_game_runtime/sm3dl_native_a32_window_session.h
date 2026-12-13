@@ -164,6 +164,13 @@ inline bool gSwitchPicaGeometryCacheObserved = false;
 void WriteSwitchBootStage(const char* stage);
 #endif
 
+// CtrTitleProfile::ForegroundSpinSlices of the running title (RunUntilGuestWait).
+inline uint32_t gForegroundSpinSlices = 0U;
+// The last RunUntilGuestWait returned because a foreground thread spun that
+// long: the refresh treats it as a wait boundary (it delivers its events and
+// goes on instead of resuming the guest at once).
+inline bool gForegroundSpinYielded = false;
+
 inline double SecondsSince(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
       .count();
