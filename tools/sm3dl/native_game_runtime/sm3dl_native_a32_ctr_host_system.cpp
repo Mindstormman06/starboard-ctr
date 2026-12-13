@@ -7,9 +7,9 @@ namespace Sm3dlNativeGame {
 
 namespace {
 
-// Blocos de configuração com valor fixo nos padrões do Azahar
-// (service/cfg/cfg_defaults.cpp, acesso Global, lidos pelo cfg:u GetConfig).
-// O tamanho pedido tem de ser o do bloco (o Azahar devolve InvalidSize).
+// Configuration blocks with a fixed value from the Azahar defaults
+// (service/cfg/cfg_defaults.cpp, Global access, read by cfg:u GetConfig).
+// The requested size must be the block's size (Azahar returns InvalidSize).
 // A location name block (country 0x000B0001, state 0x000B0002): 16 language
 // slots of 0x40 UTF-16 code units, each holding `name` (Azahar MakeLocationNames).
 std::vector<uint8_t> LocationNames(std::u16string_view name) {
@@ -53,7 +53,7 @@ std::optional<std::vector<uint8_t>> AzaharDefaultConfigBlock(uint32_t blockId, u
     case 0x000C0000U: value.assign(0xC0U, 0U); break;
     case 0x000C0001U: value.assign(0x14U, 0U); break;  // CoppacsRestriction
     case 0x000C0002U: value.assign(0x200U, 0U); break; // ParentalRestrictionEmail
-    case 0x000D0000U: value = {0x7FU, 0x7FU, 0U, 0U}; break; // EULA aceito: 0x7F.0x7F
+    case 0x000D0000U: value = {0x7FU, 0x7FU, 0U, 0U}; break; // EULA accepted: 0x7F.0x7F
     case 0x000E0000U: value.assign(1U, 0U); break;
     case 0x00130000U: value.assign(4U, 0U); break;     // DebugMode
     case 0x00150002U: value = {'L', '1', 0U, 0U}; break; // ServerType
@@ -562,9 +562,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleAptRequest(
         }
     }
     if (event.Detail == kAptGetSharedFontRequest) {
-        // Bloco de memória com a fonte substituta, relocada para
-        // kCtrSharedFontAddress; o MapMemoryBlock o preenche. Um só objeto
-        // por processo: reaproveita o de um handle ainda aberto.
+        // Memory block with the replacement font, relocated to
+        // kCtrSharedFontAddress; MapMemoryBlock fills it. One object only
+        // per process: reuses the one of a handle that is still open.
         std::shared_ptr<KernelObject> font;
         for (const auto& record : mHandles) {
             if (record.Object && record.Object->Type == "shared_memory:apt_font") {

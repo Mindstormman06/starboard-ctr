@@ -603,11 +603,11 @@ void TestSharedPageDateTime() {
 }
 
 
-// --- Objetos de sincronização do guest (perfil de outro título) ------------
-// Regressão do boot de títulos que não o SM3DL (Super Mario 3D Land):
+// --- Guest synchronization objects (another title's profile) ---------------
+// Boot regression of titles other than SM3DL (Super Mario 3D Land):
 // CreateMutex/CreateSemaphore/ReleaseSemaphore/CreateTimer/SetTimer/
-// CancelTimer/ClearTimer e WaitSynchronization1/N com timeout faltavam no
-// HLE e paravam o boot com SM3DL_HOST_REQUEST_UNSERVED.
+// CancelTimer/ClearTimer and WaitSynchronization1/N with a timeout were missing
+// from the HLE and stopped the boot with SM3DL_HOST_REQUEST_UNSERVED.
 constexpr uint32_t kTestResultTimeout = 0x09401BFEU;
 constexpr uint32_t kTestOutOfRange = 0xD8E007FDU;
 constexpr uint32_t kTestInvalidCombination = 0xE0E01BEEU;
@@ -629,7 +629,7 @@ struct GuestThreads {
             .Action;
     }
 
-    // WaitSynchronization1(handle, timeout em ns; negativo = infinito).
+    // WaitSynchronization1(handle, timeout in ns; negative = infinite).
     NativeA32HostAction Wait1(uint32_t thread, uint32_t handle,
                               int64_t timeout) {
         auto& state = State(thread);
@@ -674,7 +674,7 @@ void MakeGuestThreads(NativeA32Process& process) {
     primary.InitialCpsr = 0x10;
     primary.Priority = 0x30;
     Require(process.CreatePrimaryThread(primary, &error), error);
-    // Thread 1 tem prioridade maior (número menor) que a thread 2.
+    // Thread 1 has a higher priority (lower number) than thread 2.
     Require(process.CreateThread({0x00100000, 1, 0x0FF08000, 0x10, 0, 0x20},
                                  &error) == 1U &&
                 process.CreateThread(
@@ -691,7 +691,7 @@ void TestGuestMutexSemaphoreAndTimeouts() {
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
 
-    // Mutex criado travado pela thread 0; duas esperas infinitas.
+    // Mutex created locked by thread 0; two infinite waits.
     guest.State(0).r[1] = 1;
     Require(guest.Svc(0, 0x13) == NativeA32HostAction::Resume &&
                 guest.State(0).r[0] == 0 && guest.State(0).r[1] != 0,
@@ -712,7 +712,7 @@ void TestGuestMutexSemaphoreAndTimeouts() {
     Require(guest.Svc(1, 0x14) == NativeA32HostAction::Resume &&
                 guest.State(2).r[0] == 0,
             "the second mutex waiter was not woken");
-    // Recursivo para o dono; soltar sem ser dono para o host (falha nomeada).
+    // Recursive for the owner; a release by a non-owner stops the host (named fault).
     Require(guest.Wait1(2, mutex, -1) == NativeA32HostAction::Resume,
             "the mutex owner could not lock recursively");
     guest.State(2).r[0] = mutex;
@@ -731,7 +731,7 @@ void TestGuestMutexSemaphoreAndTimeouts() {
                 guest.State(1).r[0] == 0,
             "an unlocked mutex was not immediately acquired");
 
-    // Semáforo: combinação inválida, espera, liberação, limite e consulta.
+    // Semaphore: invalid combination, wait, release, limit and query.
     guest.State(0).r[1] = 3;
     guest.State(0).r[2] = 2;
     Require(guest.Svc(0, 0x15) == NativeA32HostAction::Resume &&
@@ -769,7 +769,7 @@ void TestGuestMutexSemaphoreAndTimeouts() {
                 guest.State(0).r[0] == kTestResultTimeout,
             "semaphore polls did not consume two counts then time out");
 
-    // Espera com prazo: expira com 0x09401BFE (N também devolve r1 = -1).
+    // Wait with a deadline: expires with 0x09401BFE (N also returns r1 = -1).
     guest.State(0).r[1] = 0;
     Require(guest.Svc(0, 0x17) == NativeA32HostAction::Resume,
             "CreateEvent failed");
@@ -790,7 +790,7 @@ void TestGuestMutexSemaphoreAndTimeouts() {
     Require(guest.State(1).r[0] == kTestResultTimeout &&
                 !host.NextSleepWakeTick().has_value(),
             "WaitSynchronization1 did not time out at its deadline");
-    // Sinalizado antes do prazo: o prazo some com a espera.
+    // Signaled before the deadline: the deadline is removed with the wait.
     Require(guest.Wait1(1, event, 5'000'000) == NativeA32HostAction::Wait,
             "second timed wait did not park");
     guest.State(0).r[0] = event;
@@ -833,7 +833,7 @@ void TestGuestKernelTimers() {
                state.r[0] == 0;
     };
 
-    // One-shot: dispara no prazo exato e acorda a espera.
+    // One-shot: fires at the exact deadline and wakes the wait.
     const uint32_t oneShot = createTimer(0);
     Require(guest.Wait1(1, oneShot, -1) == NativeA32HostAction::Wait &&
                 setTimer(oneShot, 1'000'000, 0) &&
@@ -850,7 +850,7 @@ void TestGuestKernelTimers() {
                 guest.State(0).r[0] == kTestResultTimeout,
             "a consumed one-shot timer stayed signaled");
 
-    // Periódico: sinaliza, rearma; CancelTimer para; savestate preserva.
+    // Periodic: signals, re-arms; CancelTimer stops it; a savestate keeps it.
     Require(setTimer(oneShot, 1'000'000, 1'000'000), "periodic SetTimer");
     host.AdvanceSystemTicks(kMillisecondTicks);
     Require(guest.Wait1(0, oneShot, 0) == NativeA32HostAction::Resume &&
@@ -872,7 +872,7 @@ void TestGuestKernelTimers() {
     Require(guest.Svc(0, 0x1C) == NativeA32HostAction::Resume,
             "CancelTimer after restore failed");
 
-    // Pulse: acorda todas as esperas e não fica sinalizado.
+    // Pulse: wakes every wait and does not stay signaled.
     const uint32_t pulse = createTimer(2);
     Require(guest.Wait1(1, pulse, -1) == NativeA32HostAction::Wait &&
                 guest.Wait1(2, pulse, -1) == NativeA32HostAction::Wait &&
@@ -883,7 +883,7 @@ void TestGuestKernelTimers() {
                 guest.State(0).r[0] == kTestResultTimeout,
             "a pulse timer stayed signaled");
 
-    // Sticky: fica sinalizado até ClearTimer.
+    // Sticky: stays signaled until ClearTimer.
     const uint32_t sticky = createTimer(1);
     Require(setTimer(sticky, 0, 0) &&
                 guest.Wait1(0, sticky, 0) == NativeA32HostAction::Resume &&
@@ -900,7 +900,7 @@ void TestGuestKernelTimers() {
                 guest.State(0).r[0] == kTestOutOfRange,
             "SetTimer accepted a negative initial delay");
 
-    // Timer sem handle: CloseHandle o destrói (nada mais a acordar).
+    // Timer without a handle: CloseHandle destroys it (nothing left to wake).
     Require(setTimer(sticky, 1'000'000, 0) &&
                 host.NextSleepWakeTick().has_value(),
             "sticky timer did not re-arm");
@@ -911,8 +911,8 @@ void TestGuestKernelTimers() {
 }
 
 void TestSm3dlProfileWaitsStayInfinite() {
-    // Perfil do SM3DL (defaults): timeout ignorado como sempre foi, e serviço
-    // desconhecido continua sendo falha nomeada do host.
+    // SM3DL profile (defaults): the timeout is ignored as it always was, and an
+    // unknown service is still a named host fault.
     NativeA32CtrHostServices host(MakeConfig());
     const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
@@ -1061,7 +1061,7 @@ void TestUnknownServicesAreLoggedStubs() {
                     std::string::npos,
             "the stub request log line is missing: " + stubLog);
 #endif
-    // Comando sem HLE de um serviço conhecido também vira stub registrado.
+    // A command without HLE on a known service also becomes a logged stub.
     uint32_t apt = 0;
     Require(GetServiceHandle(guest, srv, "APT:U", &apt) ==
                 NativeA32HostAction::Resume,
@@ -1071,7 +1071,7 @@ void TestUnknownServicesAreLoggedStubs() {
     Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume &&
                 memory.Read32(0x1FF82080, &header) && header == 0x00FE0040,
             "an unhandled APT:U command was not stubbed");
-    // srv: Subscribe etc. sem HLE também.
+    // srv: Subscribe etc. without HLE too.
     Require(memory.Write32(0x1FF82080, 0x00090040) &&
                 memory.Write32(0x1FF82084, 0x100),
             "cannot write srv:Subscribe");
@@ -1133,7 +1133,7 @@ void TestUnknownServicesAreLoggedStubs() {
                     std::string::npos,
             "the failed wait does not name its handles: " + host.SvcEvents().back().Name);
 
-    // Perfil SM3DL: serviço desconhecido continua falha nomeada.
+    // SM3DL profile: an unknown service is still a named fault.
     NativeA32CtrHostServices strictHost(MakeConfig());
     NativeA32Process strictProcess(registry, strictHost);
     MakeGuestThreads(strictProcess);
@@ -1144,21 +1144,21 @@ void TestUnknownServicesAreLoggedStubs() {
             "the SM3DL profile stubbed an unknown service");
 }
 
-// --- Rotinas da biblioteca do RVCT pelos bytes (ctr_library_natives.h) -------
-// O Mario parava no boot da janela em MissingBlock 0x003A0D38: __aeabi_f2ulz
-// chama o helper __fpl_* com uma palavra literal depois do BL, a descoberta
-// marca o CFG como aberto e a função fica fora do whole-AOT.
+// --- RVCT library routines found by their bytes (ctr_library_natives.h) ------
+// Mario stopped at the window boot in MissingBlock 0x003A0D38: __aeabi_f2ulz
+// calls the __fpl_* helper with a literal word after the BL, discovery
+// marks the CFG as open and the function stays out of the whole-AOT.
 void TestRvctLibraryNatives() {
     struct Case { uint32_t Bits; uint64_t Expected; };
     const Case cases[] = {
         {0x00000000U, 0U},                       // +0
         {0x3F000000U, 0U},                       // 0.5
         {0x3F800000U, 1U},                       // 1.0
-        {0x3FC00000U, 1U},                       // 1.5 (trunca)
+        {0x3FC00000U, 1U},                       // 1.5 (truncates)
         {0x4F32D05EU, 3000000000ULL},            // 3e9 (> 2^31)
         {0x5F000000U, 0x8000000000000000ULL},    // 2^63
-        {0x5F7FFFFFU, 0xFFFFFF0000000000ULL},    // maior float < 2^64
-        {0x5F800000U, ~0ULL},                    // 2^64: satura (slot 3)
+        {0x5F7FFFFFU, 0xFFFFFF0000000000ULL},    // largest float < 2^64
+        {0x5F800000U, ~0ULL},                    // 2^64: saturates (slot 3)
         {0x7F800000U, ~0ULL},                    // +inf
         {0x7FC00000U, 0U},                       // NaN (slot 0)
         {0xBF000000U, 0U},                       // -0.5
@@ -1170,7 +1170,7 @@ void TestRvctLibraryNatives() {
         Require(CtrAeabiF2ulz(item.Bits) == item.Expected,
                 "__aeabi_f2ulz native result differs from the RVCT routine");
     }
-    // Achada pelos bytes em qualquer endereço; um byte diferente não casa.
+    // Found by its bytes at any address; one different byte does not match.
     std::vector<uint8_t> text(4U * 40U, 0U);
     std::memcpy(text.data() + 8U, kRvctAeabiF2ulzWords.data(),
                 kRvctAeabiF2ulzWords.size() * 4U);
@@ -1193,24 +1193,24 @@ void TestRvctLibraryNatives() {
                 regs.r[15] == 0x002C6064U,
             "native f2ulz did not return r0:r1 to lr");
 
-    // MK7 parava em MissingBlock 0x005E9F38: o __aeabi_f2lz (com sinal) usa o
-    // mesmo helper e a mesma palavra 0x806DB6DB. Slot 0 = NaN -> 0; slot 3 =
-    // ~(r0 asr 31) e eor 0x80000000 no alto: satura em INT64_MAX/INT64_MIN.
+    // MK7 stopped at MissingBlock 0x005E9F38: __aeabi_f2lz (signed) uses the same
+    // helper and the same word 0x806DB6DB. Slot 0 = NaN -> 0; slot 3 = ~(r0 asr 31)
+    // and eor 0x80000000 in the high word: saturates at INT64_MAX/INT64_MIN.
     const Case signedCases[] = {
         {0x00000000U, 0U},                       // +0
         {0x80000000U, 0U},                       // -0
-        {0x3FC00000U, 1U},                       // 1.5 (trunca)
+        {0x3FC00000U, 1U},                       // 1.5 (truncates)
         {0xBFC00000U, ~0ULL},                    // -1.5 -> -1
         {0xCF32D05EU, 0ULL - 3000000000ULL},     // -3e9
-        {0x5EFFFFFFU, 0x7FFFFF8000000000ULL},    // maior float < 2^63
-        {0x5F000000U, 0x7FFFFFFFFFFFFFFFULL},    // 2^63: satura (slot 3)
+        {0x5EFFFFFFU, 0x7FFFFF8000000000ULL},    // largest float < 2^63
+        {0x5F000000U, 0x7FFFFFFFFFFFFFFFULL},    // 2^63: saturates (slot 3)
         {0x7F800000U, 0x7FFFFFFFFFFFFFFFULL},    // +inf
-        {0xDF000000U, 0x8000000000000000ULL},    // -2^63 exato (direto)
-        {0xDF000001U, 0x8000000000000000ULL},    // < -2^63: satura
+        {0xDF000000U, 0x8000000000000000ULL},    // -2^63 exact (direct)
+        {0xDF000001U, 0x8000000000000000ULL},    // < -2^63: saturates
         {0xFF800000U, 0x8000000000000000ULL},    // -inf
         {0x7FC00000U, 0U},                       // NaN (slot 0)
-        {0xFFC00000U, 0U},                       // NaN negativo
-        {0x80000001U, 0U},                       // subnormal negativo
+        {0xFFC00000U, 0U},                       // negative NaN
+        {0x80000001U, 0U},                       // negative subnormal
     };
     for (const auto& item : signedCases) {
         Require(CtrAeabiF2lz(item.Bits) == item.Expected,
@@ -1238,12 +1238,12 @@ void TestRvctLibraryNatives() {
             "native f2lz did not return r0:r1 to lr");
 }
 
-// --- Perfil de título no executável com janela ------------------------------
-// sm3dl_native_a32_window_setup.cpp ligava sempre os ganchos por PC do SM3DL
-// (projeção, PlayState, composição PICA, UI, TopScreen), typed gameplay, mass
-// e true AOT e os núcleos manuais: num outro code.bin esses PCs caem no meio
-// de funções quaisquer. O perfil genérico desliga tudo isso; o do SM3DL (com
-// ou sem title_id no manifesto) mantém tudo ligado.
+// --- Title profile in the windowed executable -------------------------------
+// sm3dl_native_a32_window_setup.cpp always turned on the SM3DL per-PC hooks
+// (projection, PlayState, PICA composition, UI, TopScreen), typed gameplay,
+// mass and true AOT and the manual cores: in another code.bin those PCs point
+// into the middle of arbitrary functions. The generic profile turns all of that
+// off; the SM3DL one (with or without title_id in the manifest) keeps it all on.
 void TestWindowProfileGatesSm3dlHooks() {
     for (const std::optional<uint64_t> titleId :
          {std::optional<uint64_t>{}, std::optional<uint64_t>{0x0004000000053F00ULL},
@@ -1262,10 +1262,10 @@ void TestWindowProfileGatesSm3dlHooks() {
     }
 }
 
-// --- Fronteira de quadro (ctr_frame_boundary.h) ---------------------------
-// O executável detectava o fim do quadro só por PCs do SM3DL (0x00417014...),
-// que não existem em outro code.bin. O provedor genérico usa o commit de
-// framebuffer no GSP apresentado no VBlank; o SM3DL continua nos PCs.
+// --- Frame boundary (ctr_frame_boundary.h) --------------------------------
+// The executable detected the end of a frame only by SM3DL PCs (0x00417014...),
+// which do not exist in another code.bin. The generic provider uses the
+// framebuffer commit in GSP presented at VBlank; SM3DL stays on the PCs.
 void TestFrameBoundaryProviderSelection() {
     for (const std::optional<uint64_t> titleId :
          {std::optional<uint64_t>{}, std::optional<uint64_t>{0x0004000000053F00ULL}}) {
@@ -1280,13 +1280,13 @@ void TestFrameBoundaryProviderSelection() {
 
 void TestGspFrameBoundaryProvider() {
     GspPresentFrameBoundaryProvider gsp;
-    // Sem commit: VBlank não fecha quadro (loading, espera de VBlank).
+    // No commit: a VBlank does not close a frame (loading, waiting for VBlank).
     Require(!gsp.ObserveVBlank() && !gsp.ObserveVBlank() &&
                 gsp.Stats().Boundaries == 0U && gsp.Stats().VBlanks == 2U,
             "a VBlank without a framebuffer commit closed a frame");
     Require(!gsp.ObserveGuestBlock(0x00417014U),
             "the GSP provider reacted to an SM3DL guest PC");
-    // Topo e baixo no mesmo VBlank: um quadro só.
+    // Top and bottom in the same VBlank: a single frame.
     gsp.ObserveFramebufferCommit(0U, FrameBoundaryCommitKind::SharedMemoryInfo);
     gsp.ObserveFramebufferCommit(1U, FrameBoundaryCommitKind::SharedMemoryInfo);
     Require(gsp.ObserveVBlank() && gsp.Stats().Boundaries == 1U &&
@@ -1294,12 +1294,12 @@ void TestGspFrameBoundaryProvider() {
                 gsp.Stats().ScreenCommits[0] == 1U &&
                 gsp.Stats().ScreenCommits[1] == 1U,
             "top and bottom commits of one VBlank were not one frame");
-    // 60 quadros/s: um commit por VBlank.
+    // 60 frames/s: one commit per VBlank.
     for (int frame = 0; frame < 4; ++frame) {
         gsp.ObserveFramebufferCommit(0U, FrameBoundaryCommitKind::SharedMemoryInfo);
         Require(gsp.ObserveVBlank(), "a 60 Hz commit did not close a frame");
     }
-    // 30 quadros/s: um commit a cada dois VBlanks (SetBufferSwap direto).
+    // 30 frames/s: one commit every two VBlanks (direct SetBufferSwap).
     for (int frame = 0; frame < 3; ++frame) {
         Require(!gsp.ObserveVBlank(), "an idle VBlank closed a frame");
         gsp.ObserveFramebufferCommit(0U, FrameBoundaryCommitKind::SetBufferSwap);
@@ -1315,7 +1315,7 @@ void TestGspFrameBoundaryProvider() {
                 stats.SharedMemoryCommits == 6U &&
                 stats.LastBoundaryVBlank == 13U,
             "the GSP frame boundary rhythm statistics are wrong");
-    // Pausa longa (5+ VBlanks sem quadro) cai no último balde.
+    // A long pause (5+ VBlanks without a frame) is counted in the last bucket.
     for (int idle = 0; idle < 6; ++idle) {
         gsp.ObserveVBlank();
     }
@@ -1364,11 +1364,11 @@ void TestHostReportsGspFrameBoundaries() {
                 memory.IsWritable(0x10000000, 0x1000),
             "cannot map the GSP shared memory");
 
-    // VBlank sem commit: nenhuma fronteira.
+    // VBlank without a commit: no boundary.
     Require(host.SignalVBlank(memory) && frameBoundary.Stats().VBlanks == 1U &&
                 frameBoundary.Stats().Boundaries == 0U,
             "a VBlank without a framebuffer commit closed a frame");
-    // nngx: framebuffer info "dirty" na shared memory (topo e baixo).
+    // nngx: framebuffer info "dirty" in the shared memory (top and bottom).
     const auto publish = [&](uint32_t screen) {
         const uint32_t update = 0x10000200U + screen * 0x40U;
         const uint32_t info = update + 4U + 0x1CU;
@@ -1389,7 +1389,7 @@ void TestHostReportsGspFrameBoundaries() {
             "the shared-memory framebuffer commit did not close one frame");
     Require(host.SignalVBlank(memory) && frameBoundary.Stats().Boundaries == 1U,
             "an acknowledged framebuffer update closed a second frame");
-    // libctru: gsp::Gpu SetBufferSwap, apresentado no VBlank seguinte.
+    // libctru: gsp::Gpu SetBufferSwap, presented at the next VBlank.
     Require(memory.Write32(0x1FF82080, 0x00050200) &&
                 memory.Write32(0x1FF82084, 0) &&
                 memory.Write32(0x1FF82088, 0) &&
@@ -1769,8 +1769,8 @@ void TestControlMemoryMapAndFree() {
 }
 
 
-// Super Mario 3D Land: CreateMemoryBlock de uma página do próprio .bss
-// (depois de 3365 SVCs).
+// Super Mario 3D Land: CreateMemoryBlock of a page of its own .bss
+// (after 3365 SVCs).
 void TestCreateMemoryBlockOfGuestMemory() {
     NativeA32CtrHostServices host(MakeConfig());
     const sm3dl::recomp::a32::Registry registry{};
@@ -1821,7 +1821,7 @@ void TestThreadQueries() {
     Require(guest.Svc(0, 0x35) == NativeA32HostAction::Resume &&
                 guest.State(0).r[1] == 0x28,
             "GetProcessId(current) is wrong");
-    // Super Mario 3D Land parou aqui (SVC 0x0C) depois de 751 SVCs.
+    // Super Mario 3D Land stopped here (SVC 0x0C) after 751 SVCs.
     guest.State(1).r[0] = 0xFFFF8000U;
     guest.State(1).r[1] = 0x2C;
     Require(guest.Svc(1, 0x0C) == NativeA32HostAction::Resume &&
@@ -1874,8 +1874,8 @@ void TestProcessAndHandleInfo() {
     Require(info(0x29, 0x00012345U, 0) == 0xD8E007F7U, "GetHandleInfo of no handle is not an invalid handle");
 }
 
-// APT:GetSharedFont sem arquivos do console: bloco de 0x332000 com a fonte
-// substituta (CFNU, ponteiros relocados para 0x18000000), mapeado só leitura.
+// APT:GetSharedFont without console files: a 0x332000 block with the replacement
+// font (CFNU, pointers relocated to 0x18000000), mapped read-only.
 void TestAptGetSharedFont() {
     NativeA32CtrHostServices host(MakeConfig());
     const sm3dl::recomp::a32::Registry registry{};
@@ -1905,7 +1905,7 @@ void TestAptGetSharedFont() {
     auto& state = guest.State(0);
     state.r[0] = handle;
     state.r[1] = address;
-    state.r[2] = 1U;            // leitura
+    state.r[2] = 1U;            // read
     state.r[3] = 0x10000000U;   // DONTCARE
     Require(guest.Svc(0, 0x1F) == NativeA32HostAction::Resume && state.r[0] == 0U,
             "MapMemoryBlock of the shared font failed");
@@ -1916,13 +1916,13 @@ void TestAptGetSharedFont() {
                 memory.Read32(address + 0x80U, &magic) && magic == 0x554E4643U &&
                 memory.IsMapped(address, 0x332000U) && !memory.IsWritable(address, 4U),
             "shared font block contents");
-    // FINF logo após o cabeçalho CFNT (0x14); o ponteiro do TGLP é absoluto.
+    // FINF right after the CFNT header (0x14); the TGLP pointer is absolute.
     uint32_t tglpMagic = 0;
     Require(memory.Read32(address + 0x80U + 0x14U + 0x10U, &tglp) &&
                 tglp > address && tglp < address + 0x332000U &&
                 memory.Read32(tglp - 8U, &tglpMagic) && tglpMagic == 0x504C4754U,
             "shared font TGLP pointer is not relocated");
-    // Segunda chamada: o mesmo bloco (já mapeado), sem segunda cópia.
+    // Second call: the same block (already mapped), no second copy.
     uint32_t again = 0, secondHandle = 0;
     getSharedFont(&again, &secondHandle);
     state.r[0] = secondHandle;
@@ -1966,12 +1966,12 @@ void TestAptGetSharedFont() {
                 kernelHost.SvcEvents().back().Name);
 }
 
-// --- Applet de biblioteca no APT (seletor de Mii, 0x402) ------------------
-// O SM3DL pré-carrega o seletor de Mii e espera GetAppletInfo dizer
-// "registered && loaded"; o stub zerava a resposta e o jogo esperava para
-// sempre. Semântica do Azahar (applet_manager.cpp, applets/mii_selector.cpp):
-// Preload registra o HLE, Request recebe Response com o bloco de captura e
-// StartLibraryApplet devolve WakeupByExit com o Mii padrão.
+// --- Library applet in APT (Mii selector, 0x402) --------------------------
+// SM3DL preloads the Mii selector and waits for GetAppletInfo to say
+// "registered && loaded"; the stub zeroed the reply and the game waited
+// forever. Azahar semantics (applet_manager.cpp, applets/mii_selector.cpp):
+// Preload registers the HLE, Request receives Response with the capture block and
+// StartLibraryApplet returns WakeupByExit with the default Mii.
 // SDK calls around a library applet: ReplySleepQuery after each wakeup and
 // SendCaptureBufferInfo before the start (A Link Between Worlds' keyboard);
 // SetAppCpuTimeLimit and SetScreenCapturePostPermission at boot.
@@ -2141,7 +2141,7 @@ void TestAptWrapUnwrap() {
 
 void TestAptLibraryAppletMiiSelector() {
     NativeA32CtrHostConfig config = MakeConfig();
-    config.KernelWaitTimeouts = true;  // espera com timeout 0 = consulta
+    config.KernelWaitTimeouts = true;  // a wait with timeout 0 = a poll
     NativeA32CtrHostServices host(std::move(config));
     const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
@@ -2160,7 +2160,7 @@ void TestAptLibraryAppletMiiSelector() {
             Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]),
                     "cannot write APT command");
         }
-        // Buffer estático 0 da thread (saída de Receive/GlanceParameter).
+        // The thread's static buffer 0 (output of Receive/GlanceParameter).
         Require(memory.Write32(0x1FF82180, (0x1000U << 14U) | 2U) &&
                     memory.Write32(0x1FF82184, output),
                 "cannot write static buffer table");
@@ -2172,7 +2172,7 @@ void TestAptLibraryAppletMiiSelector() {
         Require(memory.Read32(command + index * 4U, &value), "cannot read APT reply");
         return value;
     };
-    // Initialize(0x300) e o Wakeup inicial, como o SDK faz no boot.
+    // Initialize(0x300) and the initial Wakeup, as the SDK does at boot.
     Require(call({0x00020080U, 0x300U, 0U}) == NativeA32HostAction::Resume &&
                 word(0) == 0x00020043U && word(1) == 0U,
             "APT:Initialize failed");
@@ -2186,12 +2186,12 @@ void TestAptLibraryAppletMiiSelector() {
     Require(guest.Wait1(0, parameterEvent, 0) == NativeA32HostAction::Resume &&
                 guest.State(0).r[0] != 0U,
             "the parameter event stayed signaled after the Wakeup");
-    // Sem parâmetro pendente, GlanceParameter é NoData (Azahar).
+    // Without a pending parameter, GlanceParameter is NoData (Azahar).
     Require(call({0x000E0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume &&
                 word(0) == 0x000E0040U && word(1) == 0xC8A0CFEFU,
             "GlanceParameter without a parameter is not NoData");
 
-    // Antes do Preload o seletor não existe.
+    // Before the Preload the selector does not exist.
     Require(call({0x00060040U, 0x402U}) == NativeA32HostAction::Resume &&
                 word(0) == 0x00060040U && word(1) == 0xC880CFFAU,
             "GetAppletInfo(0x402) before the preload is not NotFound");
@@ -2201,15 +2201,15 @@ void TestAptLibraryAppletMiiSelector() {
     Require(call({0x00160040U, 0x402U}) == NativeA32HostAction::Resume &&
                 word(1) == 0xC8A0CFFCU,
             "a second PreloadLibraryApplet is not AlreadyExists");
-    // EUR (SystemRegion 2): seletor de Mii 0x000400300000D102, NAND,
-    // registrado, carregado, posição Library.
+    // EUR (SystemRegion 2): Mii selector 0x000400300000D102, NAND,
+    // registered, loaded, position Library.
     Require(call({0x00060040U, 0x402U}) == NativeA32HostAction::Resume &&
                 word(0) == 0x000601C0U && word(1) == 0U && word(2) == 0x0000D102U &&
                 word(3) == 0x00040030U && word(4) == 0U && word(5) == 1U &&
                 word(6) == 1U && word(7) == 1U,
             "GetAppletInfo(0x402) after the preload is not registered && loaded");
-    // O SDK ainda chama PrepareToStart (AlreadyExists, como no Azahar) e
-    // espera IsRegistered(0x402) antes do StartLibraryApplet.
+    // The SDK still calls PrepareToStart (AlreadyExists, as in Azahar) and
+    // waits for IsRegistered(0x402) before StartLibraryApplet.
     Require(call({0x00180040U, 0x402U}) == NativeA32HostAction::Resume &&
                 word(1) == 0xC8A0CFFCU,
             "PrepareToStartLibraryApplet after the preload is not AlreadyExists");
@@ -2223,7 +2223,7 @@ void TestAptLibraryAppletMiiSelector() {
                 isRegistered(0x401U) == 0U && isRegistered(0x406U) == 0U,
             "IsRegistered does not follow the applet slots");
 
-    // Request com o CaptureBufferInfo -> Response com o bloco de captura.
+    // Request with the CaptureBufferInfo -> Response with the capture block.
     std::vector<uint8_t> capture(0x20, 0);
     capture[0] = 0x00; capture[1] = 0x80; capture[2] = 0x07;  // 0x78000 bytes
     Require(memory.WriteBytes(input, capture), "cannot write CaptureBufferInfo");
@@ -2234,7 +2234,7 @@ void TestAptLibraryAppletMiiSelector() {
     Require(guest.Wait1(0, parameterEvent, 0) == NativeA32HostAction::Resume &&
                 guest.State(0).r[0] == 0U,
             "the Response did not signal the parameter event");
-    // Savestate com a Response pendente: consumir e restaurar a traz de volta.
+    // Savestate with the Response pending: consuming it and restoring brings it back.
     const auto saved = host.CaptureState();
     Require(call({0x000D0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume &&
                 word(1) == 0U && word(3) == 3U,
@@ -2255,7 +2255,7 @@ void TestAptLibraryAppletMiiSelector() {
     state.r[0] = captureBlock;
     state.r[1] = 0x1A000000U;
     state.r[2] = 3U;
-    state.r[3] = 3U;  // bloco do heap: other_permissions RW, não DontCare (Azahar)
+    state.r[3] = 3U;  // heap block: other_permissions RW, not DontCare (Azahar)
     Require(guest.Svc(0, 0x1F) == NativeA32HostAction::Resume && state.r[0] == 0U &&
                 memory.IsWritable(0x1A000000U, 0x78000U),
             "the capture block from the Mii selector cannot be mapped");
@@ -2302,8 +2302,8 @@ void TestAptLibraryAppletMiiSelector() {
             "a new capture block mapped on the dormant region kept the old bytes");
     Require(unmap(secondBlock), "UnmapMemoryBlock of the second capture block failed");
 
-    // O SM3DL pede sem captura: size 0 e formatos 0xFFFFFFFF (bytes reais do
-    // jogo). O Azahar cria o bloco de tamanho 0 e responde do mesmo jeito.
+    // SM3DL asks for no capture: size 0 and formats 0xFFFFFFFF (real bytes from the
+    // game). Azahar creates the block of size 0 and answers the same way.
     std::vector<uint8_t> noCapture(0x20, 0);
     std::fill(noCapture.begin() + 0x10, noCapture.begin() + 0x14, uint8_t{0xFF});
     std::fill(noCapture.begin() + 0x1C, noCapture.begin() + 0x20, uint8_t{0xFF});
@@ -2315,22 +2315,22 @@ void TestAptLibraryAppletMiiSelector() {
     Require(call({0x000D0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume &&
                 word(1) == 0U && word(2) == 0x402U && word(3) == 3U && word(6) != 0U,
             "the Response without capture did not carry a block");
-    // O SM3DL mapeia o bloco vazio no endereço 0: nada a mapear, sucesso.
+    // SM3DL maps the empty block at address 0: nothing to map, success.
     state.r[0] = word(6);
     state.r[1] = 0U;
     state.r[2] = 3U;
     state.r[3] = 3U;
     Require(guest.Svc(0, 0x1F) == NativeA32HostAction::Resume && state.r[0] == 0U,
             "MapMemoryBlock of the empty capture block failed");
-    // ... e o desmapeia depois que o seletor fecha (UnmapMemoryBlock, svc 0x20).
+    // ... and unmaps it after the selector closes (UnmapMemoryBlock, svc 0x20).
     const uint32_t emptyBlock = state.r[0] == 0U ? word(6) : 0U;
     state.r[0] = emptyBlock;
     state.r[1] = 0U;
     Require(guest.Svc(0, 0x20) == NativeA32HostAction::Resume && state.r[0] == 0U,
             "UnmapMemoryBlock of the empty capture block failed");
 
-    // StartLibraryApplet com o MiiConfig (0x104 bytes) -> WakeupByExit com o
-    // MiiResult do Mii padrão do Azahar.
+    // StartLibraryApplet with the MiiConfig (0x104 bytes) -> WakeupByExit with the
+    // MiiResult of Azahar's default Mii.
     Require(memory.WriteBytes(input, std::vector<uint8_t>(0x104, 0)), "cannot write MiiConfig");
     Require(call({0x001E0084U, 0x402U, 0x104U, 0U, 0U, (0x104U << 14U) | 2U, input}) ==
                     NativeA32HostAction::Resume &&
@@ -2349,14 +2349,14 @@ void TestAptLibraryAppletMiiSelector() {
     const std::vector<uint8_t> header{0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF};
     Require(std::equal(header.begin(), header.end(), result.begin()),
             "MiiResult return code / guest index is wrong");
-    // MiiData: versão 3, system_id/mii_id big-endian, nome "Citra" UTF-16LE,
-    // CRC-16/XMODEM dos 0x5E bytes em +0x5E (big-endian) = 0x056C.
+    // MiiData: version 3, system_id/mii_id big-endian, name "Citra" UTF-16LE,
+    // CRC-16/XMODEM of the 0x5E bytes at +0x5E (big-endian) = 0x056C.
     Require(result[0x0C] == 3U && result[0x10] == 0xD2U && result[0x18] == 0x98U &&
                 result[0x26] == 'C' && result[0x27] == 0U && result[0x28] == 'i' &&
                 result[0x0C + 0x5E] == 0x05U && result[0x0C + 0x5F] == 0x6CU &&
                 result[0x6C] == 0U && result[0x83] == 0U,
             "MiiResult does not carry Azahar's standard Mii");
-    // O seletor fechou: o slot de applet de biblioteca ficou livre.
+    // The selector closed: the library applet slot is free again.
     Require(call({0x00060040U, 0x402U}) == NativeA32HostAction::Resume &&
                 word(1) == 0xC880CFFAU,
             "the Mii selector is still registered after closing");
@@ -2514,12 +2514,12 @@ void TestAptSoftwareKeyboard() {
             "Close did not return BannedInput without text");
 }
 
-// --- fs:USER OpenDirectory e a sessão de diretório ------------------------
-// Depois do seletor de Mii o SM3DL abre um diretório (0x080B0102) e caía no
-// err:f com "comando sem suporte". Semântica do Azahar (SaveDataArchive::
-// OpenDirectory, DiskDirectory::Read, entrada de 0x228 bytes); os arquivos do
-// diário de saves (.sm3dl-*) não aparecem e o tamanho é o do arquivo
-// ativo do diário (o mesmo do GetSize).
+// --- fs:USER OpenDirectory and the directory session ----------------------
+// After the Mii selector SM3DL opens a directory (0x080B0102) and ended in
+// err:f with "unsupported command". Azahar semantics (SaveDataArchive::
+// OpenDirectory, DiskDirectory::Read, 0x228-byte entry); the save journal
+// files (.sm3dl-*) do not appear and the size is that of the journal's
+// active file (the same as GetSize).
 // fs:USER CreateDirectory in the save archive on disk (Mario Kart 7 creates
 // its extdata folders), with Azahar's results for each failure.
 void TestFsCreateDirectory() {
@@ -2779,8 +2779,8 @@ void TestFsOpenDirectory() {
         call(fs, {0x080B0102U, archiveLow, archiveHigh, 3U, size, (size << 14U) | 2U, pathAddress});
         return word(1);
     };
-    // Diário no meio da execução (a recuperação já rodou no OpenArchive): uma
-    // sobra .sm3dl-old e uma escrita sem flush em b.bin.sm3dl-tmp.
+    // Journal in the middle of a run (the recovery already ran in OpenArchive): a
+    // leftover .sm3dl-old and a write without a flush in b.bin.sm3dl-tmp.
     writeFile(save / "b.bin.sm3dl-old", 2);
     const uint32_t pathSize = writePath("/b.bin");
     call(fs, {0x080201C2U, 0U, archiveLow, archiveHigh, 3U, pathSize, 3U, 0U, (pathSize << 14U) | 2U,
@@ -2842,7 +2842,7 @@ void TestFsOpenDirectory() {
                 first[1].Name == u"b.bin" && first[1].ShortName == "B       " &&
                 first[1].Extension == "BIN" && first[1].Size == 9,
             "the first directory entries are wrong (b.bin has the size the game sees)");
-    // Savestate no meio da listagem: volta do mesmo ponto.
+    // Savestate in the middle of the listing: resumes from the same point.
     const auto saved = host.CaptureState();
     auto second = read(4);
     Require(second.size() == 2 && second[0].Name == u"c.sav" && second[0].Size == 7 &&
@@ -2861,9 +2861,9 @@ void TestFsOpenDirectory() {
     std::filesystem::remove_all(directory, ignored);
 }
 
-// --- Despejo periódico do estado do guest (SM3DL_GUEST_STATE_DUMP) -------
-// O Mario parava no logo sem erro; para saber em que cada thread espera, o
-// despejo mostra PC/LR, o último SVC de cada thread e os IPC que mudaram.
+// --- Periodic dump of the guest state (SM3DL_GUEST_STATE_DUMP) -----------
+// Mario stopped at the logo with no error; to find what each thread waits on,
+// the dump shows PC/LR, the last SVC of each thread and the IPCs that changed.
 void TestGuestStateDump() {
     Require(!ParseGuestStateDumpInterval(nullptr) &&
                 !ParseGuestStateDumpInterval("") &&
@@ -2900,7 +2900,7 @@ void TestGuestStateDump() {
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
     auto& memory = process.Memory();
-    // Thread 1 para num mutex travado pela thread 0.
+    // Thread 1 blocks on a mutex locked by thread 0.
     guest.State(0).r[1] = 1;
     Require(guest.Svc(0, 0x13) == NativeA32HostAction::Resume,
             "CreateMutex failed");
@@ -2909,7 +2909,7 @@ void TestGuestStateDump() {
     guest.State(1).r[14] = 0x00ABCDEFU;
     Require(guest.Wait1(1, mutex, -1) == NativeA32HostAction::Wait,
             "the locked mutex did not park thread 1");
-    // Thread 0 faz dois IPC iguais a um serviço stub.
+    // Thread 0 makes two identical IPCs to a stub service.
     const uint32_t srv = OpenSrv(guest);
     uint32_t news = 0;
     Require(GetServiceHandle(guest, srv, "news:u", &news) ==
@@ -2938,8 +2938,8 @@ void TestGuestStateDump() {
             "the dump skips a thread or its priority:\n" + first);
     Require(has(first, "SM3DL_GUEST_IPC vblank=30 delta=2 total=2 name=\""),
             "the dump does not count the repeated IPC:\n" + first);
-    // Sem IPC novo, o despejo seguinte não repete as linhas IPC e o delta
-    // de SVC é zero.
+    // Without new IPC, the next dump does not repeat the IPC lines and the SVC
+    // delta is zero.
     const std::string second = dumper.Format(process, host, 60, 0U);
     Require(!has(second, "SM3DL_GUEST_IPC") && has(second, "svc_delta=0 "),
             "the second dump repeated unchanged IPC counts:\n" + second);
@@ -2950,7 +2950,7 @@ void TestGuestStateDump() {
     Require(has(third, "SM3DL_GUEST_IPC vblank=90 delta=1 total=3 "),
             "the third dump did not report the IPC delta:\n" + third);
 
-    // Faixas de memória: palavras little-endian; endereço sem mapa = unmapped.
+    // Memory ranges: little-endian words; an address with no mapping = unmapped.
     Require(ParseGuestMemoryRanges("1ff82080:8,0:4").size() == 2U &&
                 ParseGuestMemoryRanges("1ff82080").empty() &&
                 ParseGuestMemoryRanges("1ff82080:0").empty() &&
@@ -2968,7 +2968,7 @@ void TestGuestStateDump() {
                 has(fourth, "addr=0x00000004 words=unmapped\n"),
             "the dump does not show the watched guest memory:\n" + fourth);
 
-    // Sem a contagem por nome o cabeçalho avisa.
+    // Without the per-name count the header says so.
     NativeA32CtrHostServices plain(MakeConfig());
     NativeA32Process plainProcess(registry, plain);
     MakeGuestThreads(plainProcess);
@@ -2977,11 +2977,11 @@ void TestGuestStateDump() {
             "the dump did not say IPC counts are off");
 }
 
-// --- Archive SelfNCCH (id 3): RomFS e seções do ExeFS do próprio título -----
-// O Mario, depois de A na tela de título, abre o archive 3 com caminho vazio e
-// lê o "icon" do ExeFS (SMDH, 0x36C0 bytes) para a caixa do StreetPass. O host
-// respondia 0xE0E046BE (unsupported-archive-path) e o jogo parava em err:f.
-// Comportamento conferido no Azahar (file_sys/archive_selfncch.cpp).
+// --- Archive SelfNCCH (id 3): RomFS and ExeFS sections of the title itself --
+// Mario, after A on the title screen, opens archive 3 with an empty path and
+// reads the ExeFS "icon" (SMDH, 0x36C0 bytes) for the StreetPass box. The host
+// answered 0xE0E046BE (unsupported-archive-path) and the game stopped in err:f.
+// Behavior checked against Azahar (file_sys/archive_selfncch.cpp).
 // err:f: a title's fatal error report stops the run with the report decoded (A Link
 // Between Worlds stopped at ConnectToPort("err:f") with no cause in the log).
 void TestErrfFatalErrorIsReported() {
@@ -3068,8 +3068,8 @@ void TestSelfNcchArchive() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.StubUnknownServices = true;
     config.ExeFsDirectory = directory / "exefs";
-    // Como a janela: com pasta de save, a raiz vazia do SelfNCCH não coincide
-    // com a do SaveData no savestate.
+    // As in the window: with a save folder, the empty SelfNCCH root does not match
+    // the SaveData root in the savestate.
     config.SaveDataDirectory = directory / "save";
     config.RomFsImagePath = directory / "romfs.bin";
     config.RomFsImageOffset = 4;
@@ -3097,7 +3097,7 @@ void TestSelfNcchArchive() {
                 memory.Write32(0x1FF82088, 0) && call(fs) == 0,
             "FS:Initialize failed");
 
-    // OpenArchive(3, caminho vazio) como o Mario faz (pc 0x23E468).
+    // OpenArchive(3, empty path) as Mario does it (pc 0x23E468).
     constexpr uint32_t pathAddress = 0x0FF00200;
     uint32_t faultAddress = 0;
     Require(memory.Write32(pathAddress, 0) && memory.Write32(0x1FF82080, 0x080C00C2) &&
@@ -3114,7 +3114,7 @@ void TestSelfNcchArchive() {
             "FS:OpenArchive(SelfNCCH, empty path) did not open the archive (result 0x" +
                 [&] { std::ostringstream o; o << std::hex << openArchiveResult; return o.str(); }() + ")");
 
-    // OpenFile(archive, caminho binário de 12 bytes {tipo, nome[8]}).
+    // OpenFile(archive, 12-byte binary path {type, name[8]}).
     const auto openFile = [&](uint32_t pathType, uint32_t type, std::string_view name,
                               uint32_t pathSize, uint32_t* session) {
         std::array<uint8_t, 12> path{};
@@ -3159,7 +3159,7 @@ void TestSelfNcchArchive() {
                 returned == icon.size() && memory.ReadBytes(readAddress, readBack) &&
                 readBack == icon,
             "ExeFS icon Read did not return the section bytes");
-    // Azahar ExeFSSectionFile: leitura inteira de uma vez, do offset 0.
+    // Azahar ExeFSSectionFile: the whole section in one read, from offset 0.
     Require(read(iconFile, 0, 0x100, nullptr) == 0xE0C046F9U,
             "a partial ExeFS read was not IncorrectExeFSReadSize");
     Require(read(iconFile, 4, static_cast<uint32_t>(icon.size()), nullptr) == 0xE0C046F8U,
@@ -3188,7 +3188,7 @@ void TestSelfNcchArchive() {
                 romFsRead == std::array<uint8_t, 4>{0xA2, 0xA3, 0xA4, 0xA5},
             "SelfNCCH OpenFile(RomFS) did not open the title RomFS view");
 
-    // Savestate com o archive e a seção abertos: volta lendo os mesmos bytes.
+    // Savestate with the archive and section open: the restore reads the same bytes.
     const auto saved = host.CaptureState();
     std::string error;
     Require(host.RestoreState(saved, process, &error),
@@ -3205,11 +3205,11 @@ void TestSelfNcchArchive() {
     std::filesystem::remove_all(directory, ignored);
 }
 
-// --- cfg:u GetConfig dos blocos padrão do Azahar (cfg_defaults.cpp) ---------
-// Depois do A na tela de título o Mario lê o bloco 0x000D0000 (versão do EULA
-// aceita) e compara com a do SMDH (1.0 = 0x100, 0x2523CC). O stub respondia
-// sucesso sem escrever o buffer: versão < 0x100, o jogo pré-carregava o applet
-// do EULA (0x406) e esperava para sempre por ele. Azahar: EULA 0x7F.0x7F.
+// --- cfg:u GetConfig of Azahar's default blocks (cfg_defaults.cpp) ----------
+// After A on the title screen Mario reads block 0x000D0000 (accepted EULA
+// version) and compares it with the SMDH's (1.0 = 0x100, 0x2523CC). The stub
+// answered success without writing the buffer: version < 0x100, so the game
+// preloaded EULA applet 0x406 and waited for it forever. Azahar: EULA 0x7F.0x7F.
 // frd:u (Mario Kart 7 asks for its friend key, profile, screen name, Mii and
 // friend list): Azahar's answers instead of the logging stub, whose 16 zeroed
 // words left most of the 0x60-byte Mii as request bytes.
@@ -3451,7 +3451,7 @@ int main() {
         "sm3dl_native_a32_ctr_host_test_savedata";
     std::error_code cleanupError;
     std::filesystem::remove_all(saveDataPath, cleanupError);
-    // Backups do diário do save (<save>-backups, ao lado da pasta).
+    // Save journal backups (<save>-backups, next to the folder).
     std::filesystem::remove_all(saveDataPath.string() + "-backups", cleanupError);
     constexpr std::array<uint8_t, 16> romFsBytes{
         0x49, 0x56, 0x46, 0x43, 0x00, 0x01, 0x02, 0x03,
@@ -3671,11 +3671,11 @@ int main() {
         Require(again.Writes == 0U && again.WriteNanoseconds == 0U && again.Commits == 0U,
                 "save I/O totals did not start again from zero");
     }
-    // 05/11 (saves à prova de perda): o backend de pasta deixou de ser
-    // write-through. Write e SetSize vão para <arquivo>.sm3dl-tmp e só
-    // trocam o arquivo no Flush/Close/ControlArchive, como o save transacional
-    // do 3DS; uma queda no meio não deixa mais o save metade novo. As mesmas
-    // asserções de bytes e tamanho valem no ponto de confirmação (Flush).
+    // 05/11 (loss-proof saves): the folder backend is no longer
+    // write-through. Write and SetSize go to <file>.sm3dl-tmp and only
+    // replace the file on Flush/Close/ControlArchive, like the transactional save
+    // of the 3DS; a crash in the middle no longer leaves the save partly new. The same
+    // byte and size assertions hold at the commit point (Flush).
     const auto persisted = [&]() {
         std::ifstream input(saveDataPath / "test.dat", std::ios::binary);
         return std::vector<uint8_t>((std::istreambuf_iterator<char>(input)),

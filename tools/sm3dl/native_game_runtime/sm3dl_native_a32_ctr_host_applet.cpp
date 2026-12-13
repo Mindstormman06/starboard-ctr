@@ -1,13 +1,13 @@
-// CTR host services: applet de biblioteca do APT:U e o seletor de Mii em HLE.
+// CTR host services: the APT:U library applet and the Mii selector in HLE.
 // The software keyboard (applets/swkbd.cpp) closes the same way with the
 // console username, as Azahar's default keyboard frontend does.
 //
-// Segue o Azahar (service/apt/applet_manager.cpp, apt.cpp e
+// Follows Azahar (service/apt/applet_manager.cpp, apt.cpp and
 // applets/mii_selector.cpp): PreloadLibraryApplet/PrepareToStartLibraryApplet
-// registram o applet no slot de biblioteca, GetAppletInfo responde
-// "registered && loaded", SendParameter(Request) recebe Response com o bloco
-// de captura, e StartLibraryApplet fecha o seletor na hora com WakeupByExit e
-// o Mii padrão (o frontend padrão do Azahar faz o mesmo).
+// register the applet in the library slot, GetAppletInfo answers
+// "registered && loaded", SendParameter(Request) receives Response with the
+// capture block, and StartLibraryApplet closes the selector at once with
+// WakeupByExit and the default Mii (Azahar's default frontend does the same).
 #include "sm3dl_native_a32_ctr_host_internal.h"
 #include "ctr_aes_ccm.h"
 
@@ -51,12 +51,12 @@ constexpr size_t kSwkbdCallbackResult = 0x14CU;
 constexpr uint32_t kSwkbdFilterCallback = 1U << 5U;
 constexpr uint32_t kAptCaptureBufferInfoSize = 0x20U;
 constexpr uint32_t kAptMiiConfigSize = 0x104U;
-// AppletPos::Library: o applet foi lançado pela aplicação (GetLockHandle do
-// Azahar corrige AutoLibrary para Library).
+// AppletPos::Library: the applet was launched by the application (Azahar's
+// GetLockHandle corrects AutoLibrary to Library).
 constexpr uint32_t kAptLibraryAppletAttributes = 1U;
 constexpr uint32_t kAptStaticBufferMaximum = 0x1000U;
 
-// Id de applet no nome do evento: "0x402".
+// Applet id in the event name: "0x402".
 std::string HexId(uint32_t value) {
     char text[16];
     std::snprintf(text, sizeof(text), "0x%03x", value);
@@ -113,7 +113,7 @@ std::vector<uint8_t> KeyboardText(std::vector<uint8_t>& config) {
     return bytes;
 }
 
-// Title do seletor de Mii por região do cfg (JPN, USA, EUR, AUS, CHN, KOR, TWN).
+// Mii selector title by cfg region (JPN, USA, EUR, AUS, CHN, KOR, TWN).
 uint64_t MiiSelectorTitleId(uint32_t region) {
     constexpr std::array<uint64_t, 7> titles{
         0x000400300000C102ULL, 0x000400300000C902ULL, 0x000400300000D102ULL,
@@ -147,7 +147,7 @@ void PutUtf16Le(std::vector<uint8_t>& bytes, size_t offset, std::string_view tex
     }
 }
 
-// CRC-16 poly 0x1021, início 0, sem reflexão (3dbrew Mii#Checksum).
+// CRC-16 poly 0x1021, initial value 0, no reflection (3dbrew Mii#Checksum).
 uint16_t MiiChecksum(const uint8_t* data, size_t size) {
     uint16_t crc = 0;
     for (size_t i = 0; i < size; ++i) {
@@ -160,11 +160,11 @@ uint16_t MiiChecksum(const uint8_t* data, size_t size) {
     return crc;
 }
 
-// MiiResult (0x84 bytes) com o Mii padrão do Azahar
-// (MiiSelector::GetStandardMiiResult, despejo do seletor do firmware 11.8.0).
+// MiiResult (0x84 bytes) with Azahar's default Mii
+// (MiiSelector::GetStandardMiiResult, dump of the firmware 11.8.0 selector).
 std::vector<uint8_t> StandardMiiResult() {
     std::vector<uint8_t> result(0x84U, 0U);
-    PutBe32(result, 0x00U, 0U);           // return_code: Mii escolhido
+    PutBe32(result, 0x00U, 0U);           // return_code: Mii chosen
     PutBe32(result, 0x04U, 0U);           // is_guest_mii_selected
     PutBe32(result, 0x08U, 0xFFFFFFFFU);  // selected_guest_mii_index
     constexpr size_t mii = 0x0CU;         // ChecksummedMiiData
@@ -192,7 +192,7 @@ std::vector<uint8_t> StandardMiiResult() {
     PutBe16(result, mii + 0x44U, 0x0052U);      // glasses_details
     PutBe16(result, mii + 0x46U, 0x4850U);      // mole_details
     PutUtf16Le(result, mii + 0x48U, "flTobi");  // author_name
-    // 0x5C bytes do MiiData + 2 de padding, CRC big-endian em +0x5E.
+    // 0x5C bytes of MiiData + 2 of padding, big-endian CRC at +0x5E.
     PutBe16(result, mii + 0x5EU, MiiChecksum(result.data() + mii, 0x5EU));
     return result;
 }
@@ -218,7 +218,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
     uint32_t commandBuffer, NativeA32CtrSvcEvent& event) {
     const uint32_t header = event.Detail;
     const uint32_t command = header >> 16U;
-    // Resposta só com o resultado (MakeBuilder(1, 0)) ou com palavras extras.
+    // Reply with only the result (MakeBuilder(1, 0)) or with extra words.
     const auto reply = [&](uint32_t responseHeader, std::vector<uint32_t> words,
                            const std::string& name) -> std::optional<NativeA32HostResult> {
         bool written = memory.Write32(commandBuffer, responseHeader);
@@ -258,13 +258,13 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
                          ":GetAppletInfo" + id + (slot.Loaded ? ":loaded" : ":registered"));
         }
         if (appletId == mAptApplicationId) {
-            return std::nullopt;  // a própria aplicação: ainda sem HLE
+            return std::nullopt;  // the application itself: no HLE yet
         }
         return result(kAptResultNotFound, ":GetAppletInfo" + id + ":NotFound");
     }
     case kAptIsRegisteredRequest: {
-        // A aplicação e o slot de biblioteca; o resto (applets de sistema,
-        // ids "Any*") não existe aqui.
+        // The application and the library slot; the rest (system applets,
+        // "Any*" ids) does not exist here.
         const bool registered = (mAptApplicationId != 0U && appletId == mAptApplicationId) ||
                                 (slot.Registered && appletId == slot.AppletId);
         return reply(kAptIsRegisteredResponse, {kResultSuccess, registered ? 1U : 0U},
@@ -287,7 +287,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         return result(kResultSuccess, name + id + ":" + LibraryAppletName(appletId));
     }
     case kAptFinishPreloadingLibraryAppletRequest:
-        // O Azahar marca o slot sem conferir o estado (TODO dele).
+        // Azahar marks the slot without checking the state (its own TODO).
         slot.Loaded = true;
         return result(kResultSuccess, ":FinishPreloadingLibraryApplet" + id);
     case kAptSendParameterRequest: {
@@ -301,7 +301,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             !memory.Read32(commandBuffer + 28U, &bufferDescriptor) ||
             !memory.Read32(commandBuffer + 32U, &bufferAddress) ||
             (handleDescriptor & ~0x10U) != 0U || (bufferDescriptor & 0xFU) != 2U) {
-            // Motivo no evento (aparece no despejo do guest e no stub).
+            // Reason in the event (shown in the guest dump and in the stub).
             char detail[96];
             std::snprintf(detail, sizeof(detail),
                           ":SendParameter:invalid:handle_desc=0x%x:handle=0x%x:buffer_desc=0x%x",
@@ -358,8 +358,8 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
                           name + (verdict == 1U ? ":SoftwareKeyboard:Close" : ":SoftwareKeyboard:OK"));
         }
         if (slot.Registered && destination == slot.AppletId && IsHleLibraryApplet(destination)) {
-            // MiiSelector/SoftwareKeyboard::ReceiveParameterImpl: Request com o
-            // CaptureBufferInfo; responde com o bloco de captura.
+            // MiiSelector/SoftwareKeyboard::ReceiveParameterImpl: Request with the
+            // CaptureBufferInfo; answers with the capture block.
             const std::string applet = LibraryAppletName(destination);
             if (signal != kAptSignalRequest ||
                 parameter.Buffer.size() != kAptCaptureBufferInfoSize) {
@@ -372,8 +372,8 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             std::memcpy(&captureSize, parameter.Buffer.data(), sizeof(captureSize));
             auto capture = std::make_shared<KernelObject>();
             capture->Type = "shared_memory:applet_capture";
-            // Size 0 (o SM3DL pede sem captura) vale: o Azahar cria o bloco
-            // vazio; o MapMemoryBlock recusa mapear um bloco de tamanho 0.
+            // Size 0 (SM3DL asks for no capture) is valid: Azahar creates the empty
+            // block; MapMemoryBlock refuses to map a block of size 0.
             capture->FileSize = (static_cast<uint64_t>(captureSize) + 0xFFFU) & ~0xFFFULL;
             SendAptParameter({slot.AppletId, slot.Parent, kAptSignalResponse, capture, {}});
             return result(kResultSuccess, name + ":" + applet + ":Response");
@@ -446,8 +446,8 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             SendAptParameter({appletId, parent, kAptSignalWakeupByExit, nullptr, std::move(config)});
             return result(kResultSuccess, ":StartLibraryApplet" + id + ":SoftwareKeyboard:WakeupByExit");
         }
-        // Wakeup com o MiiConfig -> o seletor fecha logo (frontend padrão
-        // do Azahar): WakeupByExit para quem lançou, com o MiiResult.
+        // Wakeup with the MiiConfig -> the selector closes at once (Azahar's
+        // default frontend): WakeupByExit to the launcher, with the MiiResult.
         const uint32_t parent = slot.Parent;
         slot = {};
         SendAptParameter({appletId, parent, kAptSignalWakeupByExit, nullptr, StandardMiiResult()});
@@ -458,7 +458,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         const bool glance = header == kAptGlanceParameterRequest;
         const std::string name = glance ? ":GlanceParameter" : ":ReceiveParameter";
         if (!glance && mAptWakeupPending) {
-            return std::nullopt;  // o Wakeup inicial segue no HandleAptRequest
+            return std::nullopt;  // the initial Wakeup goes on in HandleAptRequest
         }
         uint32_t bufferSize = 0, staticDescriptor = 0, staticAddress = 0;
         const uint32_t staticBufferTable = state.thread_pointer + 0x180U;
@@ -479,7 +479,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         } else {
             parameter = *mAptParameter;
         }
-        // O APT sempre devolve o buffer com o tamanho pedido (Azahar).
+        // APT always returns the buffer at the requested size (Azahar).
         std::vector<uint8_t> buffer = parameter.Buffer;
         const uint32_t size = std::min(static_cast<uint32_t>(buffer.size()), bufferSize);
         buffer.resize(bufferSize, 0U);
@@ -497,7 +497,7 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
             if (object != 0U) CloseHandle(object);
             return std::nullopt;
         }
-        // Receive consome; Glance só consome DspSleep/DspWakeup (NS do Azahar).
+        // Receive consumes; Glance consumes only DspSleep/DspWakeup (Azahar's NS).
         if (!glance || parameter.Signal == 0x8U || parameter.Signal == 0x9U) {
             if (!(glance && mAptWakeupPending)) mAptParameter.reset();
         }

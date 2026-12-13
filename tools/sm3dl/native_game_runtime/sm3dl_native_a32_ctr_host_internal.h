@@ -79,9 +79,9 @@ constexpr size_t kResourceEvent = 3;
 constexpr size_t kResourceSemaphore = 5;
 constexpr size_t kResourceMutex = 4;
 constexpr size_t kResourceTimer = 6;
-// Resultados do kernel (Azahar svc.cpp / errors.h).
+// Kernel results (Azahar svc.cpp / errors.h).
 constexpr uint32_t kResultTimeout = 0x09401BFEU;
-// GetProcessId / GetThreadId: um processo de aplicação só.
+// GetProcessId / GetThreadId: a single application process.
 constexpr uint32_t kApplicationProcessId = 0x28U;
 constexpr uint32_t kFirstThreadId = 0x100U;
 constexpr uint32_t kResultOutOfRangeKernel = 0xD8E007FDU;
@@ -129,7 +129,7 @@ constexpr uint32_t kAptNotifyToWaitRequest = 0x00430040U;
 constexpr uint32_t kAptNotifyToWaitResponse = 0x00430040U;
 constexpr uint32_t kAptReceiveParameterRequest = 0x000D0080U;
 constexpr uint32_t kAptReceiveParameterResponse = 0x000D0104U;
-// Applet de biblioteca (Azahar apt.cpp/applet_manager.cpp).
+// Library applet (Azahar apt.cpp/applet_manager.cpp).
 constexpr uint32_t kAptGetAppletInfoRequest = 0x00060040U;
 constexpr uint32_t kAptGetAppletInfoResponse = 0x000601C0U;
 constexpr uint32_t kAptIsRegisteredRequest = 0x00090040U;
@@ -147,7 +147,7 @@ constexpr uint32_t kAptSignalResponse = 0x3U;
 constexpr uint32_t kAptSignalMessage = 0x5U;
 constexpr uint32_t kAptSignalWakeupByExit = 0xAU;
 constexpr uint32_t kAptSignalWakeupByCancel = 0xCU;
-// Result: descrição | módulo Applet (51) << 10 | resumo << 21 | nível << 27.
+// Result: description | Applet module (51) << 10 | summary << 21 | level << 27.
 constexpr uint32_t kAptResultNotFound = 0xC880CFFAU;       // NotFound/NotFound/Status
 constexpr uint32_t kAptResultAlreadyExists = 0xC8A0CFFCU;  // AlreadyExists/InvalidState
 constexpr uint32_t kAptResultNoData = 0xC8A0CFEFU;         // NoData/InvalidState
@@ -220,7 +220,7 @@ constexpr uint32_t kDirectoryReadRequest = 0x08010042U;
 constexpr uint32_t kDirectoryReadResponse = 0x08010082U;
 constexpr uint32_t kDirectoryCloseRequest = 0x08020000U;
 constexpr uint32_t kDirectoryCloseResponse = 0x08020040U;
-// Entrada de diretório do FS (Azahar file_sys/directory_backend.h).
+// FS directory entry (Azahar file_sys/directory_backend.h).
 constexpr uint32_t kDirectoryEntrySize = 0x228U;
 constexpr uint32_t kFsPathNotFound = 0xC8804471U;
 constexpr uint32_t kFsUnexpectedFileOrDirectory = 0xE0C04702U;
@@ -250,18 +250,18 @@ constexpr uint32_t kInvalidBufferDescriptor = 0xD9001830U;
 constexpr uint32_t kInvalidSessionHandle = 0xD8E007F7U;
 constexpr uint32_t kSessionClosed = 0xC920181AU;
 constexpr uint32_t kFsSaveDataArchiveId = 4U;
-// SelfNCCH: RomFS e ExeFS (icon/banner/logo) do próprio título. Resultados do
-// Azahar (file_sys/errors.h) para OpenFile/Read neste archive.
+// SelfNCCH: RomFS and ExeFS (icon/banner/logo) of the title itself. Azahar
+// results (file_sys/errors.h) for OpenFile/Read on this archive.
 constexpr uint32_t kFsSelfNcchArchiveId = 3U;
 constexpr std::string_view kExeFsSectionFileType = "client_session:file:exefs";
 constexpr uint32_t kFsRomFsNotFound = 0xC8804464U;
 constexpr uint32_t kFsExeFsSectionNotFound = 0xC8804637U;
 constexpr uint32_t kFsUnsupportedOpenFlags = 0xE0C046F8U;
 constexpr uint32_t kFsIncorrectExeFsReadSize = 0xE0C046F9U;
-// ExtSaveData (6, do próprio título) e SharedExtSaveData (7, do sistema: Play
-// Coins 0xF000000B etc.). Backend de pasta: <pai do save>/extdata/<mídia>/
-// <id alto>/<id baixo>/ (CtrExtDataDirectory). Path binário de 12 bytes:
-// u32 mídia, u32 id baixo, u32 id alto (como o Azahar).
+// ExtSaveData (6, the title's own) and SharedExtSaveData (7, the system's: Play
+// Coins 0xF000000B etc.). Folder backend: <save parent>/extdata/<media>/
+// <high id>/<low id>/ (CtrExtDataDirectory). 12-byte binary path:
+// u32 media, u32 low id, u32 high id (as in Azahar).
 constexpr uint32_t kFsExtSaveDataArchiveId = 6U;
 constexpr uint32_t kFsSharedExtSaveDataArchiveId = 7U;
 constexpr uint32_t kFsExtDataNotFound = 0xC8804478U;
@@ -599,8 +599,8 @@ std::string DescribeLowPath(NativeA32Memory& memory, uint32_t type,
     return result.str();
 }
 
-// allowRoot: "/" vira o caminho vazio (a própria raiz do archive), como o
-// OpenDirectory aceita; arquivos continuam exigindo um nome.
+// allowRoot: "/" becomes the empty path (the root of the archive itself), as
+// OpenDirectory accepts; files still require a name.
 std::optional<std::filesystem::path>
 DecodeArchiveRelativePath(NativeA32Memory& memory, uint32_t type, uint32_t size,
                           uint32_t address, bool allowRoot = false) {
@@ -676,7 +676,7 @@ uint64_t NanosecondsToCtrTicks(uint64_t nanoseconds) {
 // ChecksummedMiiData (0x60 bytes) of Azahar's standard Mii, as the Mii
 // selector returns it (sm3dl_native_a32_ctr_host_applet.cpp).
 std::vector<uint8_t> CtrStandardMiiData();
-// <directory>/<nome> (icon, banner ou logo); nullopt = seção inexistente.
+// <directory>/<name> (icon, banner or logo); nullopt = the section does not exist.
 std::optional<std::vector<uint8_t>> ReadCtrExeFsSection(const std::filesystem::path& directory,
                                                         std::string_view name);
 

@@ -2,9 +2,9 @@
 # game module, the A32 process, savestate and boot probe, and their tests.
 # Included from the root CMakeLists.txt, in its scope.
 
-# System data archives substitutos (fonte compartilhada, Mii, países, NG word)
-# do Citra/Azahar: os .romfs de third_party/ctr_open_source_archives viram
-# arrays no build (README.md e licenças naquela pasta).
+# Replacement system data archives (shared font, Mii, countries, NG word)
+# from Citra/Azahar: the .romfs files in third_party/ctr_open_source_archives
+# become arrays in the build (README.md and licenses in that folder).
 set(_ctr_open_source_archives_dir
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/third_party/ctr_open_source_archives)
 set(_ctr_open_source_archives_names shared_font mii country_list bad_word_list)
@@ -27,9 +27,9 @@ add_custom_command(
         -P ${_ctr_open_source_archives_dir}/embed_romfs.cmake
     DEPENDS ${_ctr_open_source_archives_inputs}
         ${_ctr_open_source_archives_dir}/embed_romfs.cmake
-    COMMENT "Embutindo os system archives substitutos (fonte compartilhada, Mii...)"
+    COMMENT "Embedding the replacement system archives (shared font, Mii...)"
     VERBATIM)
-# Um só produtor do .cpp para as duas bibliotecas abaixo (geradores VS/Make).
+# A single producer of the .cpp for the two libraries below (VS/Make generators).
 add_custom_target(ctr_open_source_archives_data DEPENDS ${_ctr_open_source_archives_cpp})
 
 set(_sm3dl_native_a32_ctr_host_sources
@@ -508,11 +508,11 @@ if (TARGET sm3dl_native_a32_aot)
     sm3dl_target_defaults(sm3dl_native_a32_boot_probe FOLDER Tools)
 endif()
 
-# Boot probe só com o whole-AOT (sem o registro de blocos A32 do SM3DL): serve
-# para qualquer título CTR cujos shards estejam em SM3DL_WHOLE_AOT_GENERATED_DIR
-# (SM3DL_REBUILD_WHOLE_AOT=ON, SM3DL_REGENERATE_WHOLE_AOT=OFF, fora do modo
-# produto). O perfil de título vem do program id do ExHeader no manifesto do
-# processo (ctr_title_profile.h). Montagem: tools/ctr/build_title_boot_probe.sh.
+# Boot probe with only the whole-AOT (without the SM3DL A32 block registry): works
+# for any CTR title whose shards are in SM3DL_WHOLE_AOT_GENERATED_DIR
+# (SM3DL_REBUILD_WHOLE_AOT=ON, SM3DL_REGENERATE_WHOLE_AOT=OFF, outside product
+# mode). The title profile comes from the ExHeader program id in the process
+# manifest (ctr_title_profile.h). Build: tools/ctr/build_title_boot_probe.sh.
 if (TARGET sm3dl_native_whole_aot AND NOT SM3DL_WHOLE_AOT_PRODUCT_MODE)
     add_executable(ctr_title_boot_probe EXCLUDE_FROM_ALL
         tools/sm3dl/native_game_runtime/sm3dl_native_a32_boot_probe.cpp
