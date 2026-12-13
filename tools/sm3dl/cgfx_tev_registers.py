@@ -532,7 +532,9 @@ def main() -> int:
 
     for name, raw_szs in iter_szs_archives(root):
         try:
-            content = ctr_narc.narc(ctr_narc.yaz0(raw_szs))
+            # As ctr_narc.open_szs: an .szs may also hold the NARC uncompressed.
+            packed = raw_szs[:4] == b'Yaz0'
+            content = ctr_narc.narc(ctr_narc.yaz0(raw_szs) if packed else raw_szs)
         except (ValueError, IndexError, struct.error) as error:
             errors.append(f'{name}: {error}')
             continue
