@@ -66,7 +66,7 @@ function Write-StarboardRule {
 function Write-StarboardBanner([string]$Product, [string]$Subtitle) {
     if ($env:NO_COLOR -or [Console]::IsOutputRedirected) {
         Write-Host ""
-        Write-Host "  *  STARBOARD [NX]  -  $Product"
+        Write-Host "  *  STARBOARD  -  $Product"
         Write-StarboardRule
         if (-not [string]::IsNullOrWhiteSpace($Subtitle)) {
             Write-Host "  $Subtitle"
@@ -78,10 +78,7 @@ function Write-StarboardBanner([string]$Product, [string]$Subtitle) {
     Write-Host "*" -ForegroundColor Yellow -NoNewline
     Write-Host "  " -NoNewline
     Write-Host "STARBOARD" -ForegroundColor White -NoNewline
-    Write-Host " [" -ForegroundColor DarkGray -NoNewline
-    Write-Host "N" -ForegroundColor Cyan -NoNewline
-    Write-Host "X" -ForegroundColor Red -NoNewline
-    Write-Host "]  -  " -ForegroundColor DarkGray -NoNewline
+    Write-Host "  -  " -ForegroundColor DarkGray -NoNewline
     Write-Host $Product -ForegroundColor Cyan
     Write-StarboardRule
     if (-not [string]::IsNullOrWhiteSpace($Subtitle)) {
