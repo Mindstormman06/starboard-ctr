@@ -2404,6 +2404,15 @@ bool IsStubEventHandleCommand(std::string_view service, uint32_t command) noexce
     return false;
 }
 
+std::optional<uint32_t> StubReplyValue(std::string_view service, uint32_t command) noexcept {
+    if (service.starts_with("stub:")) service.remove_prefix(5U);
+    // cecd GetCecdState: Azahar's cecd.cpp answers NdmStatusIdle (1). The
+    // zeroed reply is NdmStatusWorking (0): Yo-kai Watch stops cecd and then
+    // asks for the state every frame until cecd is idle.
+    if ((service == "cecd:u" || service == "cecd:s") && command == 0x000EU) return 1U;
+    return std::nullopt;
+}
+
 NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::string& sessionType, uint32_t commandBuffer,
@@ -2427,6 +2436,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
     // worker thread). These answer with an event that is never signaled, as
     // Azahar's cecd.cpp does while no StreetPass data arrives.
     const bool eventGetter = IsStubEventHandleCommand(service, command);
+    const std::optional<uint32_t> replyValue = StubReplyValue(service, command);
     if (count <= 4U || (count & (count - 1U)) == 0U) {
         std::ostringstream line;
         line << "[ctr-host] IPC without HLE: service=\"" << service
@@ -2445,13 +2455,19 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
                  << std::dec;
         }
         line << (eventGetter ? "] -> stub: success with an event that is never signaled"
-                             : "] -> stub: success");
+                 : replyValue ? "] -> stub: success with the value " + std::to_string(*replyValue)
+                              : std::string("] -> stub: success"));
         std::fprintf(stderr, "%s\n", line.str().c_str());
     }
-    bool written = memory.Write32(commandBuffer, (command << 16U) | (eventGetter ? 0x42U : 0x40U)) &&
+    bool written = memory.Write32(commandBuffer, (command << 16U) | (eventGetter ? 0x42U
+                                                                      : replyValue ? 0x80U
+                                                                                   : 0x40U)) &&
                    memory.Write32(commandBuffer + 4U, kResultSuccess);
     for (uint32_t word = 2U; written && word < 16U; ++word) {
         written = memory.Write32(commandBuffer + word * 4U, 0U);
+    }
+    if (written && replyValue) {
+        written = memory.Write32(commandBuffer + 8U, *replyValue);
     }
     event.Name += ":stub:cmd=0x";
     AppendHex8(event.Name, command);

@@ -814,4 +814,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
 // session answers them with an event that is never signaled.
 bool IsStubEventHandleCommand(std::string_view service, uint32_t command) noexcept;
 
+// Commands of services without HLE whose reply carries one value that must not
+// be 0; the stub session answers with that value after the result.
+std::optional<uint32_t> StubReplyValue(std::string_view service, uint32_t command) noexcept;
+
 } // namespace Sm3dlNativeGame

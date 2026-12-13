@@ -1106,6 +1106,23 @@ void TestUnknownServicesAreLoggedStubs() {
 #endif
         cecdEvents.push_back(eventHandle);
     }
+    // cecd:u GetCecdState answers NdmStatusIdle (1), as Azahar does, not the
+    // NdmStatusWorking (0) of the zeroed reply.
+    {
+        Require(memory.Write32(0x1FF82080, 0x000E0000U) && memory.Write32(0x1FF82088, 0xDEADBEEFU),
+                "cannot write the cecd:u GetCecdState request");
+        guest.State(0).r[0] = cecd;
+        uint32_t state = 0;
+        const std::string stateLog = CaptureStderr([&] { stubbed = guest.Svc(0, 0x32); });
+        Require(stubbed == NativeA32HostAction::Resume && memory.Read32(0x1FF82080, &header) &&
+                    header == 0x000E0080U && memory.Read32(0x1FF82084, &result) && result == 0 &&
+                    memory.Read32(0x1FF82088, &state) && state == 1U,
+                "cecd:u GetCecdState did not answer NdmStatusIdle");
+#if !defined(_WIN32)
+        Require(stateLog.find("-> stub: success with the value 1") != std::string::npos,
+                "the cecd:u stub line does not name the value: " + stateLog);
+#endif
+    }
     // ir:USER (Circle Pad Pro): its three event getters answer the same way.
     uint32_t irUser = 0;
     CaptureStderr([&] { GetServiceHandle(guest, srv, "ir:USER", &irUser); });
