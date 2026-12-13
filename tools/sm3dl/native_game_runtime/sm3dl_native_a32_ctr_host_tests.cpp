@@ -2504,6 +2504,18 @@ void TestFsDeleteDirectoryRenameAndExtData() {
     Require(kept == 3U, "DeleteExtSaveData did not keep the files in extdata-backups");
     call({0x08520100U, 1U, 0x00030700U, 0U, 0U});
     Require(word(1) == 0U, "DeleteExtSaveData of missing extdata is not success");
+    // Only a leftover .format: it moves too, twice in the same second without
+    // the second move landing on the first.
+    for (int round = 0; round < 2; ++round) {
+        writeFile(extdata.string() + ".format", "format");
+        call({0x08520100U, 1U, 0x00030700U, 0U, 0U});
+        Require(word(1) == 0U && !std::filesystem::exists(extdata.string() + ".format"),
+                "DeleteExtSaveData did not move a leftover .format");
+    }
+    size_t formats = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory / "extdata-backups"))
+        formats += entry.path().extension() == ".format";
+    Require(formats == 3U, "a moved .format landed on an earlier one");
     std::filesystem::remove_all(directory, ignored);
 }
 

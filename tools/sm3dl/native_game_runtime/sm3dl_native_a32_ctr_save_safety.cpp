@@ -335,21 +335,44 @@ std::filesystem::path CtrSaveBackupRoot(const std::filesystem::path& saveDirecto
 }
 
 bool CtrMoveDirectoryAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
-                           const std::string& name, std::filesystem::path* destination) {
+                           const std::string& name, const std::vector<std::string>& siblingSuffixes,
+                           std::filesystem::path* destination) {
     destination->clear();
     std::error_code error;
     const auto status = std::filesystem::symlink_status(directory, error);
-    if (status.type() == std::filesystem::file_type::not_found) return true;
-    if (error || !std::filesystem::is_directory(status)) return false;
+    const bool present = status.type() != std::filesystem::file_type::not_found;
+    if (present && (error || !std::filesystem::is_directory(status))) return false;
+    std::vector<std::filesystem::path> siblings;
+    for (const auto& suffix : siblingSuffixes) {
+        std::error_code siblingError;
+        if (std::filesystem::is_regular_file(directory.string() + suffix, siblingError))
+            siblings.emplace_back(directory.string() + suffix);
+    }
+    if (!present && siblings.empty()) return true;
     std::filesystem::create_directories(backupRoot, error);
     if (error) return false;
     const auto target = UnusedPath(backupRoot, name + "-" + Timestamp());
-    std::filesystem::rename(directory, target, error);
-    if (error) {
-        if (!CopyTree(directory, target) || FilesIn(target, true) != FilesIn(directory, true)) return false;
-        error.clear();
-        std::filesystem::remove_all(directory, error);
-        if (error) return false;
+    if (!present) {
+        // Reserves the name, so a later move never lands on these files.
+        std::filesystem::create_directory(target, error);
+    } else {
+        std::filesystem::rename(directory, target, error);
+        if (error) {
+            if (!CopyTree(directory, target) || FilesIn(target, true) != FilesIn(directory, true)) return false;
+            error.clear();
+            std::filesystem::remove_all(directory, error);
+        }
+    }
+    if (error) return false;
+    for (const auto& sibling : siblings) {
+        const std::filesystem::path moved(target.string() + sibling.string().substr(directory.string().size()));
+        std::filesystem::rename(sibling, moved, error);
+        if (error) {
+            if (!CopyBytes(sibling, moved)) return false;
+            error.clear();
+            std::filesystem::remove(sibling, error);
+            if (error) return false;
+        }
     }
     *destination = target;
     return true;

@@ -40,6 +40,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Sm3dlNativeGame {
 
@@ -117,9 +118,12 @@ bool CtrArchivePathContained(const std::filesystem::path& root, const std::files
 // candidate (absoluto ou não) está dentro de root, lexicalmente.
 bool CtrPathWithin(const std::filesystem::path& root, const std::filesystem::path& candidate);
 // Moves directory to backupRoot/<name>-<date> (rename, or a checked copy and
-// then removal). True with *destination empty when directory does not exist.
+// then removal), and each file <directory><suffix> to <destination><suffix>.
+// The destination name is never reused. True with *destination empty when
+// neither the directory nor any of those files exists.
 bool CtrMoveDirectoryAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
-                           const std::string& name, std::filesystem::path* destination);
+                           const std::string& name, const std::vector<std::string>& siblingSuffixes,
+                           std::filesystem::path* destination);
 // Formato sintetizado de save legado (pasta com arquivos e sem .format):
 // {tamanho, dirs, arquivos, duplicado}. nullopt se a pasta não tem arquivo.
 std::optional<std::array<uint32_t, 4>> CtrLegacySaveFormatInfo(const std::filesystem::path& saveDirectory);

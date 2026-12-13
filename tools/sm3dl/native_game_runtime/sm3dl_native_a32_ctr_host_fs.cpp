@@ -1433,19 +1433,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             char name[48];
             std::snprintf(name, sizeof(name), "delete-%u-%08x-%08x", media, high, low);
             std::filesystem::path aside;
-            bool ok = media <= 1U &&
-                      CtrMoveDirectoryAside(directory, CtrSaveBackupRoot(base), name, &aside);
-            for (const char* suffix : {".format", ".icon"}) {
-                const std::filesystem::path sibling(directory.string() + suffix);
-                std::error_code error;
-                if (!ok || !std::filesystem::is_regular_file(sibling, error)) continue;
-                if (aside.empty()) {
-                    std::filesystem::create_directories(CtrSaveBackupRoot(base), error);
-                    aside = CtrSaveBackupRoot(base) / name;
-                }
-                std::filesystem::rename(sibling, std::filesystem::path(aside.string() + suffix), error);
-                ok = !error;
-            }
+            const bool ok = media <= 1U && CtrMoveDirectoryAside(directory, CtrSaveBackupRoot(base), name,
+                                                                 {".format", ".icon"}, &aside);
+            if (!aside.empty())
+                std::fprintf(stderr, "SM3DL_EXTDATA_DELETE extdata moved to %s\n", aside.string().c_str());
             const uint32_t result = ok ? kResultSuccess : kFsBackendFailure;
             if (memory.Write32(commandBuffer, kFsDeleteExtSaveDataResponse) &&
                 memory.Write32(commandBuffer + 4U, result)) {
