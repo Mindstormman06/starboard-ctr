@@ -169,6 +169,12 @@ constexpr uint32_t kAptGetAppCpuTimeLimitResponse = 0x00500080U;
 constexpr uint32_t kAptSetScreenCapturePostPermissionRequest = 0x00550040U;
 constexpr uint32_t kAptGetScreenCapturePostPermissionRequest = 0x00560000U;
 constexpr uint32_t kAptGetScreenCapturePostPermissionResponse = 0x00560080U;
+constexpr uint32_t kAptWrapRequest = 0x00460104U;
+constexpr uint32_t kAptWrapResponse = 0x00460044U;
+constexpr uint32_t kAptUnwrapRequest = 0x00470104U;
+constexpr uint32_t kAptUnwrapResponse = 0x00470044U;
+// Azahar's Unwrap failure: description 1, module PS (65), WrongArgument, Status.
+constexpr uint32_t kAptUnwrapMacMismatch = 0xC9010401U;
 constexpr uint32_t kFsInitializeRequest = 0x08010002U;
 constexpr uint32_t kFsInitializeResponse = 0x08010040U;
 constexpr uint32_t kFsInitializeWithSdkVersionRequest = 0x08610042U;

@@ -9,6 +9,7 @@
 // de captura, e StartLibraryApplet fecha o seletor na hora com WakeupByExit e
 // o Mii padrão (o frontend padrão do Azahar faz o mesmo).
 #include "sm3dl_native_a32_ctr_host_internal.h"
+#include "ctr_aes_ccm.h"
 
 #include <algorithm>
 #include <array>
@@ -553,6 +554,66 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         }
         mAptCpuTimeLimit = percent;
         return result(kResultSuccess, ":SetAppCpuTimeLimit:" + std::to_string(percent));
+    }
+    case kAptWrapRequest:
+    case kAptUnwrapRequest: {
+        // Azahar: AES-CCM with key slot 0x31; the key is a console secret,
+        // and Azahar without the console keys uses a zero key, as here, so
+        // data the title wraps itself unwraps again. Wrap removes the nonce
+        // (nonce_size & ~3, at most 12 bytes, at nonce_offset) from the
+        // input and writes it first, then the ciphertext and the 16-byte
+        // MAC; Unwrap puts the nonce back at nonce_offset. Inputs over
+        // 64 KiB are left to the generic stub.
+        const bool wrap = header == kAptWrapRequest;
+        std::array<uint32_t, 8> words{};
+        for (size_t i = 0; i < words.size(); ++i) {
+            if (!memory.Read32(commandBuffer + 4U + static_cast<uint32_t>(i * 4U), &words[i])) {
+                return std::nullopt;
+            }
+        }
+        const uint32_t outputSize = words[0], inputSize = words[1], nonceOffset = words[2];
+        const uint32_t nonceSize = std::min<uint32_t>(words[3] & ~3U, 12U);
+        const uint32_t inputDescriptor = words[4], inputAddress = words[5];
+        const uint32_t outputDescriptor = words[6], outputAddress = words[7];
+        // Mapped buffers (type bit 3), readable input (bit 1), writable
+        // output (bit 2), each as large as its size word.
+        const bool mapped = (inputDescriptor & 0xBU) == 0xAU && (inputDescriptor >> 4U) == inputSize &&
+                            (outputDescriptor & 0xDU) == 0xCU && (outputDescriptor >> 4U) == outputSize;
+        const uint32_t macSize = wrap ? 0U : 16U;
+        if (!mapped || inputSize > 0x10000U || inputSize < nonceSize + macSize ||
+            outputSize != (wrap ? inputSize + 16U : inputSize - 16U) ||
+            nonceOffset > inputSize - nonceSize - macSize) {
+            return std::nullopt;
+        }
+        std::vector<uint8_t> input(inputSize);
+        if (!memory.ReadBytes(inputAddress, input)) {
+            return std::nullopt;
+        }
+        CtrCcmNonce nonce{};
+        const uint32_t nonceAt = wrap ? nonceOffset : 0U;
+        std::copy_n(input.begin() + nonceAt, nonceSize, nonce.begin());
+        std::vector<uint8_t> output;
+        uint32_t code = kResultSuccess;
+        if (wrap) {
+            std::vector<uint8_t> plain(input.begin(), input.begin() + nonceOffset);
+            plain.insert(plain.end(), input.begin() + nonceOffset + nonceSize, input.end());
+            output.assign(nonce.begin(), nonce.begin() + nonceSize);
+            const auto cipher = CtrCcmEncryptSign(plain, nonce, CtrAesKey{});
+            output.insert(output.end(), cipher.begin(), cipher.end());
+        } else if (auto plain = CtrCcmDecryptVerify(std::span(input).subspan(nonceSize), nonce, CtrAesKey{})) {
+            output.assign(plain->begin(), plain->begin() + nonceOffset);
+            output.insert(output.end(), nonce.begin(), nonce.begin() + nonceSize);
+            output.insert(output.end(), plain->begin() + nonceOffset, plain->end());
+        } else {
+            code = kAptUnwrapMacMismatch;
+        }
+        if (!output.empty() && !memory.WriteBytes(outputAddress, output)) {
+            return std::nullopt;
+        }
+        return reply(wrap ? kAptWrapResponse : kAptUnwrapResponse,
+                     {code, inputDescriptor, inputAddress, outputDescriptor, outputAddress},
+                     std::string(wrap ? ":Wrap:size=" : ":Unwrap:size=") + std::to_string(inputSize) +
+                         (code == kResultSuccess ? "" : ":mac-mismatch"));
     }
     case kAptSetScreenCapturePostPermissionRequest: {
         uint32_t permission = 0;

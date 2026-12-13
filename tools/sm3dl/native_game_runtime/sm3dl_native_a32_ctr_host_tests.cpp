@@ -1,3 +1,4 @@
+#include "ctr_aes_ccm.h"
 #include "ctr_frame_boundary.h"
 #include "ctr_title_profile.h"
 #include "ctr_library_natives.h"
@@ -1984,6 +1985,88 @@ void TestAptSleepCaptureAndCpuLimit() {
             "the CPU time limit, the permission or the capture buffer info did not survive a savestate");
 }
 
+// APT Wrap/Unwrap: AES-128-CCM with a zero key (Azahar without the console
+// keys). Mario Kart 7 wraps 0x60 bytes with the nonce at 0xC, nonce size 0xA
+// (8 used). The expected bytes come from the Python cryptography package's
+// AESCCM; the AES block is the FIPS-197 appendix C.1 example.
+void TestAptWrapUnwrap() {
+    CtrAesKey fipsKey{};
+    CtrAesBlock fipsPlain{};
+    for (size_t i = 0; i < 16U; ++i) {
+        fipsKey[i] = static_cast<uint8_t>(i);
+        fipsPlain[i] = static_cast<uint8_t>(i * 0x11U);
+    }
+    const CtrAesBlock fipsCipher{0x69, 0xC4, 0xE0, 0xD8, 0x6A, 0x7B, 0x04, 0x30,
+                                 0xD8, 0xCD, 0xB7, 0x80, 0x70, 0xB4, 0xC5, 0x5A};
+    Require(CtrAes128EncryptBlock(fipsPlain, fipsKey) == fipsCipher, "AES-128 differs from FIPS-197 C.1");
+
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t apt = 0;
+    Require(GetServiceHandle(guest, srv, "APT:U", &apt) == NativeA32HostAction::Resume && apt != 0,
+            "APT:U was not opened");
+    constexpr uint32_t command = 0x1FF82080;
+    constexpr uint32_t plainAddress = 0x0FF00400;
+    constexpr uint32_t wrappedAddress = 0x0FF00800;
+    constexpr uint32_t backAddress = 0x0FF00C00;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write APT command");
+        }
+        guest.State(0).r[0] = apt;
+        return guest.Svc(0, 0x32) == NativeA32HostAction::Resume && guest.State(0).r[0] == 0U;
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read APT reply");
+        return value;
+    };
+    // Plaintext 00..57 with the nonce 00..07 inserted at 0xC.
+    std::vector<uint8_t> input;
+    for (uint32_t i = 0; i < 0xCU; ++i) input.push_back(static_cast<uint8_t>(i));
+    for (uint32_t i = 0; i < 8U; ++i) input.push_back(static_cast<uint8_t>(i));
+    for (uint32_t i = 0xCU; i < 0x58U; ++i) input.push_back(static_cast<uint8_t>(i));
+    Require(memory.WriteBytes(plainAddress, input), "cannot write the plaintext");
+    Require(call({0x00460104U, 0x70U, 0x60U, 0xCU, 0xAU, 0x60AU, plainAddress, 0x70CU, wrappedAddress}) &&
+                word(0) == 0x00460044U && word(1) == 0U && word(2) == 0x60AU && word(3) == plainAddress &&
+                word(4) == 0x70CU && word(5) == wrappedAddress && host.SvcEvents().back().Handled,
+            "APT Wrap was not answered: " + host.SvcEvents().back().Name);
+    std::vector<uint8_t> wrapped(0x70);
+    Require(memory.ReadBytes(wrappedAddress, wrapped), "cannot read the wrapped data");
+    const std::vector<uint8_t> nonce{0, 1, 2, 3, 4, 5, 6, 7};
+    const std::vector<uint8_t> cipherStart{0xBD, 0x8C, 0x25, 0x9E, 0x29, 0x7E, 0x72, 0x7A,
+                                           0x46, 0x7A, 0x32, 0x8E, 0x7A, 0x7E, 0x65, 0x31};
+    const std::vector<uint8_t> mac{0x31, 0x38, 0x56, 0xD8, 0xB2, 0x39, 0x32, 0xD5,
+                                   0x97, 0xF1, 0x56, 0xA4, 0x13, 0x31, 0x92, 0x97};
+    Require(std::equal(nonce.begin(), nonce.end(), wrapped.begin()) &&
+                std::equal(cipherStart.begin(), cipherStart.end(), wrapped.begin() + 8) &&
+                std::equal(mac.begin(), mac.end(), wrapped.end() - 16),
+            "APT Wrap is not nonce, AES-CCM ciphertext and MAC");
+
+    Require(memory.WriteBytes(backAddress, std::vector<uint8_t>(0x60, 0xEE)) &&
+                call({0x00470104U, 0x60U, 0x70U, 0xCU, 0xAU, 0x70AU, wrappedAddress, 0x60CU, backAddress}) &&
+                word(0) == 0x00470044U && word(1) == 0U && word(3) == wrappedAddress && word(5) == backAddress,
+            "APT Unwrap was not answered: " + host.SvcEvents().back().Name);
+    std::vector<uint8_t> back(0x60);
+    Require(memory.ReadBytes(backAddress, back) && back == input, "APT Unwrap did not restore the input");
+
+    // A changed byte fails the MAC: Azahar's PS error, nothing written.
+    wrapped[0x20] ^= 1U;
+    Require(memory.WriteBytes(wrappedAddress, wrapped) &&
+                memory.WriteBytes(backAddress, std::vector<uint8_t>(0x60, 0xEE)) &&
+                call({0x00470104U, 0x60U, 0x70U, 0xCU, 0xAU, 0x70AU, wrappedAddress, 0x60CU, backAddress}) &&
+                word(0) == 0x00470044U && word(1) == 0xC9010401U,
+            "APT Unwrap accepted a changed ciphertext");
+    Require(memory.ReadBytes(backAddress, back) && back == std::vector<uint8_t>(0x60, 0xEE),
+            "APT Unwrap wrote output after a MAC mismatch");
+}
+
 void TestAptLibraryAppletMiiSelector() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.KernelWaitTimeouts = true;  // espera com timeout 0 = consulta
@@ -3276,6 +3359,7 @@ int main() {
     TestCreateMemoryBlockOfGuestMemory();
     TestAptGetSharedFont();
     TestAptSleepCaptureAndCpuLimit();
+    TestAptWrapUnwrap();
     TestAptLibraryAppletMiiSelector();
     TestAptSoftwareKeyboard();
     TestFsOpenDirectory();

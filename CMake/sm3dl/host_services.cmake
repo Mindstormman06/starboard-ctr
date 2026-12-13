@@ -33,6 +33,7 @@ add_custom_command(
 add_custom_target(ctr_open_source_archives_data DEPENDS ${_ctr_open_source_archives_cpp})
 
 set(_sm3dl_native_a32_ctr_host_sources
+    tools/sm3dl/native_game_runtime/ctr_aes_ccm.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_system_archives.cpp
     ${_ctr_open_source_archives_cpp}
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host.cpp
