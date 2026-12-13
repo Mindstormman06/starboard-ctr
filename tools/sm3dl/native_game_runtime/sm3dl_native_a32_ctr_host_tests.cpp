@@ -1106,6 +1106,25 @@ void TestUnknownServicesAreLoggedStubs() {
 #endif
         cecdEvents.push_back(eventHandle);
     }
+    // ir:USER (Circle Pad Pro): its three event getters answer the same way.
+    uint32_t irUser = 0;
+    CaptureStderr([&] { GetServiceHandle(guest, srv, "ir:USER", &irUser); });
+    Require(irUser != 0, "ir:USER was not opened");
+    for (const uint32_t command : {0x000AU, 0x000BU, 0x000CU, 0x0009U}) {
+        Require(memory.Write32(0x1FF82080, command << 16U) && memory.Write32(0x1FF8208C, 0xDEADBEEFU),
+                "cannot write the ir:USER request");
+        guest.State(0).r[0] = irUser;
+        uint32_t eventHandle = 0;
+        CaptureStderr([&] { stubbed = guest.Svc(0, 0x32); });
+        const bool getter = command != 0x0009U;
+        Require(stubbed == NativeA32HostAction::Resume && memory.Read32(0x1FF82080, &header) &&
+                    header == ((command << 16U) | (getter ? 0x42U : 0x40U)) &&
+                    memory.Read32(0x1FF8208C, &eventHandle) &&
+                    (getter ? eventHandle != 0 && eventHandle != 0xDEADBEEFU : eventHandle == 0) &&
+                    host.SvcEvents().back().Name.ends_with(":event") == getter,
+                "ir:USER GetReceiveEvent, GetSendEvent and GetConnectionStatusEvent return an "
+                "event handle, Disconnect does not");
+    }
     // Threads 0 and 2 park on the two events: valid, and never signaled.
     for (const uint32_t thread : {0U, 2U}) {
         Require(guest.Wait1(thread, cecdEvents[thread == 0U ? 0U : 1U], -1) == NativeA32HostAction::Wait &&

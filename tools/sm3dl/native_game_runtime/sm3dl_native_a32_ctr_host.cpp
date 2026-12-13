@@ -2352,7 +2352,12 @@ void NativeA32CtrHostServices::ExpireSynchronizationTimeouts() {
 bool IsStubEventHandleCommand(std::string_view service, uint32_t command) noexcept {
     if (service.starts_with("stub:")) service.remove_prefix(5U);
     // cecd GetCecInfoEventHandle and GetChangeStateEventHandle (Azahar cecd.cpp).
-    return (service == "cecd:u" || service == "cecd:s") && (command == 0x000FU || command == 0x0010U);
+    if (service == "cecd:u" || service == "cecd:s") return command == 0x000FU || command == 0x0010U;
+    // ir:USER GetReceiveEvent, GetSendEvent and GetConnectionStatusEvent (Azahar
+    // ir_user.cpp): no Circle Pad Pro connects. Kid Icarus: Uprising waits on the
+    // connection status event.
+    if (service == "ir:USER") return command >= 0x000AU && command <= 0x000CU;
+    return false;
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
