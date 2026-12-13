@@ -1259,6 +1259,10 @@ void TestWindowProfileGatesSm3dlHooks() {
                 "title window must transfer from inside a target on the GPU");
         Require(profile.SingleScreen,
                 "title window must enable single-screen composition");
+        // Another title is not logged (or given probe files) as SM3DL.
+        const bool sm3dl = !titleId.has_value() || IsSm3dlTitleId(*titleId);
+        Require(profile.Name == (sm3dl ? std::string_view{"sm3dl"} : std::string_view{"generic"}),
+                "title profile name does not match the title");
     }
 }
 

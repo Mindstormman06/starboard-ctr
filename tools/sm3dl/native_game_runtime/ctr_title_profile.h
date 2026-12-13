@@ -39,7 +39,8 @@ struct CtrTitleTouchShortcut {
 struct CtrTitleProfile {
     CtrTitleKind Kind = CtrTitleKind::Generic;
     std::optional<uint64_t> TitleId;
-    // Probe file prefix (save data, reports).
+    // Probe file prefix (save data, reports) and the name in the
+    // SM3DL_TITLE_PROFILE log line: "sm3dl", or "generic" for another title.
     std::string_view Name = "sm3dl";
     // Hand-written native overrides at fixed guest PCs (unused for SM3DL).
     bool ManualCompiledFunctions = false;
@@ -112,7 +113,11 @@ inline CtrTitleProfile GenericTitleProfile(std::optional<uint64_t> titleId = std
     CtrTitleProfile profile;
     profile.TitleId = titleId;
     // SM3DL, and a run without a title id, keep running until the threads wait.
-    if (!titleId.has_value() || IsSm3dlTitleId(*titleId)) profile.ForegroundSpinSlices = 0U;
+    if (!titleId.has_value() || IsSm3dlTitleId(*titleId)) {
+        profile.ForegroundSpinSlices = 0U;
+    } else {
+        profile.Name = "generic";
+    }
     return profile;
 }
 
