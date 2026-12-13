@@ -970,9 +970,9 @@ void TestSvcTrace() {
         " SendSyncRequest\n# comment\n-SendSyncRequest:srv ,,\r\n-\nGetSystemTick\r\n");
     Require(rules == std::vector<std::string>{"SendSyncRequest", "-SendSyncRequest:srv", "GetSystemTick"},
             "svc trace rules were not parsed one per line or comma");
-    Require(CtrSvcTraceMatches(rules, "SendSyncRequest:stub:ptm:u:stub") &&
+    Require(CtrSvcTraceMatches(rules, "SendSyncRequest:stub:news:u:stub") &&
                 CtrSvcTraceMatches(rules, "GetSystemTick") &&
-                !CtrSvcTraceMatches(rules, "SendSyncRequest:srv::GetServiceHandle:ptm:u") &&
+                !CtrSvcTraceMatches(rules, "SendSyncRequest:srv::GetServiceHandle:news:u") &&
                 !CtrSvcTraceMatches(rules, "WaitSynchronization1") &&
                 !CtrSvcTraceMatches({}, "SendSyncRequest"),
             "svc trace rules did not match by prefix with '-' exclusions");
@@ -987,23 +987,23 @@ void TestSvcTrace() {
     GuestThreads guest{host, process};
     auto& memory = process.Memory();
     uint32_t srv = 0;
-    uint32_t ptm = 0;
+    uint32_t news = 0;
     const std::string openLog = CaptureStderr([&] {
         srv = OpenSrv(guest);
-        GetServiceHandle(guest, srv, "ptm:u", &ptm);
+        GetServiceHandle(guest, srv, "news:u", &news);
     });
     Require(openLog.find("[svc-trace]") == std::string::npos,
             "an excluded srv request was traced");
     Require(memory.Write32(0x1FF82080, 0x00050040) && memory.Write32(0x1FF82084, 0x0000ABCDU),
             "cannot write the traced request");
-    guest.State(0).r[0] = ptm;
+    guest.State(0).r[0] = news;
     const std::string log = CaptureStderr([&] {
         guest.Svc(0, 0x32);
         guest.Svc(0, 0x28);
     });
 #if !defined(_WIN32)
     Require(log.find("[svc-trace] thread=0 ") != std::string::npos &&
-                log.find(" svc=0x32 SendSyncRequest:stub:ptm:u:stub:cmd=0x00000005 ") != std::string::npos &&
+                log.find(" svc=0x32 SendSyncRequest:stub:news:u:stub:cmd=0x00000005 ") != std::string::npos &&
                 log.find("request=[00050040 0000abcd ") != std::string::npos &&
                 log.find("response=[00050040 00000000 00000000 ") != std::string::npos &&
                 log.find("GetSystemTick") == std::string::npos,
@@ -1021,19 +1021,19 @@ void TestUnknownServicesAreLoggedStubs() {
     GuestThreads guest{host, process};
     auto& memory = process.Memory();
     const uint32_t srv = OpenSrv(guest);
-    uint32_t ptm = 0;
+    uint32_t news = 0;
     NativeA32HostAction opened{};
     const std::string openLog = CaptureStderr(
-        [&] { opened = GetServiceHandle(guest, srv, "ptm:u", &ptm); });
+        [&] { opened = GetServiceHandle(guest, srv, "news:u", &news); });
     Require(opened == NativeA32HostAction::Resume &&
-                ptm != 0 &&
+                news != 0 &&
                 host.SvcEvents().back().Name ==
-                    "SendSyncRequest:srv::GetServiceHandle:ptm:u:stub",
+                    "SendSyncRequest:srv::GetServiceHandle:news:u:stub",
             "an unknown service did not get a logged stub session");
     Require(memory.Write32(0x1FF82080, 0x00050000) &&
                 memory.Write32(0x1FF82088, 0xDEADBEEFU),
             "cannot write stub request");
-    guest.State(0).r[0] = ptm;
+    guest.State(0).r[0] = news;
     uint32_t header = 0;
     uint32_t result = 1;
     uint32_t cleared = 1;
@@ -1050,10 +1050,10 @@ void TestUnknownServicesAreLoggedStubs() {
             "a stub service request did not answer success with a clean "
             "response");
 #if !defined(_WIN32)
-    Require(openLog.find("srv:GetServiceHandle(\"ptm:u\"): service without "
+    Require(openLog.find("srv:GetServiceHandle(\"news:u\"): service without "
                          "HLE -> stub session 0x") != std::string::npos,
             "the stub session log line is missing: " + openLog);
-    Require(stubLog.find("[ctr-host] IPC without HLE: service=\"stub:ptm:u\" "
+    Require(stubLog.find("[ctr-host] IPC without HLE: service=\"stub:news:u\" "
                          "command=0x0005 header=0x00050000 normal=0 "
                          "translate=0 pc=0x") != std::string::npos &&
                 stubLog.find(" call=1 params=[] -> stub: success\n") !=
@@ -1138,7 +1138,7 @@ void TestUnknownServicesAreLoggedStubs() {
     MakeGuestThreads(strictProcess);
     GuestThreads strict{strictHost, strictProcess};
     const uint32_t strictSrv = OpenSrv(strict);
-    Require(GetServiceHandle(strict, strictSrv, "ptm:u", nullptr) ==
+    Require(GetServiceHandle(strict, strictSrv, "news:u", nullptr) ==
                 NativeA32HostAction::Fault,
             "the SM3DL profile stubbed an unknown service");
 }
@@ -2578,13 +2578,13 @@ void TestGuestStateDump() {
             "the locked mutex did not park thread 1");
     // Thread 0 faz dois IPC iguais a um serviço stub.
     const uint32_t srv = OpenSrv(guest);
-    uint32_t ptm = 0;
-    Require(GetServiceHandle(guest, srv, "ptm:u", &ptm) ==
+    uint32_t news = 0;
+    Require(GetServiceHandle(guest, srv, "news:u", &news) ==
                 NativeA32HostAction::Resume,
-            "ptm:u stub was not opened");
+            "news:u stub was not opened");
     for (int i = 0; i < 2; ++i) {
         Require(memory.Write32(0x1FF82080, 0x00050000), "cannot write IPC");
-        guest.State(0).r[0] = ptm;
+        guest.State(0).r[0] = news;
         Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume,
                 "stub IPC failed");
     }
@@ -2611,7 +2611,7 @@ void TestGuestStateDump() {
     Require(!has(second, "SM3DL_GUEST_IPC") && has(second, "svc_delta=0 "),
             "the second dump repeated unchanged IPC counts:\n" + second);
     Require(memory.Write32(0x1FF82080, 0x00050000), "cannot write IPC");
-    guest.State(0).r[0] = ptm;
+    guest.State(0).r[0] = news;
     Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "stub IPC failed");
     const std::string third = dumper.Format(process, host, 90, 0U);
     Require(has(third, "SM3DL_GUEST_IPC vblank=90 delta=1 total=3 "),
