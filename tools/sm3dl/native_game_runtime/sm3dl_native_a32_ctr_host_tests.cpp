@@ -2588,6 +2588,76 @@ void TestFsCreateDirectory() {
     std::filesystem::remove_all(directory, ignored);
 }
 
+// fs:USER OpenArchive OtherSaveDataPermitted (0x567890B4) and
+// OtherSaveDataGeneral (0x567890B2), as Azahar: the running title's own save
+// on the SD is its SaveData archive; Tomodachi Life opens these at boot.
+void TestFsOtherSaveData() {
+    const auto directory = std::filesystem::temp_directory_path() / "sm3dl_native_a32_ctr_host_test_other_savedata";
+    std::error_code ignored;
+    std::filesystem::remove_all(directory, ignored);
+    const auto save = directory / "save";
+    std::filesystem::create_directories(save);
+    {
+        std::ofstream out(save / "own.bin", std::ios::binary);
+        out << "own";
+    }
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.SaveDataDirectory = save;
+    config.TitleId = 0x000400000008C400ULL;
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t fs = 0;
+    Require(GetServiceHandle(guest, srv, "fs:USER", &fs) == NativeA32HostAction::Resume && fs != 0,
+            "fs:USER was not opened");
+    constexpr uint32_t command = 0x1FF82080, pathAddress = 0x0FF00200;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]), "cannot write FS command");
+        }
+        guest.State(0).r[0] = fs;
+        Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "an FS request did not resume");
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read FS reply");
+        return value;
+    };
+    call({0x08010002U, 0x20U, 0U});
+    // OpenArchive(id, binary path of `size` bytes {media, a, b}): the result and the handle.
+    const auto open = [&](uint32_t id, uint32_t media, uint32_t a, uint32_t b, uint32_t size = 12U) {
+        Require(memory.Write32(pathAddress, media) && memory.Write32(pathAddress + 4U, a) &&
+                    memory.Write32(pathAddress + 8U, b),
+                "cannot write the archive path");
+        call({0x080C00C2U, id, 2U, size, (size << 14U) | 2U, pathAddress});
+        Require(word(0) == 0x080C00C0U, "OpenArchive reply header");
+        return std::array<uint32_t, 3>{word(1), word(2), word(3)};
+    };
+    Require(open(0x567890B4U, 2U, 0x8C4U, 0U)[0] == 0xC880448DU, "game card media is not GamecardNotInserted");
+    Require(open(0x567890B4U, 1U, 0x126BU, 0U) == std::array<uint32_t, 3>{0xC8A04554U, 0U, 0U},
+            "another title's save is not NotFormatted");
+    Require(open(0x567890B4U, 3U, 0x8C4U, 0U)[0] == 0xE0C046F8U, "media 3 is not UnsupportedOpenFlags");
+    Require(open(0x567890B4U, 1U, 0x8C4U, 0U, 8U)[0] == 0xE0E046BEU, "an 8-byte path is not InvalidPath");
+    Require(open(0x567890B2U, 1U, 0x0008C500U, 0x00040000U)[0] == 0xC8A04554U,
+            "OtherSaveDataGeneral of another program id is not NotFormatted");
+    // The own save, by unique id and by program id: reads the SaveData files.
+    for (const auto& reply : {open(0x567890B4U, 1U, 0x8C4U, 0U), open(0x567890B2U, 1U, 0x0008C400U, 0x00040000U)}) {
+        Require(reply[0] == 0U && (reply[1] != 0U || reply[2] != 0U), "the own save did not open");
+        constexpr std::string_view file = "/own.bin";
+        std::vector<uint8_t> bytes(file.begin(), file.end());
+        bytes.push_back(0);
+        Require(memory.WriteBytes(pathAddress, bytes), "cannot write the file path");
+        const auto size = static_cast<uint32_t>(bytes.size());
+        call({0x080201C2U, 0U, reply[1], reply[2], 3U, size, 1U, 0U, (size << 14U) | 2U, pathAddress});
+        Require(word(1) == 0U, "own.bin did not open through the OtherSaveData archive");
+    }
+    std::filesystem::remove_all(directory, ignored);
+}
+
 // fs:USER DeleteDirectory, RenameFile, GetArchiveResource, IsSdmcDetected,
 // IsSdmcWritable and DeleteExtSaveData (Tomodachi Life and Mario Kart 7).
 void TestFsDeleteDirectoryRenameAndExtData() {
@@ -3437,6 +3507,7 @@ int main() {
     TestAptSoftwareKeyboard();
     TestFsOpenDirectory();
     TestFsCreateDirectory();
+    TestFsOtherSaveData();
     TestFsDeleteDirectoryRenameAndExtData();
     TestDeferredDeviceMemory();
     TestDeferredDeviceFailureAndOverwrite();

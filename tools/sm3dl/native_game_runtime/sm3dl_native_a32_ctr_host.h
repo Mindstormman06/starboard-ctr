@@ -236,6 +236,9 @@ struct NativeA32CtrHostConfig {
     const Sm3dlPicaCompositionDomain* PicaCompositionDomain = nullptr;
     Sm3dlPicaCommandListCompositionProvider* PicaCompositionProvider = nullptr;
     std::filesystem::path SaveDataDirectory;
+    // Program id of the running title (ExHeader, process manifest): the
+    // OtherSaveData archives open its own save as the SaveData archive.
+    std::optional<uint64_t> TitleId;
     // ExeFS sections of the title itself (icon, banner, logo) served by the
     // SelfNCCH archive (id 3, binary path type 2): <ExeFsDirectory>/<name>,
     // extracted by tools/ctr/ncch_extract.py. Empty or missing file = section

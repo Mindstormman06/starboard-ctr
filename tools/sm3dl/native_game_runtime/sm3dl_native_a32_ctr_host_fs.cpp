@@ -1158,8 +1158,58 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             return FailFsRequest(state, memory, commandBuffer, sessionType, event,
                                  kFsBackendFailure, "extdata-reply-failed");
         }
-        if (validStaticBuffer && archiveId == kFsSaveDataArchiveId &&
-            pathType == 1U && pathSize == 1U &&
+        // OtherSaveDataPermitted and OtherSaveDataGeneral, as Azahar
+        // (archive_other_savedata.cpp): a 12-byte binary path {media, ...};
+        // only SD (1) and game card (2) media, and the game card answers
+        // GamecardNotInserted. On the SD, the running title's own save is its
+        // SaveData archive (Azahar keeps every save on the SD); no other
+        // title's save exists here (NotFormatted). Tomodachi Life asks for
+        // its own (unique id 0x8C4) and for unique id 0x126B at boot.
+        bool ownSaveThroughOtherArchive = false;
+        if (validStaticBuffer && (archiveId == kFsOtherSaveDataPermittedArchiveId ||
+                                  archiveId == kFsOtherSaveDataGeneralArchiveId)) {
+            const bool permitted = archiveId == kFsOtherSaveDataPermittedArchiveId;
+            event.Name += permitted ? ":OpenArchive:OtherSaveDataPermitted:" : ":OpenArchive:OtherSaveDataGeneral:";
+            event.Name += DescribeLowPath(memory, pathType, pathSize, pathAddress);
+            uint32_t words[3] = {};
+            const bool binary = pathType == 2U && pathSize == 12U && memory.Read32(pathAddress, &words[0]) &&
+                                memory.Read32(pathAddress + 4U, &words[1]) && memory.Read32(pathAddress + 8U, &words[2]);
+            uint32_t result = kResultSuccess;
+            if (!binary) {
+                result = kFsInvalidPath;
+            } else if (words[0] != 1U && words[0] != 2U) {
+                result = kFsUnsupportedOpenFlags;  // verified on a console (Azahar)
+            } else if (words[0] == 2U) {
+                result = kFsGamecardNotInserted;
+            } else {
+                // Permitted: unique id << 8 in 32 bits, as Azahar computes it.
+                const uint64_t programId =
+                    permitted ? (0x0004000000000000ULL | static_cast<uint32_t>(words[1] << 8U))
+                              : (words[1] | (static_cast<uint64_t>(words[2]) << 32U));
+                ownSaveThroughOtherArchive = mConfig.TitleId == programId;
+                if (!ownSaveThroughOtherArchive) result = kFsNotFormatted;
+            }
+            if (!ownSaveThroughOtherArchive) {
+                uint32_t faultAddress = 0;
+                if (memory.Write32(commandBuffer, kFsOpenArchiveResponse) &&
+                    memory.Write32(commandBuffer + 4U, result) &&
+                    memory.Write64(commandBuffer + 8U, 0U, &faultAddress)) {
+                    std::ostringstream resultDetail;
+                    resultDetail << ":result=0x" << std::hex << result;
+                    event.Name += resultDetail.str();
+                    state.r[0] = kResultSuccess;
+                    event.Detail = result;
+                    event.Handled = true;
+                    mSvcEvents.push_back(std::move(event));
+                    return {NativeA32HostAction::Resume};
+                }
+                return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                                     kFsBackendFailure, "other-savedata-reply-failed");
+            }
+        }
+        if (validStaticBuffer &&
+            (ownSaveThroughOtherArchive ||
+             (archiveId == kFsSaveDataArchiveId && pathType == 1U && pathSize == 1U)) &&
             (mConfig.Filesystem != nullptr ||
              !mConfig.SaveDataDirectory.empty())) {
             bool openedSaveRoot = false;
@@ -1180,7 +1230,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             }
             if (openedSaveRoot) {
                 const uint64_t archiveHandle = mNextArchiveHandle++;
-                mArchives.push_back({archiveHandle, archiveId,
+                mArchives.push_back({archiveHandle, kFsSaveDataArchiveId,
                                      mConfig.Filesystem != nullptr
                                          ? std::filesystem::path("save")
                                          : mConfig.SaveDataDirectory});

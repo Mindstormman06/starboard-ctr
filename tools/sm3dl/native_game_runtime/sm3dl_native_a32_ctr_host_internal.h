@@ -235,6 +235,11 @@ constexpr uint32_t kFsGetFormatInfoResponse = 0x08450140U;
 constexpr uint32_t kFsFormatSaveDataRequest = 0x084C0242U;
 constexpr uint32_t kFsFormatSaveDataResponse = 0x084C0040U;
 constexpr uint32_t kFsNotFormatted = 0xC8A04554U;
+// Azahar's ArchiveIdCode::OtherSaveDataGeneral and OtherSaveDataPermitted, and
+// ResultGamecardNotInserted (file_sys/errors.h).
+constexpr uint32_t kFsOtherSaveDataGeneralArchiveId = 0x567890B2U;
+constexpr uint32_t kFsOtherSaveDataPermittedArchiveId = 0x567890B4U;
+constexpr uint32_t kFsGamecardNotInserted = 0xC880448DU;
 constexpr uint32_t kFsCloseArchiveResponse = 0x080E0040U;
 constexpr uint32_t kFsInvalidArchiveHandle = 0xC8804465U;
 constexpr uint32_t kFsFileNotFound = 0xC8804470U;

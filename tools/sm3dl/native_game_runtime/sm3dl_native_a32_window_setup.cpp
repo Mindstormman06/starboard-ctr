@@ -226,6 +226,7 @@ void NativeA32WindowSession::Setup() {
       std::filesystem::path(launch.Host.ConfigurationPath).parent_path() / "game_language.json");
   hostConfig.SystemLanguage = languageSettings->SystemId();
   hostConfig.ResourceLimitValues = manifest->ResourceLimitValues;
+  hostConfig.TitleId = manifest->TitleId;
   hostConfig.ResourceCurrentValues = manifest->ResourceCurrentValues;
   hostConfig.LinearHeapBaseAddress = manifest->LinearHeapBaseAddress;
   hostConfig.LinearHeapSize = manifest->LinearHeapSize;
