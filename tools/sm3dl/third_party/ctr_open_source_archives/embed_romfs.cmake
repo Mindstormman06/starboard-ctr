@@ -3,18 +3,18 @@
 # Cada data/<nome>.romfs vira kCtrOpenSourceArchive_<nome>[] e
 # kCtrOpenSourceArchive_<nome>_size, no namespace Sm3dlNativeGame.
 if(NOT OUTPUT OR NOT DATA_DIR OR NOT NAMES)
-    message(FATAL_ERROR "embed_romfs.cmake: OUTPUT, DATA_DIR e NAMES são obrigatórios")
+    message(FATAL_ERROR "embed_romfs.cmake: OUTPUT, DATA_DIR and NAMES are required")
 endif()
 string(REPLACE "," ";" _names "${NAMES}")
 set(_text "// Gerado por embed_romfs.cmake a partir de tools/sm3dl/third_party/ctr_open_source_archives/data.\n")
-string(APPEND _text "// Dados: GPL-2.0-or-later / OFL-1.1; ver o README.md daquela pasta. Não editar.\n")
+string(APPEND _text "// Data: GPL-2.0-or-later / OFL-1.1; see the README.md in that directory. Do not edit.\n")
 string(APPEND _text "#include <cstddef>\n\nnamespace Sm3dlNativeGame {\n")
 foreach(_name IN LISTS _names)
     set(_input "${DATA_DIR}/${_name}.romfs")
     file(SIZE "${_input}" _size)
     file(READ "${_input}" _hex HEX)
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _bytes "${_hex}")
-    # Uma linha a cada 32 bytes, para o compilador e para diffs de depuração.
+    # One line per 32 bytes, for the compiler and for debugging diffs.
     string(REGEX REPLACE "((0x..,){32})" "\\1\n" _bytes "${_bytes}")
     string(APPEND _text "extern const unsigned char kCtrOpenSourceArchive_${_name}[];\n")
     string(APPEND _text "extern const std::size_t kCtrOpenSourceArchive_${_name}_size;\n")

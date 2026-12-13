@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
-"""Converte um jogo de 3DS (cópia decriptada) em código nativo e roda o boot probe.
+"""Converts a 3DS game (decrypted copy) to native code and runs the boot probe.
 
-  ctr_convert.py <jogo.3ds> --work <pasta> [--jobs 2] [--run] [--vblanks 60]
+  ctr_convert.py <game.3ds> --work <directory> [--jobs 2] [--run] [--vblanks 60]
                  [--complete-gpu-work] [--shaders] [--force]
                  [--window [--window-seconds 20]]
 
-Etapas (cada uma pula se a saída já é mais nova que a entrada, salvo --force):
+Steps (each is skipped when its output is newer than its input, unless --force):
   1. extract   ncch_extract.py         -> <work>/extract/{exheader,code,romfs}.bin
   2. generate  sm3dl-aot-gen --emit-cpp -> <work>/extract/ + <work>/cpp (256 shards)
   3. build     build_title_boot_probe.sh -> <work>/build/ctr_title_boot_probe (-O0)
-     --run roda o probe: <work>/build/title/{report.json,stderr.log}
-     --complete-gpu-work conclui o trabalho da GPU sem desenhar (o jogo não
-               fica parado esperando a P3D do primeiro quadro)
-  --window     em vez do probe, monta o executável com janela (sm3dl_native_game,
-               Vulkan, perfil de título pelo program id) com
-               build_title_window.sh; com --run roda --window-seconds e grava
-               PNGs do quadro apresentado em <work>/shots
-  --shaders    extrai a RomFS e tira os registradores PICA dos materiais CGFX
-               (<work>/shaders/regs.txt + .luz), quando o jogo usa CGFX.
+     --run runs the probe: <work>/build/title/{report.json,stderr.log}
+     --complete-gpu-work completes GPU work without drawing (the game does not
+               stop to wait for the first frame's P3D interrupt)
+  --window     instead of the probe, builds the windowed executable
+               (sm3dl_native_game, Vulkan, title profile from the program id)
+               with build_title_window.sh; with --run it runs for
+               --window-seconds and writes PNGs of the presented frame to
+               <work>/shots
+  --shaders    extracts the RomFS and reads the PICA registers of the CGFX
+               materials (<work>/shaders/regs.txt + .luz), when the game uses CGFX.
 
-Nada é específico de um título: o perfil de título (ctr_title_profile.h) vem
-do program id do ExHeader. A descoberta e geração usam o binário Rust
-sm3dl-aot-gen (kit/build-rust-aot.sh).
+Nothing is specific to one title: the title profile (ctr_title_profile.h)
+comes from the ExHeader's program id. Discovery and generation use the Rust
+binary sm3dl-aot-gen (kit/build-rust-aot.sh).
 """
 from __future__ import annotations
 
@@ -49,7 +50,7 @@ def run(step: str, command: list[str], **kwargs) -> None:
     print(f"== {step}", flush=True)
     result = subprocess.run(["nice", *map(str, command)], **kwargs)
     if result.returncode:
-        sys.exit(f"{step}: falhou (código {result.returncode})")
+        sys.exit(f"{step}: failed (exit code {result.returncode})")
 
 
 def find_rust_bin(name: str) -> Path | None:
@@ -118,7 +119,7 @@ def main() -> int:
         command = [REPO / "tools/ctr/build_title_window.sh", "--work", args.work,
                    "--jobs", str(args.jobs), "--seconds", str(args.window_seconds)]
         command += ["--run"] if args.run else []
-        run("build janela" + (" + rodar" if args.run else ""), command)
+        run("build window" + (" + run" if args.run else ""), command)
         return 0
 
     command = [REPO / "tools/ctr/build_title_boot_probe.sh", "--shards", cpp,

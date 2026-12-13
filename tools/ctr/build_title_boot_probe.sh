@@ -1,41 +1,42 @@
 #!/usr/bin/env bash
-# Monta (e opcionalmente roda) o boot probe de um título CTR qualquer a partir
-# dos shards do whole-AOT (whole_aot_cpp.py), no host Linux, em -O0.
+# Builds (and optionally runs) the boot probe of any CTR title from the
+# whole-AOT shards (whole_aot_cpp.py), on the Linux host, at -O0.
 #
-# Uso:
+# Usage:
 #   tools/ctr/build_title_boot_probe.sh \
-#       --shards ~/sm3dl-work/jogos/sm3dl/cpp \
-#       --code-bin ~/sm3dl-work/jogos/sm3dl/extract/code.bin \
-#       --exheader ~/sm3dl-work/jogos/sm3dl/extract/exheader.bin \
-#       --romfs ~/sm3dl-work/jogos/sm3dl/extract/romfs.bin \
+#       --shards ~/sm3dl-work/games/sm3dl/cpp \
+#       --code-bin ~/sm3dl-work/games/sm3dl/extract/code.bin \
+#       --exheader ~/sm3dl-work/games/sm3dl/extract/exheader.bin \
+#       --romfs ~/sm3dl-work/games/sm3dl/extract/romfs.bin \
 #       [--build ~/sm3dl-work/build-ctr-sm3dl] [--jobs 2] [--run] \
 #       [--vblanks 2] [--title-profile auto|sm3dl|generic] [--configure-only]
 #       [--complete-gpu-work] [--target ctr_title_boot_probe]
 #
-# O que faz:
-#  1. configura um build Ninja Debug só com o whole-AOT do título
+# Steps:
+#  1. configures a Debug Ninja build with only the title's whole-AOT
 #     (SM3DL_WHOLE_AOT_GENERATED_DIR=--shards, SM3DL_REBUILD_WHOLE_AOT=ON,
-#     SM3DL_REGENERATE_WHOLE_AOT=OFF, fora do modo produto, sem o registro de
-#     blocos A32 do SM3DL) e compila o alvo ctr_title_boot_probe em -O0 com
-#     nice e no máximo --jobs compilações (padrão 2). Se o pacote da CPU chegar
-#     a LIMITE (85 °C), pausa o build até RETOMA (75 °C);
-#  2. gera o manifesto do processo (build_process_manifest.py: layout do
-#     ExHeader, program id que escolhe o perfil de título, janela da RomFS);
-#  3. com --run, roda o probe: relatório JSON em <build>/title/report.json e o
-#     stderr (serviços sem HLE, SVCs não implementados, falhas) em
-#     <build>/title/stderr.log. O resumo traz as fronteiras de quadro
-#     (ctr_frame_boundary.h); com --complete-gpu-work o probe conclui o
-#     trabalho adiado para a GPU (P3D/PSC/PPF) e o jogo passa do 1º quadro.
+#     SM3DL_REGENERATE_WHOLE_AOT=OFF, outside product mode, without the SM3DL
+#     A32 block registry) and compiles the ctr_title_boot_probe target at -O0
+#     with nice and at most --jobs compile jobs (default 2). When the CPU
+#     package reaches LIMITE (85 °C) the build pauses until RETOMA (75 °C);
+#  2. writes the process manifest (build_process_manifest.py: ExHeader
+#     layout, the program id that selects the title profile, RomFS window);
+#  3. with --run, runs the probe: JSON report in <build>/title/report.json and
+#     stderr (services without HLE, unimplemented SVCs, faults) in
+#     <build>/title/stderr.log. The summary lists the frame boundaries
+#     (ctr_frame_boundary.h); with --complete-gpu-work the probe completes the
+#     work deferred to the GPU (P3D/PSC/PPF) and the game gets past frame 1.
 #
-# --target escolhe outro alvo do mesmo build (ex.: sm3dl_native_game, o
-# executável com janela; tools/ctr/build_title_window.sh usa isso). Com outro
-# alvo o passo 4 (--run do probe) não se aplica.
+# --target selects another target of the same build (e.g. sm3dl_native_game,
+# the windowed executable; tools/ctr/build_title_window.sh uses this). With
+# another target step 3 (--run of the probe) does not apply.
 #
-# Variáveis: OPT (flags de C++, padrão "-O0"), DEPS_FROM (diretório _deps de
-# um build host já configurado, para não baixar as dependências de novo;
-# padrão ~/sm3dl-work/build-host-tests/_deps), HOST_DEPS (prefixo com
-# nlohmann_json/tinyxml2/Vulkan headers, padrão ~/sm3dl-work/host-deps),
-# LIMITE/RETOMA (°C), NINJA_EXTRA (flags extras do ninja, ex.: "-k 0").
+# Variables: OPT (C++ flags, default "-O0"), DEPS_FROM (the _deps directory of
+# a configured host build, so the dependencies are not downloaded again;
+# default ~/sm3dl-work/build-host-tests/_deps), HOST_DEPS (prefix with
+# nlohmann_json/tinyxml2/Vulkan headers, default ~/sm3dl-work/host-deps),
+# LIMITE/RETOMA (pause and resume temperatures in °C), NINJA_EXTRA (extra
+# ninja flags, e.g. "-k 0").
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -45,13 +46,13 @@ JOBS=2 RUN=0 VBLANKS=2 PROFILE=auto CONFIGURE_ONLY=0 GPU_WORK=0
 TARGET=ctr_title_boot_probe
 OPT=${OPT:--O0}
 DEPS_FROM=${DEPS_FROM:-$HOME/sm3dl-work/build-host-tests/_deps}
-# Prefixo com nlohmann_json, tinyxml2 e cabeçalhos Vulkan (o host-deps do
-# build host do notebook); vazio se o sistema já tem tudo.
+# Prefix with nlohmann_json, tinyxml2 and the Vulkan headers (the host-deps
+# of the laptop host build); empty when the system has them all.
 HOST_DEPS=${HOST_DEPS:-$HOME/sm3dl-work/host-deps}
 LIMITE=${LIMITE:-85}
 RETOMA=${RETOMA:-75}
 
-usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-64}"; }
+usage() { sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-64}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,12 +69,12 @@ while [ $# -gt 0 ]; do
     --complete-gpu-work) GPU_WORK=1; shift ;;
     --target) TARGET=$2; shift 2 ;;
     -h|--help) usage 0 ;;
-    *) echo "opção desconhecida: $1" >&2; usage ;;
+    *) echo "unknown option: $1" >&2; usage ;;
   esac
 done
 
 for pair in "shards:$SHARDS" "code-bin:$CODE_BIN" "exheader:$EXHEADER" "romfs:$ROMFS"; do
-  [ -n "${pair#*:}" ] || { echo "falta --${pair%%:*}" >&2; usage; }
+  [ -n "${pair#*:}" ] || { echo "missing --${pair%%:*}" >&2; usage; }
 done
 SHARDS=$(realpath "$SHARDS"); CODE_BIN=$(realpath "$CODE_BIN")
 EXHEADER=$(realpath "$EXHEADER"); ROMFS=$(realpath "$ROMFS")
@@ -81,11 +82,11 @@ mkdir -p "$BUILD"; BUILD=$(realpath "$BUILD")
 
 for f in "$SHARDS/sm3dl_whole_aot_generated.h" "$SHARDS/sm3dl_whole_aot_generated.cpp" \
          "$CODE_BIN" "$EXHEADER" "$ROMFS"; do
-  [ -f "$f" ] || { echo "não existe: $f" >&2; exit 66; }
+  [ -f "$f" ] || { echo "does not exist: $f" >&2; exit 66; }
 done
 NSHARDS=$(find "$SHARDS" -maxdepth 1 -name 'sm3dl_whole_aot_shard_*.cpp' | wc -l)
-echo "shards: $NSHARDS em $SHARDS"
-[ -f "$SHARDS/whole_aot_cpp_manifest.json" ] || echo "aviso: sem whole_aot_cpp_manifest.json (só o modo produto exige)"
+echo "shards: $NSHARDS in $SHARDS"
+[ -f "$SHARDS/whole_aot_cpp_manifest.json" ] || echo "warning: no whole_aot_cpp_manifest.json (only product mode needs it)"
 
 # --- 1. configurar -----------------------------------------------------------
 LAUNCHER=()
@@ -101,7 +102,7 @@ if [ -n "$HOST_DEPS" ] && [ -d "$HOST_DEPS" ]; then
   [ -f "$HOST_DEPS/include/vulkan/vulkan.h" ] && DEPS+=("-DVulkan_INCLUDE_DIR=$HOST_DEPS/include")
 fi
 mkdir -p "$BUILD/sem_registro_a32"   # vazio: sem sm3dl_native_a32_aot (SM3DL)
-echo "configurando $BUILD (OPT=$OPT)"
+echo "configuring $BUILD (OPT=$OPT)"
 cmake -S "$REPO" -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
   "-DCMAKE_CXX_FLAGS_DEBUG=$OPT" "-DCMAKE_C_FLAGS_DEBUG=$OPT" \
@@ -119,7 +120,7 @@ cmake -S "$REPO" -B "$BUILD" -G Ninja \
   -DSM3DL_A32_AOT_GENERATED_DIR="$BUILD/sem_registro_a32" \
   -DTHREE_DS_RECOMP_ENABLE_SSSR=OFF -DTHREE_DS_RECOMP_ENABLE_CACAO=OFF \
   > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
-[ "$CONFIGURE_ONLY" = 1 ] && { echo "configurado: $BUILD"; exit 0; }
+[ "$CONFIGURE_ONLY" = 1 ] && { echo "configured: $BUILD"; exit 0; }
 
 # --- 2. compilar (nice, -j JOBS, teto de temperatura) --------------------------
 temp() { sensors 2>/dev/null | awk '/^(Package id 0|Tctl):/ {gsub(/[+°C]/, "", $2); gsub(/[+°C]/, "", $4); v=($1=="Tctl:")?$2:$4; print int(v); exit}'; }
@@ -127,7 +128,7 @@ temp() { sensors 2>/dev/null | awk '/^(Package id 0|Tctl):/ {gsub(/[+°C]/, "", 
 # dry-run contaria 0 etapas).
 ninja -C "$BUILD" build.ninja > /dev/null 2>&1 || true
 ETAPAS=$(cd "$BUILD" && ninja -n "$TARGET" | grep -c -E 'Building|Linking' || true)
-echo "etapas: $ETAPAS, $JOBS jobs, teto ${LIMITE} °C"
+echo "steps: $ETAPAS, $JOBS jobs, limit ${LIMITE} °C"
 START=$(date +%s)
 setsid nice -n 19 ninja -C "$BUILD" -j "$JOBS" ${NINJA_EXTRA:-} "$TARGET" > "$BUILD/build.log" 2>&1 &
 PID=$!
@@ -136,18 +137,18 @@ PAUSADO=0
 while kill -0 "$PID" 2>/dev/null; do
   T=$(temp); T=${T:-0}
   if [ "$PAUSADO" = 0 ] && [ "$T" -ge "$LIMITE" ]; then
-    kill -STOP -- "-$PGID" 2>/dev/null || true; PAUSADO=1; echo "$(date +%T) ${T} °C: pausado"
+    kill -STOP -- "-$PGID" 2>/dev/null || true; PAUSADO=1; echo "$(date +%T) ${T} °C: paused"
   elif [ "$PAUSADO" = 1 ] && [ "$T" -le "$RETOMA" ]; then
-    kill -CONT -- "-$PGID" 2>/dev/null || true; PAUSADO=0; echo "$(date +%T) ${T} °C: retomado"
+    kill -CONT -- "-$PGID" 2>/dev/null || true; PAUSADO=0; echo "$(date +%T) ${T} °C: resumed"
   fi
   sleep 2
 done
 if ! wait "$PID"; then
   grep -E 'error|FAILED' "$BUILD/build.log" | head -40
-  echo "build falhou: $BUILD/build.log" >&2
+  echo "build failed: $BUILD/build.log" >&2
   exit 1
 fi
-echo "compilado em $(( $(date +%s) - START )) s: $BUILD/$TARGET"
+echo "compiled in $(( $(date +%s) - START )) s: $BUILD/$TARGET"
 
 # --- 3. manifesto do processo -------------------------------------------------
 OUT="$BUILD/title"
@@ -168,7 +169,7 @@ fi
 
 # --- 4. rodar -----------------------------------------------------------------
 if [ "$TARGET" != ctr_title_boot_probe ]; then
-  echo "manifesto: $OUT/process.json"
+  echo "manifest: $OUT/process.json"
   exit 0
 fi
 CMD=("$BUILD/ctr_title_boot_probe" --manifest "$OUT/process.json"
@@ -176,12 +177,12 @@ CMD=("$BUILD/ctr_title_boot_probe" --manifest "$OUT/process.json"
      --vblanks "$VBLANKS" --title-profile "$PROFILE")
 [ "$GPU_WORK" = 1 ] && CMD+=(--complete-gpu-work)
 if [ "$RUN" = 1 ]; then
-  echo "rodando: ${CMD[*]}"
+  echo "running: ${CMD[*]}"
   set +e
   "${CMD[@]}" > /dev/null 2> >(tee "$OUT/stderr.log" >&2)
   STATUS=$?
   set -e
-  echo "saída $STATUS (0 = parou numa espera de SVC, 2 = falha/limite); relatório: $OUT/report.json"
+  echo "exit $STATUS (0 = stopped at an SVC wait, 2 = fault/limit); report: $OUT/report.json"
   exit "$STATUS"
 fi
-echo "para rodar: ${CMD[*]}"
+echo "to run: ${CMD[*]}"

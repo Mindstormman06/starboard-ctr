@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Extrai exheader.bin, code.bin (descomprimido), romfs.bin e exefs/{icon,banner,logo}
-de um jogo de 3DS.
+"""Extracts exheader.bin, code.bin (decompressed), romfs.bin and exefs/{icon,banner,logo}
+from a 3DS game.
 
-Aceita imagem de cartão (NCSD: .3ds/.cci, usa a partição 0) ou um NCCH solto
-(.cxi). O conteúdo precisa estar sem criptografia (flag NoCrypto, como sai do
-GodMode9 com "Decrypt"); CIA ainda não é aceito.
+Takes a card image (NCSD: .3ds/.cci, partition 0 is used) or a single NCCH
+(.cxi). The content must be unencrypted (the NoCrypto flag, as GodMode9's
+"Decrypt" writes it); CIA files are not accepted yet.
 
-  ncch_extract.py <jogo.3ds> <pasta de saída>
+  ncch_extract.py <game.3ds> <output directory>
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ class ExtractError(Exception):
 
 
 def blz_decompress(data: bytes) -> bytes:
-    """Descompressão "backwards LZ" do .code do ExeFS."""
+    """Decompresses the ExeFS .code ("backwards LZ")."""
     buffer_top, extra = struct.unpack_from("<II", data, len(data) - 8)
     out = bytearray(data) + bytes(extra)
     header_size, compressed_size = buffer_top >> 24, buffer_top & 0xFFFFFF
@@ -58,11 +58,11 @@ def ncch_offset(image) -> int:
         return struct.unpack_from("<I", header, 0x120)[0] * MEDIA_UNIT
     if header[0x100:0x104] == b"NCCH":
         return 0
-    raise ExtractError("não é NCSD (.3ds/.cci) nem NCCH (.cxi); CIA ainda não é aceito")
+    raise ExtractError("neither NCSD (.3ds/.cci) nor NCCH (.cxi); CIA files are not accepted yet")
 
 
-# Seções do ExeFS que o jogo pode abrir pelo archive SelfNCCH (Azahar
-# file_sys/archive_selfncch.cpp: icon, banner e logo; o .code não).
+# ExeFS sections the game can open through the SelfNCCH archive (Azahar
+# file_sys/archive_selfncch.cpp: icon, banner and logo; not .code).
 EXEFS_SECTIONS = (b"icon", b"banner", b"logo")
 
 
@@ -73,9 +73,9 @@ def extract(source: Path, output: Path) -> dict[str, object]:
         image.seek(base)
         header = image.read(0x200)
         if header[0x100:0x104] != b"NCCH":
-            raise ExtractError("partição 0 sem cabeçalho NCCH")
+            raise ExtractError("partition 0 has no NCCH header")
         if not header[0x18F] & 0x4:
-            raise ExtractError("conteúdo criptografado: gere uma cópia decriptada (GodMode9)")
+            raise ExtractError("the content is encrypted: make a decrypted copy (GodMode9)")
         exefs_offset = struct.unpack_from("<I", header, 0x1A0)[0] * MEDIA_UNIT
         romfs_offset, romfs_size = (value * MEDIA_UNIT for value in struct.unpack_from("<2I", header, 0x1B0))
         image.seek(base + 0x200)
@@ -94,12 +94,12 @@ def extract(source: Path, output: Path) -> dict[str, object]:
                 image.seek(base + exefs_offset + 0x200 + offset)
                 sections[name.decode()] = image.read(size)
         if code is None:
-            raise ExtractError("ExeFS sem .code")
+            raise ExtractError("the ExeFS has no .code")
         if exheader[0xD] & 1:
             code = blz_decompress(code)
         (output / "exheader.bin").write_bytes(exheader)
         (output / "code.bin").write_bytes(code)
-        # Seções servidas pelo archive SelfNCCH (id 3) do host: <saída>/exefs/<nome>.
+        # Sections the host serves through the SelfNCCH archive (id 3): <output>/exefs/<name>.
         exefs_dir = output / "exefs"
         if sections:
             exefs_dir.mkdir(exist_ok=True)
@@ -114,7 +114,7 @@ def extract(source: Path, output: Path) -> dict[str, object]:
             while left:
                 chunk = image.read(min(left, 1 << 24))
                 if not chunk:
-                    raise ExtractError("RomFS truncada")
+                    raise ExtractError("the RomFS is truncated")
                 romfs.write(chunk)
                 left -= len(chunk)
     return {
@@ -133,7 +133,7 @@ def main() -> int:
     try:
         info = extract(Path(sys.argv[1]), Path(sys.argv[2]))
     except ExtractError as error:
-        print(f"erro: {error}", file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     print(f"{info['product']} ({info['program_id']:016X}): code.bin {info['code_size']} bytes, "
           f"romfs {info['romfs_size']} bytes -> {sys.argv[2]}")

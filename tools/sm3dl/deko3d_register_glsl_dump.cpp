@@ -6,7 +6,7 @@
 // draw (one triangle, texture 0 on). Writes <dir>/<id>.glsl (GLSL 4.3, the
 // text the pack is keyed by) and prints "<id> frag_<key>" per line.
 //
-//   sm3dl_deko3d_register_glsl_dump <entrada.txt> <diretório>
+//   sm3dl_deko3d_register_glsl_dump <input.txt> <directory>
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
 #include "sm3dl_native_pica_fragment_shader_gen.h"
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         ++argIndex;
     }
     if (argc - argIndex != 2) {
-        std::fprintf(stderr, "uso: %s [--raster-depth] <entrada.txt> <diretório>\n", argv[0]);
+        std::fprintf(stderr, "usage: %s [--raster-depth] <input.txt> <directory>\n", argv[0]);
         return 2;
     }
     std::ifstream input(argv[argIndex]);
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
             const auto equals = assignment.find('=');
             const unsigned long reg = std::stoul(assignment.substr(0, equals), nullptr, 16);
             if (equals == std::string::npos || reg >= packet.Registers.size()) {
-                std::fprintf(stderr, "%s: registrador inválido %s\n", id.c_str(), assignment.c_str());
+                std::fprintf(stderr, "%s: invalid register %s\n", id.c_str(), assignment.c_str());
                 return 1;
             }
             packet.Registers[reg] = static_cast<uint32_t>(std::stoul(assignment.substr(equals + 1), nullptr, 16));

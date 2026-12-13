@@ -1,35 +1,35 @@
 #!/usr/bin/env bash
-# Monta (e opcionalmente roda) o executável com janela (sm3dl_native_game) de
-# um título CTR qualquer convertido por tools/ctr/ctr_convert.py, no host
-# Linux, com o renderer Vulkan e o perfil de título escolhido pelo program id
-# (ctr_title_profile.h: outro título = perfil genérico, sem os ganchos do
-# SM3DL).
+# Builds (and optionally runs) the windowed executable (sm3dl_native_game) of
+# any CTR title converted by tools/ctr/ctr_convert.py, on the Linux host,
+# with the Vulkan renderer and the title profile selected by the program id
+# (ctr_title_profile.h: another title gets the generic profile, without the
+# SM3DL hooks).
 #
-# Uso:
+# Usage:
 #   tools/ctr/build_title_window.sh --work ~/sm3dl-work/conv/sm3dl \
 #       [--jobs 2] [--no-build] [--run] [--seconds 20] \
-#       [--shots <pasta>] [--shot-start 120] [--shot-interval 240] \
-#       [--width 1280] [--height 720] [-- <argumentos extras do executável>]
+#       [--shots <dir>] [--shot-start 120] [--shot-interval 240] \
+#       [--width 1280] [--height 720] [-- <extra executable arguments>]
 #
-# Tudo depois de `--` vai direto para o sm3dl_native_game (por exemplo
-# `-- --input-timeline entrada.json` ou `-- --frames 900`).
+# Everything after `--` goes to sm3dl_native_game as is (for example
+# `-- --input-timeline input.json` or `-- --frames 900`).
 #
-# <work> é a pasta do ctr_convert.py: extract/{code,exheader,romfs}.bin,
-# cpp/ (shards do whole-AOT) e build/ (o mesmo build Ninja do boot probe:
-# os objetos dos shards são reaproveitados, só o resto do runtime compila).
+# <work> is the ctr_convert.py directory: extract/{code,exheader,romfs}.bin,
+# cpp/ (the whole-AOT shards) and build/ (the same Ninja build as the boot
+# probe: the shard objects are reused, only the rest of the runtime compiles).
 #
-#  1. compila o alvo sm3dl_native_game com build_title_boot_probe.sh
-#     --target sm3dl_native_game (nice, --jobs compilações, pausa a 85 °C);
-#  2. com --run, roda a janela por --seconds segundos (padrão 20) em
-#     <work>/window (config, save data, recursos vazios) e grava um PNG do
-#     quadro apresentado a cada --shot-interval quadros a partir de
-#     --shot-start em --shots (padrão <work>/shots). stderr em
-#     <work>/window/stderr.log, resumo em <work>/window/summary.json.
+#  1. compiles the sm3dl_native_game target with build_title_boot_probe.sh
+#     --target sm3dl_native_game (nice, --jobs compile jobs, pauses at 85 °C);
+#  2. with --run, runs the window for --seconds seconds (default 20) in
+#     <work>/window (config, save data, empty resources) and writes a PNG of
+#     the presented frame every --shot-interval frames from --shot-start on
+#     into --shots (default <work>/shots). stderr goes to
+#     <work>/window/stderr.log, the summary to <work>/window/summary.json.
 #
-# Variáveis: OPT (padrão -O0; os shards do probe são reaproveitados só com o
-# mesmo OPT), SM3DL_SHADER_PREPARATION (padrão sync: cada programa PICA é
-# traduzido e compilado na hora do draw, com travadinhas, sem depender da
-# família de programas pré-traduzida do SM3DL).
+# Variables: OPT (default -O0; the probe's shard objects are reused only with
+# the same OPT), SM3DL_SHADER_PREPARATION (default sync: each PICA program is
+# translated and compiled when it is first drawn, with short stalls, without
+# the SM3DL pre-translated program family).
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -37,7 +37,7 @@ WORK="" JOBS=2 BUILD_STEP=1 RUN=0 SECONDS_LIMIT=20
 SHOTS="" SHOT_START=120 SHOT_INTERVAL=240 WIDTH=1280 HEIGHT=720
 EXTRA=()
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-64}"; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-64}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,15 +53,15 @@ while [ $# -gt 0 ]; do
     --height) HEIGHT=$2; shift 2 ;;
     -h|--help) usage 0 ;;
     --) shift; EXTRA=("$@"); break ;;
-    *) echo "opção desconhecida: $1" >&2; usage ;;
+    *) echo "unknown option: $1" >&2; usage ;;
   esac
 done
-[ -n "$WORK" ] || { echo "falta --work" >&2; usage; }
+[ -n "$WORK" ] || { echo "missing --work" >&2; usage; }
 WORK=$(realpath "$WORK")
 EXTRACT=$WORK/extract BUILD=$WORK/build
 SHOTS=${SHOTS:-$WORK/shots}
 for f in "$EXTRACT/code.bin" "$EXTRACT/exheader.bin" "$EXTRACT/romfs.bin"; do
-  [ -f "$f" ] || { echo "não existe: $f (rode o ctr_convert.py antes)" >&2; exit 66; }
+  [ -f "$f" ] || { echo "does not exist: $f (run ctr_convert.py first)" >&2; exit 66; }
 done
 
 if [ "$BUILD_STEP" = 1 ]; then
@@ -72,8 +72,8 @@ if [ "$BUILD_STEP" = 1 ]; then
 fi
 BIN=$BUILD/sm3dl_native_game
 MANIFEST=$BUILD/title/process.json
-[ -x "$BIN" ] || { echo "não existe: $BIN" >&2; exit 66; }
-# Sempre regerado (barato): pega seções do ExeFS extraídas depois do build.
+[ -x "$BIN" ] || { echo "does not exist: $BIN" >&2; exit 66; }
+# Always written again (cheap): picks up ExeFS sections extracted after the build.
 mkdir -p "$BUILD/title"
 EXEFS_ARGS=()
 [ -d "$EXTRACT/exefs" ] && EXEFS_ARGS=(--exefs-dir "$EXTRACT/exefs")
@@ -102,16 +102,16 @@ CMD=("$BIN"
      --width "$WIDTH" --height "$HEIGHT"
      --max-seconds "$SECONDS_LIMIT"
      --output "$RUN_DIR/summary.json"
-     --screenshot "$SHOTS/quadro.png"
+     --screenshot "$SHOTS/frame.png"
      --screenshot-sequence
      --screenshot-start-frame "$SHOT_START"
      --screenshot-interval "$SHOT_INTERVAL"
      ${EXTRA[@]+"${EXTRA[@]}"})
 if [ "$RUN" = 0 ]; then
-  printf 'para rodar:'; printf ' %q' "${CMD[@]}"; printf '\n'
+  printf 'to run:'; printf ' %q' "${CMD[@]}"; printf '\n'
   exit 0
 fi
-echo "rodando ${SECONDS_LIMIT} s: $BIN (capturas em $SHOTS)"
+echo "running ${SECONDS_LIMIT} s: $BIN (screenshots in $SHOTS)"
 cd "$RUN_DIR"
 set +e
 SM3DL_SHADER_PREPARATION=${SM3DL_SHADER_PREPARATION:-sync} \

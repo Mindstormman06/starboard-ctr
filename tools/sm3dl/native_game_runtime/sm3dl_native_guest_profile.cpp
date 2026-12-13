@@ -228,8 +228,8 @@ void GuestBlockProfiler::Note(uint32_t pc, uint64_t now) noexcept {
 
 namespace {
 
-// Registro para as substituições nativas (sm3dl_native_guest_overrides.h):
-// elas consultam o filtro de repasse e marcam a própria entrada.
+// Registration for the native overrides (sm3dl_native_guest_overrides.h):
+// they check the forwarding filter and mark their own entry.
 bool OverrideForwards(const void* user, uint32_t first, uint32_t last) noexcept {
     return static_cast<const GuestBlockProfiler*>(user)->ForwardsRange(first, last);
 }
@@ -258,7 +258,7 @@ void GuestBlockProfiler::OnBlockEntry(uint32_t pc,
     self.Note(pc, Ticks());
     if (self.mCallback != nullptr && self.IsHook(pc)) {
         self.mCallback(pc, state, memory, self.mCallbackUser);
-        // O tempo do gancho (política do host) não é do bloco guest.
+        // The hook's time (host policy) does not belong to the guest block.
         self.mLastTicks = Ticks();
         return;
     }
@@ -339,7 +339,7 @@ bool GuestBlockProfiler::WriteReport(uint64_t hostFrame) {
         blocks.push_back({mBase + slot * 4U, mCounts[slot], mTicks[slot], 1U});
         attributed += mTicks[slot];
     }
-    // Agrega por função: maior entrada do mapa <= pc.
+    // Totals per function: the largest map entry <= pc.
     std::vector<Row> functions;
     if (!mFunctions.empty()) {
         std::vector<Row> byIndex(mFunctions.size());

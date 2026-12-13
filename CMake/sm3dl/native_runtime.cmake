@@ -31,7 +31,7 @@ target_compile_options(sm3dl_native_application_host PRIVATE
     "${WARNING_OVERRIDE}")
 sm3dl_target_defaults(sm3dl_native_application_host NO_WARNING_OVERRIDE FOLDER Tools)
 
-# PNG das capturas (--screenshot quadro.png): só o io do host, sem o runtime.
+# Screenshot PNGs (--screenshot frame.png): only the host io, without the runtime.
 add_executable(sm3dl_demo_host_png_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_demo_host/sm3dl_demo_host_png_tests.cpp
     tools/sm3dl/native_demo_host/sm3dl_demo_host_io.cpp
@@ -87,33 +87,33 @@ set(SM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES "2" CACHE STRING
     "Maximum concurrent whole-AOT shard compilations")
 set(SM3DL_WHOLE_AOT_SHARD_COUNT "256" CACHE STRING
     "Generated whole-AOT C++ shard count")
-# affinity: distribuição por afinidade de chamadas, recalculada do zero a cada
-# geração (uma função a mais ou a menos na seleção remaneja ~30% dos shards).
-# affinity-incremental: mesma distribuição na primeira geração; depois
-# preserva o shard de cada função existente (ver _affinity_incremental_buckets),
-# para o ccache acertar os shards não tocados. Os .gcda do PGO casam com o
-# C++ gerado, então só troque a estratégia antes de um treino de perfil.
+# affinity: shards by call affinity, computed from scratch on every generation
+# (one function more or less in the selection moves ~30% of the shards).
+# affinity-incremental: the same layout on the first generation; afterwards
+# each existing function keeps its shard (see _affinity_incremental_buckets),
+# so ccache hits the shards that did not change. The PGO .gcda files match
+# the generated C++, so change the strategy only before a profile training.
 set(SM3DL_WHOLE_AOT_SHARD_STRATEGY "affinity" CACHE STRING
     "Whole-AOT C++ shard strategy (affinity or affinity-incremental)")
 set_property(CACHE SM3DL_WHOLE_AOT_SHARD_STRATEGY PROPERTY STRINGS
     affinity affinity-incremental)
-# Tempo de compilação dos shards (medições no commit que criou estas opções): as funções
-# guest gigantes gastam 50-65% do tempo no sched1 e 15-45% no PRE/gcse do RTL.
-# 0 / vazio = comportamento anterior (C++ e flags idênticos).
-# PGO (GCC): o atributo não muda o profile_id (nome mangled), o checksum de
-# linhas nem o de CFG de nenhuma função (comparado nos .gcno/__gcov* dos
-# shards 003 e 007), então os .gcda valem com ou sem ele. No build
-# "generate" pode marcar todas as gigantes (não afeta o binário final). No
-# "use", -fprofile-partial-training otimiza para velocidade as funções que a
-# coleta não executou, então marque só as frias da coleta: passe a lista de
-# funções quentes em SM3DL_WHOLE_AOT_HOT_FUNCTIONS (as funções executadas saem
-# byte a byte iguais).
+# Shard compile time (measured at the commit that added these options): giant
+# guest functions spend 50-65% of their time in sched1 and 15-45% in the RTL
+# PRE/gcse passes. 0 / empty = the previous behavior (identical C++ and flags).
+# PGO (GCC): the attribute changes neither the profile_id (mangled name) nor
+# the line or CFG checksum of any function (compared in the .gcno/__gcov* of
+# shards 003 and 007), so the .gcda files are valid with or without it. The
+# "generate" build may mark every giant function (the final binary is not
+# affected). In the "use" build, -fprofile-partial-training optimizes for speed
+# the functions the training run did not execute, so mark only the cold ones:
+# pass the list of hot functions in SM3DL_WHOLE_AOT_HOT_FUNCTIONS (the executed
+# functions come out byte for byte identical).
 set(SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS "0" CACHE STRING
-    "Marca funções com >= N instruções guest (exceto as quentes) sem sched1/gcse-after-reload; 0 desliga")
+    "Marks functions with >= N guest instructions (except hot ones) as no sched1/gcse-after-reload; 0 disables")
 set(SM3DL_WHOLE_AOT_HOT_FUNCTIONS "" CACHE FILEPATH
-    "Lista opcional de funções quentes que nunca perdem otimizações")
+    "Optional list of hot functions that always keep every optimization")
 set(SM3DL_WHOLE_AOT_GCSE_MEMORY_KB "" CACHE STRING
-    "--param=max-gcse-memory para os shards (GCC); só funções gigantes pulam o PRE do RTL; vazio = padrão do GCC")
+    "--param=max-gcse-memory for the shards (GCC); only giant functions skip the RTL PRE; empty = GCC default")
 set(SM3DL_WHOLE_AOT_COLD_OPT_LEVEL "" CACHE STRING
     "Fast compile tier for cold whole-AOT shards (empty/none, Og, O1, Os, O0)")
 set(SM3DL_WHOLE_AOT_COLD_SHARD_START "" CACHE STRING
@@ -763,9 +763,9 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
         endif()
         if (SM3DL_WHOLE_AOT_GCSE_MEMORY_KB AND
             CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            # Funções cujo PRE/cprop/gcse-after-reload do RTL excederia esse
-            # orçamento (blocos x pseudos) pulam essas passagens; as quentes são
-            # pequenas e saem byte a byte iguais (medido com 32768).
+            # Functions whose RTL PRE/cprop/gcse-after-reload would exceed this
+            # budget (blocks x pseudos) skip those passes; the hot ones are
+            # small and come out byte for byte identical (measured with 32768).
             target_compile_options(sm3dl_native_whole_aot PRIVATE
                 "--param=max-gcse-memory=${SM3DL_WHOLE_AOT_GCSE_MEMORY_KB}")
         endif()
