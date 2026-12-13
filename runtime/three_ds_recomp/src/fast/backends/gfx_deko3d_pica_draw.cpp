@@ -1504,6 +1504,7 @@ bool GfxRenderingAPIDeko3d::ResetPicaState(std::string*) {
     }
     mDevice.WaitIdle();
     mTargets.Reset();
+    mResources.ClearExternalUniformPointers();
     mResources.ClearGeometryCache();
     mPendingFills.clear();
     mBoundTarget = nullptr;

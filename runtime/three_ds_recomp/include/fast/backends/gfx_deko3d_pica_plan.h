@@ -888,12 +888,59 @@ class PicaUniformDedupCache {
             mOverflow->Meta.Address = UINT64_MAX;
             mOverflow->Meta.SentBytes = 0U;
         }
+        mExternalPtrs.fill(nullptr);
+        mHasExternalPtr = false;
         mHash.fill(kEmptyBucket);
         mSlotPos.fill(kEmptyBucket);
         mHashFrame = ~0ULL;
         mFrameMaxSentBytes = 0U;
         mLastHit = 0U;
         mNext = 0U;
+    }
+
+    void ClearExternalPointers() noexcept {
+        if (!mHasExternalPtr) {
+            return;
+        }
+        bool anyOwnedLive = false;
+        for (size_t i = 0U; i < Slots; ++i) {
+            if (mExternalPtrs[i] != nullptr) {
+                mExternalPtrs[i] = nullptr;
+                mMeta[i].Frame = ~0ULL;
+                mMeta[i].Address = UINT64_MAX;
+                mMeta[i].SentBytes = 0U;
+            } else if (mMeta[i].Frame == mHashFrame) {
+                anyOwnedLive = true;
+            }
+        }
+        mHasExternalPtr = false;
+        if constexpr (Slots > 4U) {
+            mHash.fill(kEmptyBucket);
+            mSlotPos.fill(kEmptyBucket);
+            if (!anyOwnedLive) {
+                mHashFrame = ~0ULL;
+            } else {
+                for (size_t i = 0U; i < Slots; ++i) {
+                    const SlotMeta& meta = mMeta[i];
+                    if (meta.Frame != mHashFrame) {
+                        continue;
+                    }
+                    const size_t nat = ExactBucket(meta.BlockBytes, meta.SentBytes, meta.HeadWord,
+                                                   meta.ProbeWord, meta.ExactMidWord, meta.ExactTailWord);
+                    size_t pos = nat;
+                    while (mHash[pos] != kEmptyBucket) {
+                        pos = (pos + 1U) & (kHashBuckets - 1U);
+                    }
+                    mHash[pos] = static_cast<uint8_t>(i);
+                    mSlotPos[i] = static_cast<uint8_t>(pos);
+                    mSlotNaturalBucket[i] = static_cast<uint8_t>(nat);
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] bool HasOwnedPayloadStorage() const noexcept {
+        return mPayloads != nullptr;
     }
 
     [[nodiscard]] Match Find(uint64_t frame, uint64_t invalidAddress, size_t blockBytes,
@@ -903,7 +950,7 @@ class PicaUniformDedupCache {
         if (send > bytes.size()) {
             return {};
         }
-        const bool checkMain = send <= MaxBytes && mPayloads != nullptr && mHashFrame == frame;
+        const bool checkMain = send <= MaxBytes && (mPayloads != nullptr || mHasExternalPtr) && mHashFrame == frame;
         bool checkOverflow = false;
         if constexpr (OverflowMaxBytes > 0U) {
             checkOverflow = send <= OverflowMaxBytes && mOverflow != nullptr && mOverflow->Meta.Frame == frame;
@@ -934,6 +981,12 @@ class PicaUniformDedupCache {
             if (send == 0U) {
                 return true;
             }
+            if (payload == nullptr) {
+                return false;
+            }
+            if (payload == bytes.data()) {
+                return true;
+            }
             if (send >= 8U) {
                 if (meta.HeadWord != headB) {
                     return false;
@@ -959,19 +1012,24 @@ class PicaUniformDedupCache {
             return UniformBytesEqual(payload, bytes.data(), send);
         };
         if (checkMain) {
-            const auto& payloads = *mPayloads;
+            const auto slotPayload = [&](size_t idx) noexcept -> const uint8_t* {
+                if (mExternalPtrs[idx] != nullptr) {
+                    return mExternalPtrs[idx];
+                }
+                return mPayloads != nullptr ? (*mPayloads)[idx].data() : nullptr;
+            };
             if (!multiSlot) {
-                if (matches(mMeta[0], payloads[0].data())) {
+                if (matches(mMeta[0], slotPayload(0U))) {
                     return {mMeta[0].Address, mMeta[0].BoundSize, true};
                 }
             } else {
-                if (matches(mMeta[mLastHit], payloads[mLastHit].data())) {
+                if (matches(mMeta[mLastHit], slotPayload(mLastHit))) {
                     return {mMeta[mLastHit].Address, mMeta[mLastHit].BoundSize, true};
                 }
                 if constexpr (Slots <= 4U) {
                     for (size_t offset = 1U; offset < Slots; ++offset) {
                         const size_t idx = (mLastHit + offset) & (Slots - 1U);
-                        if (matches(mMeta[idx], payloads[idx].data())) {
+                        if (matches(mMeta[idx], slotPayload(idx))) {
                             mLastHit = idx;
                             return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
                         }
@@ -984,7 +1042,7 @@ class PicaUniformDedupCache {
                             break;
                         }
                         if (idx != mLastHit && mMeta[idx].SentBytes == send &&
-                            matches(mMeta[idx], payloads[idx].data())) {
+                            matches(mMeta[idx], slotPayload(idx))) {
                             mLastHit = idx;
                             return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
                         }
@@ -993,7 +1051,7 @@ class PicaUniformDedupCache {
                     if (allowPrefixScan && send < mFrameMaxSentBytes) {
                         for (size_t idx = 0U; idx < Slots; ++idx) {
                             if (idx != mLastHit && mMeta[idx].SentBytes > send &&
-                                matches(mMeta[idx], payloads[idx].data())) {
+                                matches(mMeta[idx], slotPayload(idx))) {
                                 mLastHit = idx;
                                 return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
                             }
@@ -1012,7 +1070,7 @@ class PicaUniformDedupCache {
 
     void Remember(uint64_t frame, uint64_t address, uint32_t boundSize, size_t blockBytes,
                   std::span<const uint8_t> bytes, size_t copy, bool multiSlot = true,
-                  const ProbeWords* precomputedProbes = nullptr) {
+                  const ProbeWords* precomputedProbes = nullptr, bool borrowExternalPtr = false) {
         if (copy > bytes.size()) {
             return;
         }
@@ -1031,10 +1089,15 @@ class PicaUniformDedupCache {
             meta.ExactTailWord = probes.Tail;
         };
         if (copy <= MaxBytes) {
-            if (mPayloads == nullptr) [[unlikely]] {
+            const bool canBorrow = borrowExternalPtr && copy != 0U && bytes.data() != nullptr;
+            if (!canBorrow && mPayloads == nullptr) [[unlikely]] {
                 mPayloads = std::make_unique<std::array<std::array<uint8_t, MaxBytes>, Slots>>();
             }
             if (mHashFrame != frame) {
+                if (mHasExternalPtr) {
+                    mExternalPtrs.fill(nullptr);
+                    mHasExternalPtr = false;
+                }
                 if constexpr (Slots > 4U) {
                     mHash.fill(kEmptyBucket);
                     mSlotPos.fill(kEmptyBucket);
@@ -1078,8 +1141,14 @@ class PicaUniformDedupCache {
             }
             SlotMeta& meta = mMeta[idx];
             fillMeta(meta);
-            if (copy != 0U) {
-                std::memcpy((*mPayloads)[idx].data(), bytes.data(), copy);
+            if (canBorrow) {
+                mExternalPtrs[idx] = bytes.data();
+                mHasExternalPtr = true;
+            } else {
+                mExternalPtrs[idx] = nullptr;
+                if (copy != 0U) {
+                    std::memcpy((*mPayloads)[idx].data(), bytes.data(), copy);
+                }
             }
             if constexpr (Slots > 4U) {
                 const size_t nat = ExactBucket(blockBytes, copy, meta.HeadWord, meta.ProbeWord,
@@ -1140,6 +1209,7 @@ class PicaUniformDedupCache {
     };
 
     std::array<SlotMeta, Slots> mMeta{};
+    std::array<const uint8_t*, Slots> mExternalPtrs{};
     std::array<uint8_t, kHashBuckets> mHash{};
     std::array<uint8_t, Slots> mSlotPos{};
     std::array<uint8_t, Slots> mSlotNaturalBucket{};
@@ -1149,6 +1219,7 @@ class PicaUniformDedupCache {
     uint32_t mFrameMaxSentBytes = 0U;
     size_t mLastHit = 0U;
     size_t mNext = 0U;
+    bool mHasExternalPtr = false;
 };
 
 } // namespace Fast::Deko3d

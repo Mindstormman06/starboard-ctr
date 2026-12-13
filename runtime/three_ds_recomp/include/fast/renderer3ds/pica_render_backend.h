@@ -123,6 +123,10 @@ struct PicaDrawView {
     // against the published composition sequence. The fragment source fields
     // hold the depth-only text.
     bool DepthOnly = false;
+    // Caller guarantees VertexUniformBytes stays immutable and alive until
+    // ReleaseFrameStableUniformPointers() or frame end so backends can dedup
+    // against it without copying the full vertex uniform block into scratch RAM.
+    bool VertexUniformBytesFrameStable = false;
 };
 
 // The fragment text of a depth-only draw (PicaDrawView::DepthOnly): no
@@ -367,6 +371,9 @@ class PicaRenderBackend {
 
     virtual bool SubmitPicaDraw(
         const PicaDrawView& draw, std::string* error = nullptr) = 0;
+    // Releases any borrowed pointers cached from draws that set
+    // PicaDrawView::VertexUniformBytesFrameStable.
+    virtual void ReleaseFrameStableUniformPointers() noexcept {}
     // Draws of the published composition sequence can be handed over before
     // the sequence executes, for backend work that must consume them ahead of
     // their native order (geometry another pass needs before the draws that

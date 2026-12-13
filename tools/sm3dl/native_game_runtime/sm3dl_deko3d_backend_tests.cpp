@@ -1148,6 +1148,45 @@ void TestUniformDedupCache() {
           "16-slot hash-indexed cache evicted oldest churn entry cleanly");
   Require(!hash16.Find(11U, kInvalid, 512U, blocks[0], 512U, 512U, true).Found,
           "16-slot hash-indexed cache invalidates on frame advance");
+
+  // Borrowed frame-stable external pointers: zero owned payload allocation,
+  // same-pointer O(1) hit, equal-content hit, mismatch rejection, clean
+  // release via ClearExternalPointers(), and mixed borrowed+owned slots.
+  {
+    PicaUniformDedupCache<16U, 512U> borrowed;
+    Require(!borrowed.HasOwnedPayloadStorage(), "fresh cache has no owned payload storage");
+    borrowed.Remember(1U, 0x21000U, 512U, 512U, a, 512U, true, nullptr, true);
+    borrowed.Remember(1U, 0x22000U, 512U, 512U, b, 512U, true, nullptr, true);
+    Require(!borrowed.HasOwnedPayloadStorage(), "borrowed entries never allocate owned payload storage");
+    const auto hitSamePtr = borrowed.Find(1U, kInvalid, 512U, a, 512U, 512U, true);
+    Require(hitSamePtr.Found && hitSamePtr.Address == 0x21000U, "borrowed same-pointer lookup hits");
+    const auto aCopy = a;
+    const auto hitEqualCopy = borrowed.Find(1U, kInvalid, 512U, aCopy, 512U, 512U, true);
+    Require(hitEqualCopy.Found && hitEqualCopy.Address == 0x21000U, "borrowed equal-content copy hits");
+    auto aDiff = a;
+    aDiff[300] ^= 0x01U;
+    Require(!borrowed.Find(1U, kInvalid, 512U, aDiff, 512U, 512U, true).Found,
+            "borrowed entry rejects mismatched content");
+    // Mix an owned entry in the same frame; ClearExternalPointers() must drop
+    // borrowed slots while preserving the owned slot.
+    borrowed.Remember(1U, 0x23000U, 512U, 512U, c, 512U, true, nullptr, false);
+    Require(borrowed.HasOwnedPayloadStorage(), "owned entry allocates payload storage on demand");
+    borrowed.ClearExternalPointers();
+    Require(!borrowed.Find(1U, kInvalid, 512U, a, 512U, 512U, true).Found,
+            "ClearExternalPointers drops borrowed slot A");
+    Require(!borrowed.Find(1U, kInvalid, 512U, b, 512U, 512U, true).Found,
+            "ClearExternalPointers drops borrowed slot B");
+    const auto hitOwned = borrowed.Find(1U, kInvalid, 512U, c, 512U, 512U, true);
+    Require(hitOwned.Found && hitOwned.Address == 0x23000U,
+            "ClearExternalPointers preserves owned slot in same frame");
+    // Pure borrowed frame resets cleanly when all slots are cleared.
+    borrowed.Remember(2U, 0x24000U, 512U, 512U, a, 512U, true, nullptr, true);
+    Require(borrowed.Find(2U, kInvalid, 512U, a, 512U, 512U, true).Found,
+            "borrowed slot hits on new frame");
+    borrowed.ClearExternalPointers();
+    Require(!borrowed.Find(2U, kInvalid, 512U, a, 512U, 512U, true).Found,
+            "ClearExternalPointers invalidates pure borrowed frame");
+  }
 }
 
 void TestCachesAbCycleVariant() {

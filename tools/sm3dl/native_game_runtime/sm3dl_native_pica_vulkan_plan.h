@@ -749,6 +749,9 @@ struct Sm3dlPicaVulkanDrawOverrides {
     const std::vector<Sm3dlPicaVulkanVertexBinding>* VertexBindings = nullptr;
     // The depth-only copy of the draw (PicaDrawView::DepthOnly).
     bool DepthOnly = false;
+    // Caller guarantees vertex uniform bytes stay immutable until the backend's
+    // ReleaseFrameStableUniformPointers() / FinishRender() boundary.
+    bool FrameStableVertexUniforms = false;
 };
 
 struct Sm3dlPicaVulkanCachedShaderSource {

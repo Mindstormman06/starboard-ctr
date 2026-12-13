@@ -144,6 +144,9 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         return false;
     }
     bool SubmitPicaDraw(const GfxNativePicaDrawView& draw, std::string* error = nullptr) override;
+    void ReleaseFrameStableUniformPointers() noexcept override {
+        mResources.ClearExternalUniformPointers();
+    }
     bool SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView& transfer,
                                    std::string* error = nullptr) override;
     bool ClearPicaRenderTarget(uint64_t renderTargetNamespace, uint32_t colorPhysicalAddress,

@@ -228,6 +228,9 @@ class PicaResources {
     // After Device::BeginFrame: binds the descriptor arrays for the frame's
     // commands and releases what the policy no longer keeps.
     void BeginFrame(uint64_t frame);
+    void ClearExternalUniformPointers() noexcept {
+        mLastVertexUniforms.ClearExternalPointers();
+    }
 
     // Everything a draw reads, recorded into the frame (uploads included).
     // False with an error on a draw the GL backend rejects too.
@@ -486,7 +489,7 @@ class PicaResources {
         uint32_t SentBytes = 0U;
         uint32_t BoundSize = 0U;
     };
-    static constexpr size_t kFragmentGenFastSlots = 128U;
+    static constexpr size_t kFragmentGenFastSlots = 256U;
     std::array<FragmentGenFastEntry, kFragmentGenFastSlots> mFragmentGenFast{};
     PicaResourceStats mStats{};
 };

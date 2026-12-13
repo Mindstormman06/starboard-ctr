@@ -892,6 +892,13 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     return true;
   };
 
+  struct ReleaseFrameStableUniformsGuard {
+    Sm3dl::Renderer::PicaRenderBackend &Backend;
+    ~ReleaseFrameStableUniformsGuard() {
+      Backend.ReleaseFrameStableUniformPointers();
+    }
+  } releaseFrameStableUniforms{backend};
+
   for (size_t position = 0; position < sample.Draws.size(); ++position) {
     const size_t drawIndex = order[position];
     const auto &drawView = sample.Draws[drawIndex];
@@ -915,6 +922,7 @@ bool Sm3dlPicaPresentationScheduler::Execute(
         const auto &prepassView = sample.Draws[prepassIndex];
         auto prepassOverrides = prepassView.Overrides();
         prepassOverrides.DepthOnly = true;
+        prepassOverrides.FrameStableVertexUniforms = true;
         if (!SubmitSm3dlPicaVulkanDrawPlan(backend, *prepassView.BasePlan, error, renderTargetNamespace,
                                            &prepassOverrides, nullptr)) {
           return false;
@@ -944,7 +952,8 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     if (mSkipBottomScreen)
       mBottomSkipTracker.Drawn(renderTargetNamespace,
                                draw.State.Framebuffer.ColorPhysicalAddress);
-    const auto overrides = drawView.Overrides();
+    auto overrides = drawView.Overrides();
+    overrides.FrameStableVertexUniforms = true;
     {
       OptionalTimer timer(mTimings.Enabled, mTimings.DrawSubmissionSeconds);
       Sm3dlPicaVulkanDrawBridgeTiming bridgeTiming;

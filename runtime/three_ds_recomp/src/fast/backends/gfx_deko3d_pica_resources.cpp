@@ -425,6 +425,7 @@ void PicaResources::CollectRetiredGeometry(uint64_t frame) {
 
 void PicaResources::BeginFrame(uint64_t frame) {
     mFrame = frame;
+    mLastVertexUniforms.ClearExternalPointers();
     mReplacementBytesThisFrame = 0U;
     CollectRetiredGeometry(frame);
     if (!mFallbacksUploaded) {
@@ -1239,7 +1240,7 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
     const auto uniforms = [&]<size_t Slots, size_t MaxBytes, size_t OverflowMaxBytes>(
                               std::span<const uint8_t> bytes, size_t usedBytes,
                               PicaUniformDedupCache<Slots, MaxBytes, OverflowMaxBytes>& cache, DkGpuAddr& address,
-                              uint32_t& size, bool multiSlot, uint64_t contentGen) {
+                              uint32_t& size, bool multiSlot, uint64_t contentGen, bool borrowExternalPtr) {
         if (bytes.empty()) {
             return true;
         }
@@ -1281,7 +1282,7 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         }
         address = stream.Gpu;
         cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy, multiSlot,
-                       copy == send ? &probes : nullptr);
+                       copy == send ? &probes : nullptr, borrowExternalPtr);
         if (fastEntry != nullptr) {
             *fastEntry = {mFrame, contentGen, address, bytes.size(), static_cast<uint32_t>(copy), size};
         }
@@ -1290,10 +1291,10 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         return true;
     };
     if (!uniforms(draw.VertexUniformBytes, vertexUsedBytes, mLastVertexUniforms, out.VertexUniforms,
-                  out.VertexUniformBytes, /*multiSlot=*/true, 0U) ||
+                  out.VertexUniformBytes, /*multiSlot=*/true, 0U, draw.VertexUniformBytesFrameStable) ||
         (!draw.DepthOnly &&
          !uniforms(draw.FragmentUniformBytes, fragmentUsedBytes, mLastFragmentUniforms, out.FragmentUniforms,
-                   out.FragmentUniformBytes, /*multiSlot=*/true, draw.FragmentUniformGeneration))) {
+                   out.FragmentUniformBytes, /*multiSlot=*/true, draw.FragmentUniformGeneration, false))) {
         return fail("deko3d uniform stream memory");
     }
     return true;

@@ -274,6 +274,7 @@ void GfxRenderingAPIDeko3d::FinishRender() {
     if (!mDeviceReady) {
         return;
     }
+    mResources.ClearExternalUniformPointers();
     const Deko3d::SwapClock swapClock;
     Deko3d::GrassEndFrame(mDevice.Frame()); // config/grass: this frame's placements
     // After the window backend's pacing (SwapBuffersBegin), like the GL swap.
