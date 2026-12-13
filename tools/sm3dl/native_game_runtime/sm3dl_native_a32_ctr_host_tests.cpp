@@ -2122,6 +2122,35 @@ void TestCfgAzaharDefaultBlocks() {
     Require(getConfig(0x00150002U, 4, &bytes) &&
                 bytes == std::vector<uint8_t>{'L', '1', 0, 0},
             "cfg block 0x00150002 (server type) is not L1");
+    // The location blocks A Link Between Worlds reads at boot.
+    Require(getConfig(0x000B0000U, 4, &bytes) &&
+                bytes == std::vector<uint8_t>{0, 0, 2, 49},
+            "cfg block 0x000B0000 (country info) is not Washington DC, United States");
+    const auto utf16At = [&](size_t slot, size_t length) {
+        std::u16string text;
+        for (size_t index = 0; index < length; ++index) {
+            const size_t offset = (slot * 0x40U + index) * 2U;
+            text.push_back(static_cast<char16_t>(bytes[offset] | (bytes[offset + 1U] << 8U)));
+        }
+        return text;
+    };
+    Require(getConfig(0x000B0001U, 0x800, &bytes) && utf16At(0, 14) == std::u16string(u"United States\0", 14) &&
+                utf16At(15, 14) == std::u16string(u"United States\0", 14),
+            "cfg block 0x000B0001 (country names) is not United States in every language");
+    Require(getConfig(0x000B0002U, 0x800, &bytes) && utf16At(7, 14) == std::u16string(u"Washington DC\0", 14),
+            "cfg block 0x000B0002 (state names) is not Washington DC");
+    Require(getConfig(0x000A0000U, 0x1C, &bytes) && utf16At(0, 7) == std::u16string(u"Player\0", 7) &&
+                std::all_of(bytes.begin() + 12, bytes.end(), [](uint8_t b) { return b == 0U; }),
+            "cfg block 0x000A0000 (username) is not Player");
+    Require(getConfig(0x000A0001U, 2, &bytes) && bytes == std::vector<uint8_t>{11, 7},
+            "cfg block 0x000A0001 (birthday) is not Azahar's November 7");
+    Require(getConfig(0x00030001U, 8, &bytes) && bytes == std::vector<uint8_t>(8, 0x00),
+            "cfg block 0x00030001 (user time offset) is not zero");
+    Require(getConfig(0x000B0003U, 4, &bytes) && bytes == std::vector<uint8_t>(4, 0x00),
+            "cfg block 0x000B0003 (latitude/longitude) is not zero");
+    // A wrong size is not served (Azahar: InvalidSize); the logging stub answers.
+    Require(!getConfig(0x000B0000U, 8, &bytes) || bytes != std::vector<uint8_t>{0, 0, 2, 49, 0, 0, 0, 0},
+            "cfg block 0x000B0000 was served with the wrong size");
 }
 
 int main() {

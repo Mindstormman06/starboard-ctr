@@ -9,9 +9,38 @@ namespace {
 // Blocos de configuração com valor fixo nos padrões do Azahar
 // (service/cfg/cfg_defaults.cpp, acesso Global, lidos pelo cfg:u GetConfig).
 // O tamanho pedido tem de ser o do bloco (o Azahar devolve InvalidSize).
+// A location name block (country 0x000B0001, state 0x000B0002): 16 language
+// slots of 0x40 UTF-16 code units, each holding `name` (Azahar MakeLocationNames).
+std::vector<uint8_t> LocationNames(std::u16string_view name) {
+    std::vector<uint8_t> value(16U * 0x40U * 2U, 0U);
+    for (size_t slot = 0; slot < 16U; ++slot) {
+        for (size_t index = 0; index < name.size(); ++index) {
+            const size_t offset = (slot * 0x40U + index) * 2U;
+            value[offset] = static_cast<uint8_t>(name[index] & 0xFFU);
+            value[offset + 1U] = static_cast<uint8_t>(name[index] >> 8U);
+        }
+    }
+    return value;
+}
+
 std::optional<std::vector<uint8_t>> AzaharDefaultConfigBlock(uint32_t blockId, uint32_t size) {
     std::vector<uint8_t> value;
     switch (blockId) {
+    case 0x00030001U: value.assign(8U, 0U); break;     // UserTimeOffset
+    // Username: UTF-16 name[10], u32 zero, u32 ng_word. Azahar puts its own
+    // name; a neutral one here.
+    case 0x000A0000U:
+        value.assign(0x1CU, 0U);
+        for (size_t index = 0; index < 6U; ++index) value[index * 2U] = static_cast<uint8_t>("Player"[index]);
+        break;
+    case 0x000A0001U: value = {11U, 7U}; break;        // Birthday: month, day
+    // CountryInfo: two unknown bytes, state, country (Azahar: Washington DC,
+    // United States). Without these A Link Between Worlds read its buffers
+    // back unwritten from the logging stub.
+    case 0x000B0000U: value = {0U, 0U, 2U, 49U}; break;
+    case 0x000B0001U: value = LocationNames(u"United States"); break;
+    case 0x000B0002U: value = LocationNames(u"Washington DC"); break;
+    case 0x000B0003U: value.assign(4U, 0U); break;     // LatitudeLongitude
     // Parental controls. Reporting "display of 3D images" restricted (masks 0x5 and 0xFFF in
     // the first word, tried 2026-12-02) does not stop the title from drawing the right eye.
     case 0x000C0000U: value.assign(0xC0U, 0U); break;
