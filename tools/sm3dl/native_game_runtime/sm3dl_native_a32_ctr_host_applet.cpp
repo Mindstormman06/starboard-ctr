@@ -630,20 +630,28 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
     case kAptGetAppCpuTimeLimitRequest:
         return reply(kAptGetAppCpuTimeLimitResponse, {kResultSuccess, mAptCpuTimeLimit},
                      ":GetAppCpuTimeLimit:" + std::to_string(mAptCpuTimeLimit));
-    case kAptCheckNew3dsAppRequest:
-    case kAptCheckNew3dsRequest: {
+    case kAptGetTargetPlatformRequest:
+    case kAptCheckNew3dsRequest:
+    case kAptGetApplicationRunningModeRequest: {
         // A New 3DS answers only a process with a New 3DS memory type: the kit
         // gives one to a title that runs only on a New 3DS (Xenoblade Chronicles
-        // 3D halts in an endless loop when CheckNew3DSApp says 0). Every other
-        // title sees an Old 3DS, as with Azahar's New 3DS setting off.
+        // 3D halts in an endless loop when GetTargetPlatform says Old 3DS). Every
+        // other title sees an Old 3DS, as with Azahar's New 3DS setting off.
         uint32_t appMemType = 0;
         if (!memory.Read32(kConfigAppMemTypeAddress, &appMemType)) {
             return std::nullopt;
         }
         const uint32_t isNew3ds = appMemType >= 6U ? 1U : 0U;
-        const bool app = header == kAptCheckNew3dsAppRequest;
-        return reply(app ? kAptCheckNew3dsAppResponse : kAptCheckNew3dsResponse, {kResultSuccess, isNew3ds},
-                     std::string(app ? ":CheckNew3DSApp:" : ":CheckNew3DS:") + std::to_string(isNew3ds));
+        if (header == kAptGetApplicationRunningModeRequest) {
+            // The application is registered: 1 Old 3DS, 2 New 3DS (Azahar's
+            // ApplicationRunningMode; Super Smash Bros. asks at boot).
+            const uint32_t mode = isNew3ds != 0U ? 2U : 1U;
+            return reply(kAptGetApplicationRunningModeResponse, {kResultSuccess, mode},
+                         ":GetApplicationRunningMode:" + std::to_string(mode));
+        }
+        const bool platform = header == kAptGetTargetPlatformRequest;
+        return reply(platform ? kAptGetTargetPlatformResponse : kAptCheckNew3dsResponse, {kResultSuccess, isNew3ds},
+                     std::string(platform ? ":GetTargetPlatform:" : ":CheckNew3DS:") + std::to_string(isNew3ds));
     }
     default:
         return std::nullopt;

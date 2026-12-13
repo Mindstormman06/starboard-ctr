@@ -2088,8 +2088,8 @@ void TestAptSleepCaptureAndCpuLimit() {
                 call({0x00560000U}) && word(2) == 3U,
             "the screen capture post permission was not kept");
 
-    // CheckNew3DSApp and CheckNew3DS: a New 3DS only for a process with a New 3DS
-    // memory type (APPMEMTYPE 6 or 7).
+    // GetTargetPlatform, CheckNew3DS and GetApplicationRunningMode: a New 3DS only
+    // for a process with a New 3DS memory type (APPMEMTYPE 6 or 7).
     std::string mapError;
     Require(memory.MapRegion({"ctr_config_page", 0x1FF80000, 0x1000, true, false, {}}, &mapError),
             "cannot map the config page: " + mapError);
@@ -2097,8 +2097,10 @@ void TestAptSleepCaptureAndCpuLimit() {
         Require(memory.Write32(0x1FF80030U, type), "cannot write APPMEMTYPE");
         const uint32_t expect = type >= 6U ? 1U : 0U;
         Require(call({0x01010000U}) && word(0) == 0x01010080U && word(1) == 0U && word(2) == expect &&
-                    call({0x01020000U}) && word(0) == 0x01020080U && word(1) == 0U && word(2) == expect,
-                "CheckNew3DSApp and CheckNew3DS do not follow APPMEMTYPE " + std::to_string(type));
+                    call({0x01020000U}) && word(0) == 0x01020080U && word(1) == 0U && word(2) == expect &&
+                    call({0x01030000U}) && word(0) == 0x01030080U && word(1) == 0U && word(2) == 1U + expect,
+                "GetTargetPlatform, CheckNew3DS and GetApplicationRunningMode do not follow APPMEMTYPE " +
+                    std::to_string(type));
     }
 
     // A savestate keeps the limit, the permission and the stored info.
