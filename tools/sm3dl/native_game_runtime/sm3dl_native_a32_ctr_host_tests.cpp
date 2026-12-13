@@ -701,6 +701,8 @@ void TestGuestMutexSemaphoreAndTimeouts() {
     Require(guest.Wait1(1, mutex, -1) == NativeA32HostAction::Wait &&
                 guest.Wait1(2, mutex, -1) == NativeA32HostAction::Wait,
             "a locked mutex did not park its waiters");
+    Require(host.SvcEvents().back().Name.ends_with("=mutex:guest:owner=0"),
+            "the wait on a held mutex does not name its owner: " + host.SvcEvents().back().Name);
     guest.State(0).r[0] = mutex;
     Require(guest.Svc(0, 0x14) == NativeA32HostAction::Resume,
             "ReleaseMutex by the owner failed");

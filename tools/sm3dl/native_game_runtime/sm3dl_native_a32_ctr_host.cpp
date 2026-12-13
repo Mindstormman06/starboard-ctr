@@ -2091,6 +2091,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
             return {NativeA32HostAction::Wait};
         }
         handles.push_back(record);
+        // A mutex another thread holds: the thread dump names the owner.
+        if (record->Object->Type.starts_with("mutex:") &&
+            record->Object->OwnerThreadId.has_value() &&
+            *record->Object->OwnerThreadId != context.ThreadId) {
+            detail += ":owner=" + std::to_string(*record->Object->OwnerThreadId);
+        }
         if (index == 0) {
             event.Detail = handle;
         }
