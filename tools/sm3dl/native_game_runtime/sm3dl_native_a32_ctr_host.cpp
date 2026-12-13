@@ -107,6 +107,10 @@ std::pair<uint32_t, uint32_t> CtrMemoryKind(const NativeA32MemoryRegionInfo& reg
     return {permissions, state};
 }
 
+uint32_t CtrPageAlignedSize(uint64_t size) {
+    return static_cast<uint32_t>((size + kCtrPageSize - 1U) & ~static_cast<uint64_t>(kCtrPageSize - 1U));
+}
+
 // The address space as QueryMemory sees it, sorted by address: the regions'
 // kinds, then the ControlMemory ranges in order (a later range replaces what
 // it covers; a free range leaves a gap, though its backing stays mapped).
@@ -1387,6 +1391,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                 }
             }
             mDormantMappings.erase(dormant);
+            AddMemoryOverride({address, CtrPageAlignedSize(memoryBlock->Object->FileSize), permissions,
+                               kCtrMemoryShared});
             memoryBlock->Object->MappedAddress = address;
             state.r[0] = kResultSuccess;
             event.Name += ":reused";
@@ -1431,6 +1437,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         if (mappedHere) {
             mDormantMappings.push_back(
                 {state.r[1], memoryBlock->Object->FileSize, memoryBlock->Object});
+            // QueryMemory lists the dormant range as free, as after an unmap.
+            AddMemoryOverride({state.r[1], CtrPageAlignedSize(memoryBlock->Object->FileSize), 0U,
+                               kCtrMemoryFree});
             memoryBlock->Object->MappedAddress.reset();
             state.r[0] = kResultSuccess;
             event.Name += ":dormant";

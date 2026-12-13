@@ -1906,11 +1906,17 @@ void TestAptLibraryAppletMiiSelector() {
         state.r[3] = 3U;
         return guest.Svc(0, 0x1F) == NativeA32HostAction::Resume && state.r[0] == 0U;
     };
+    // QueryMemory state of the capture address: free while dormant, shared when mapped.
+    const auto queryState = [&]() {
+        state.r[2] = 0x1A000000U;
+        return guest.Svc(0, 0x02) == NativeA32HostAction::Resume && state.r[0] == 0U ? state.r[4] : 0xFFU;
+    };
     uint32_t captured = 0;
-    Require(memory.Write32(0x1A000000U, 0x12345678U) && unmap(captureBlock),
-            "UnmapMemoryBlock of the mapped capture block failed");
-    Require(map(captureBlock) && memory.Read32(0x1A000000U, &captured) && captured == 0x12345678U,
-            "mapping the same capture block again lost its bytes");
+    Require(memory.Write32(0x1A000000U, 0x12345678U) && unmap(captureBlock) && queryState() == 0U,
+            "UnmapMemoryBlock of the mapped capture block failed or did not list it as free");
+    Require(map(captureBlock) && queryState() == 6U && memory.Read32(0x1A000000U, &captured) &&
+                captured == 0x12345678U,
+            "mapping the same capture block again lost its bytes or is not listed as shared");
     Require(unmap(captureBlock) && !unmap(captureBlock),
             "unmapping a capture block that is not mapped succeeded");
     Require(memory.WriteBytes(input, capture) &&
