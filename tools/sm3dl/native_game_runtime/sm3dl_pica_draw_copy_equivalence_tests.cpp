@@ -1028,17 +1028,20 @@ void TestPlansUniformsDeferredAndInterpolation() {
                                             expectedNestedFragBytes.size()) == 0,
                             "nested packed fragment uniform bytes differed from frozen reference");
 
-                    // Depth-only and sequence preparation must also carry exact packed uniforms.
+                    // Plain depth-only draws omit fragment uniforms (empty span) while keeping
+                    // exact vertex uniforms; sequence preparation carries exact packed uniforms.
                     Sm3dlPicaVulkanDrawOverrides depthOnlyOverrides;
                     depthOnlyOverrides.DepthOnly = true;
                     Require(SubmitSm3dlPicaVulkanDrawPlan(
                                 backend, reusedPlan, &error, 0U, &depthOnlyOverrides),
                             error);
-                    Require(backend.FragmentUniforms.size() == expectedFragBytes.size() &&
-                                std::memcmp(backend.FragmentUniforms.data(),
-                                            expectedFragBytes.data(),
-                                            expectedFragBytes.size()) == 0,
-                            "depth-only draw packed fragment uniforms differed");
+                    Require(backend.VertexUniforms.size() == expectedVertBytes.size() &&
+                                std::memcmp(backend.VertexUniforms.data(),
+                                            expectedVertBytes.data(),
+                                            expectedVertBytes.size()) == 0,
+                            "depth-only draw packed vertex uniforms differed");
+                    Require(backend.FragmentUniforms.empty(),
+                            "plain depth-only draw should omit packed fragment uniforms");
                     backend.PrepNeedsFragment = false;
                     Require(PrepareSm3dlPicaVulkanSequenceDraw(backend, reusedPlan, &error),
                             error);

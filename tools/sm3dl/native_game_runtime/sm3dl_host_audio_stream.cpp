@@ -414,8 +414,12 @@ double HostAudioStream::NowSeconds() const {
     if (mOptions.Clock) {
         return mOptions.Clock();
     }
+#if defined(__SWITCH__)
+    return static_cast<double>(armTicksToNs(armGetSystemTick())) * 1.0e-9;
+#else
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
+#endif
 }
 
 void HostAudioStream::UpdateSpeed(double now, size_t inputFrames) {
@@ -476,7 +480,11 @@ double HostAudioStream::StretchRatio(double level) const {
 
 void HostAudioStream::Pump() {
     std::lock_guard<std::mutex> pump(mPumpMutex);
+#if defined(__SWITCH__)
+    const uint64_t startTick = armGetSystemTick();
+#else
     const auto start = std::chrono::steady_clock::now();
+#endif
     mWork.clear();
     {
         std::lock_guard<std::mutex> lock(mInputMutex);
@@ -543,9 +551,14 @@ void HostAudioStream::Pump() {
     // counted). Over a window this is the device's actual drain rate.
     const int32_t queuedAfter =
         mStretched.empty() || !mSink.Buffered ? queued : std::max<int32_t>(mSink.Buffered(), 0);
+#if defined(__SWITCH__)
+    const double milliseconds =
+        static_cast<double>(armTicksToNs(armGetSystemTick() - startTick)) * 1.0e-6;
+#else
     const auto now = std::chrono::steady_clock::now();
     const double milliseconds =
         std::chrono::duration<double, std::milli>(now - start).count();
+#endif
     std::lock_guard<std::mutex> stats(mStatsMutex);
     if (mLastQueuedAfter >= 0 && queued <= mLastQueuedAfter) {
         mWindowConsumedFrames += static_cast<uint64_t>(mLastQueuedAfter - queued);

@@ -918,7 +918,7 @@ bool NativeA32WindowSession::RunFrame() {
   const uint32_t width = std::max<uint32_t>(1, window.GetWidth());
   const uint32_t height = std::max<uint32_t>(1, window.GetHeight());
   UpdateScenePresentation();
-  phaseStart = std::chrono::steady_clock::now();
+  phaseStart = FastClockNow();
   Fast::Renderer3ds::SlowStepTrace hostStartSteps("host_frame_start");
   window.GetMouseStateManager()->StartFrame();
   hostStartSteps.Mark("mouse");
@@ -1088,7 +1088,7 @@ bool NativeA32WindowSession::RunFrame() {
       renderStream.BeginShutdown();
   });
   hostStartSteps.Mark("render_start_frame");
-  phaseTiming.HostFrameStartSeconds += SecondsSince(phaseStart);
+  phaseTiming.HostFrameStartSeconds += FastSecondsSince(phaseStart);
   // Late controller read (sm3dl_native_input_frame_delay.h): the slack the
   // last pair passes left at the frame-ending submit, read later by it.
   // config/input_frame_delay (on unless it starts with 0; absent = off),
@@ -1208,7 +1208,7 @@ bool NativeA32WindowSession::RunFrame() {
   }
   Sm3dlNativeGame::NativeA32InputFrame inputFrame;
   phaseTiming.InputPollSeconds += SecondsSince(inputPhaseStart);
-  const auto rendererFrameStart = std::chrono::steady_clock::now();
+  const auto rendererFrameStart = FastClockNow();
   CpuProbe::Scope cpuRendererStart(CpuProbe::Phase::RendererStart);
   const auto beginRendererFrame = [&, width, height,
                                    reuseDeferredButtonHints,
@@ -1315,14 +1315,14 @@ bool NativeA32WindowSession::RunFrame() {
     lastCompletedFrameTime = lastPresentationTime;
     return true;
   }
-  phaseTiming.RendererFrameStartSeconds += SecondsSince(rendererFrameStart);
+  phaseTiming.RendererFrameStartSeconds += FastSecondsSince(rendererFrameStart);
   cpuRendererStart.Stop();
-  phaseTiming.FrameStartSeconds += SecondsSince(phaseStart);
+  phaseTiming.FrameStartSeconds += FastSecondsSince(phaseStart);
   // Half-step presents: a refresh the previous pass paused is finished
   // first (its input and services were set when it started). While the mode
   // is active such a pass then runs at most the one refresh that follows,
   // and a pass that did not finish one may pause a refresh it starts.
-  const auto hostFrameGuestStart = std::chrono::steady_clock::now();
+  const auto hostFrameGuestStart = FastClockNow();
   const bool continuedGuestRefresh = guestRefreshInterrupted;
   uint32_t guestRefreshesRunThisPass = 0U;
   if (continuedGuestRefresh) {
@@ -1447,7 +1447,7 @@ bool NativeA32WindowSession::RunFrame() {
   }
 
   Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PresentSubmit);
-  phaseStart = std::chrono::steady_clock::now();
+  phaseStart = FastClockNow();
   CpuProbe::Scope cpuPresent(CpuProbe::Phase::Present);
   Fast::Renderer3ds::SlowStepTrace presentSteps("present");
   // The first frames render under the preparation screen.
@@ -1496,7 +1496,7 @@ bool NativeA32WindowSession::RunFrame() {
     capturedTemporalSample.reset();
     const uint8_t presentedKind = renderFrameKind;
     FinishRenderFrameCost();
-    const auto waitStart = std::chrono::steady_clock::now();
+    const auto waitStart = FastClockNow();
     CpuProbe::Scope cpuPacing(CpuProbe::Phase::Pacing);
     Fast::GlPerf::Mark(Fast::GlPerf::Stage::Pacing);
     // Locked 30: a step two periods after the previous picture, and a late
@@ -1526,9 +1526,9 @@ bool NativeA32WindowSession::RunFrame() {
       }
     }
     cpuPacing.Stop();
-    const double pacerWaitSeconds = SecondsSince(waitStart);
+    const double pacerWaitSeconds = FastSecondsSince(waitStart);
     rendererTiming->PacingWaitSeconds += pacerWaitSeconds;
-    const auto swapStart = std::chrono::steady_clock::now();
+    const auto swapStart = FastClockNow();
     {
       Sm3dlNativeGame::HangWatch::StageScope hangSwap(
           Sm3dlNativeGame::HangWatch::Stage::RenderSwap);
@@ -1537,7 +1537,7 @@ bool NativeA32WindowSession::RunFrame() {
     // An acquire inside the swap (a frame that never drew to the window) is
     // not part of the next frame's render-thread time.
     (void)RenderWaitClock().Take();
-    lastSwapMs = SecondsSince(swapStart) * 1000.0;
+    lastSwapMs = FastSecondsSince(swapStart) * 1000.0;
     ObservePresentCadence(presentedKind);
     ObserveFrameSpike(presentedKind, thirtyStep, pacerWaitSeconds * 1000.0,
                       spikeGuestFrame, false);
@@ -1584,7 +1584,7 @@ bool NativeA32WindowSession::RunFrame() {
   presentSteps.Mark("render_end_frame");
   picaSemanticTrace.RecordFrameBoundary(
       presentationFrameCount, frameCount, guestRefreshesDue != 0U);
-  phaseTiming.PresentSeconds += SecondsSince(phaseStart);
+  phaseTiming.PresentSeconds += FastSecondsSince(phaseStart);
   cpuPresent.Stop();
   ++presentationFrameCount;
   // The in-between picture of a pair has its own number (screenshots).
@@ -2788,11 +2788,11 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
   refreshTickRemainder += kCtrArm11TicksPerSecond;
   nextVblankTick += refreshTickRemainder / kGuestDisplayRefreshRate;
   refreshTickRemainder %= kGuestDisplayRefreshRate;
-  const auto clockStart = std::chrono::steady_clock::now();
+  const auto clockStart = FastClockNow();
   const auto clockResolution = AdvanceGuestClockTo(
       process, hostServices, processResult, nextVblankTick,
       launch.WholeAotBlockBudget);
-  const double clockSeconds = SecondsSince(clockStart);
+  const double clockSeconds = FastSecondsSince(clockStart);
   phaseTiming.GuestClockSeconds += clockSeconds;
   phaseTiming.GuestSeconds += clockSeconds;
   if (clockResolution.OvershootTicks != 0U) {
@@ -2811,10 +2811,10 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
   if (hidUpdate.EventsSignaled &&
       processResult.Kind !=
           Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated) {
-    phaseStart = std::chrono::steady_clock::now();
+    phaseStart = FastClockNow();
     processResult =
         RunUntilGuestWait(process, launch.WholeAotBlockBudget);
-    phaseTiming.GuestSeconds += SecondsSince(phaseStart);
+    phaseTiming.GuestSeconds += FastSecondsSince(phaseStart);
     RequireRunnableGuest(processResult);
   }
   const uint32_t dspAudioFrames =
@@ -2883,12 +2883,12 @@ void NativeA32WindowSession::DeliverDspAudioFrames(uint32_t dspAudioFrames) {
   for (uint32_t audioFrame = 0; audioFrame < dspAudioFrames;
        ++audioFrame) {
     const size_t frameSampleOffset = audioSamples.size();
-    const auto dspMixStart = std::chrono::steady_clock::now();
+    const auto dspMixStart = FastClockNow();
     CpuProbe::Scope cpuDsp(CpuProbe::Phase::Dsp);
     if (!dspHle.ProcessFrame(process.Memory(), audioSamples, &error)) {
       throw std::runtime_error("native DSP HLE mix failed: " + error);
     }
-    phaseTiming.DspMixSeconds += SecondsSince(dspMixStart);
+    phaseTiming.DspMixSeconds += FastSecondsSince(dspMixStart);
     cpuDsp.Stop();
     pcmContinuityDiagnostics.ObserveFrame(
         dspStats.FramesMixed, std::span<const int16_t>(audioSamples)
@@ -2898,10 +2898,10 @@ void NativeA32WindowSession::DeliverDspAudioFrames(uint32_t dspAudioFrames) {
     if (!hostServices.SignalDspAudioFrame()) {
       break;
     }
-    phaseStart = std::chrono::steady_clock::now();
+    phaseStart = FastClockNow();
     processResult =
         RunUntilGuestWait(process, launch.WholeAotBlockBudget);
-    phaseTiming.GuestSeconds += SecondsSince(phaseStart);
+    phaseTiming.GuestSeconds += FastSecondsSince(phaseStart);
     RequireRunnableGuest(processResult);
   }
   for (const int16_t sample : audioSamples) {
@@ -2921,13 +2921,13 @@ void NativeA32WindowSession::DeliverDspAudioFrames(uint32_t dspAudioFrames) {
   }
   if (hostAudioStream != nullptr && !audioSamples.empty()) {
     // Stretch, resampling and the device queue run on the audio worker.
-    const auto audioOutputStart = std::chrono::steady_clock::now();
+    const auto audioOutputStart = FastClockNow();
     hostAudioStream->Submit(audioSamples);
-    phaseTiming.AudioOutputSeconds += SecondsSince(audioOutputStart);
+    phaseTiming.AudioOutputSeconds += FastSecondsSince(audioOutputStart);
   } else if (hostAudioStream == nullptr && !launch.DisableAudio &&
              audioPlayer != nullptr && audioPlayer->IsInitialized() &&
              !audioSamples.empty()) {
-    const auto audioOutputStart = std::chrono::steady_clock::now();
+    const auto audioOutputStart = FastClockNow();
     CpuProbe::Scope cpuAudio(CpuProbe::Phase::AudioOutput);
     const int32_t bufferedBefore = audioPlayer->Buffered();
     const std::vector<int16_t> *outputSamples = &audioSamples;
@@ -2957,13 +2957,13 @@ void NativeA32WindowSession::DeliverDspAudioFrames(uint32_t dspAudioFrames) {
     audioOutputDiagnostics.Observe(
         frameCount, bufferedBefore, audioPlayer->Buffered(),
         outputSamples->size() / 2U, audioPlayer->GetDesiredBuffered());
-    phaseTiming.AudioOutputSeconds += SecondsSince(audioOutputStart);
+    phaseTiming.AudioOutputSeconds += FastSecondsSince(audioOutputStart);
   }
 }
 
 // Runs the guest until it waits and drains the PICA work it submitted during the refresh.
 void NativeA32WindowSession::RunGuestRefresh(
-    std::chrono::steady_clock::time_point hostFrameGuestStart,
+    FastClockStamp hostFrameGuestStart,
     bool loadBoostCatchingUp) {
   auto &hostServices = *hostServicesStorage;
   auto &process = *processStorage;
@@ -3022,13 +3022,13 @@ void NativeA32WindowSession::RunGuestRefresh(
                Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded ||
            process.OnlyBackgroundThreadsReady() || gForegroundSpinYielded;
   };
-  phaseStart = std::chrono::steady_clock::now();
+  phaseStart = FastClockNow();
   const auto guestRefreshStart = phaseStart;
   std::optional<std::chrono::steady_clock::time_point> pauseRefreshAt;
   if (mayPauseRefresh) {
     if (const auto after = halfStepPresents.PauseAfterSeconds()) {
       pauseRefreshAt =
-          guestRefreshStart +
+          std::chrono::steady_clock::now() +
           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
               std::chrono::duration<double>(*after));
     }
@@ -3041,7 +3041,7 @@ void NativeA32WindowSession::RunGuestRefresh(
       process, launch.WholeAotBlockBudget,
       pauseRefreshAt.has_value() ? nullptr : gxAttention,
       pauseRefreshAt.has_value() ? &*pauseRefreshAt : nullptr);
-  phaseTiming.GuestSeconds += SecondsSince(phaseStart);
+  phaseTiming.GuestSeconds += FastSecondsSince(phaseStart);
   RequireRunnableGuest(processResult);
   if (pauseRefreshAt.has_value() && !guestAtWaitBoundary() &&
       std::chrono::steady_clock::now() >= *pauseRefreshAt) {
@@ -3049,12 +3049,12 @@ void NativeA32WindowSession::RunGuestRefresh(
     // presents the in-between picture and the next pass finishes the
     // refresh (the first thing it does).
     guestRefreshInterrupted = true;
-    interruptedRefreshSeconds = SecondsSince(guestRefreshStart);
+    interruptedRefreshSeconds = FastSecondsSince(guestRefreshStart);
     ++halfStepPauses;
     return;
   }
 
-  phaseStart = std::chrono::steady_clock::now();
+  phaseStart = FastClockNow();
   const auto picaSubmitStart = phaseStart;
   CpuProbe::Scope cpuQueue(CpuProbe::Phase::PicaQueue);
   size_t drainPassesThisRefresh = 0;
@@ -3075,14 +3075,14 @@ void NativeA32WindowSession::RunGuestRefresh(
               Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded &&
           process.OnlyBackgroundThreadsReady();
       if (!loadBoost.Allows(lowPriorityReady,
-                            SecondsSince(hostFrameGuestStart),
+                            FastSecondsSince(hostFrameGuestStart),
                             loadBoostCatchingUp, refreshHadNativeDraws)) {
         break;
       }
-      const auto sliceStart = std::chrono::steady_clock::now();
+      const auto sliceStart = FastClockNow();
       processResult =
           RunUntilGuestWait(process, launch.WholeAotBlockBudget, gxAttention);
-      const double boostSliceSeconds = SecondsSince(sliceStart);
+      const double boostSliceSeconds = FastSecondsSince(sliceStart);
       phaseTiming.GuestSeconds += boostSliceSeconds;
       phaseTiming.GuestInsidePicaSubmitSeconds += boostSliceSeconds;
       phaseTiming.PicaSubmitBoostSeconds += boostSliceSeconds;
@@ -3094,10 +3094,10 @@ void NativeA32WindowSession::RunGuestRefresh(
     return ran;
   };
   const auto resumeGuestForGxWorker = [&] {
-    const auto resumeStart = std::chrono::steady_clock::now();
+    const auto resumeStart = FastClockNow();
     processResult =
         RunUntilGuestWait(process, launch.WholeAotBlockBudget, gxAttention);
-    const double resumedGuestSeconds = SecondsSince(resumeStart);
+    const double resumedGuestSeconds = FastSecondsSince(resumeStart);
     phaseTiming.GuestSeconds += resumedGuestSeconds;
     phaseTiming.GuestInsidePicaSubmitSeconds += resumedGuestSeconds;
     RequireRunnableGuest(processResult);
@@ -3107,12 +3107,12 @@ void NativeA32WindowSession::RunGuestRefresh(
     if (gxWorker != nullptr) {
       if (guestAtWaitBoundary()) {
         // Nothing else to do on this thread: wait for the worker.
-        const auto waitStart = std::chrono::steady_clock::now();
+        const auto waitStart = FastClockNow();
         gxWorker->WaitIdle();
-        phaseTiming.PicaSubmitWaitSeconds += SecondsSince(waitStart);
+        phaseTiming.PicaSubmitWaitSeconds += FastSecondsSince(waitStart);
       }
     }
-    const auto deliverStart = std::chrono::steady_clock::now();
+    const auto deliverStart = FastClockNow();
     if (gxWorker != nullptr) {
       gxWorker->Attention().store(false, std::memory_order_release);
       gxWorkerDelivered =
@@ -3125,7 +3125,7 @@ void NativeA32WindowSession::RunGuestRefresh(
     auto &memoryFills = drainedMemoryFills;
     submissionQueue.TakePendingAll(draws, completions, displayTransfers,
                                    memoryFills);
-    phaseTiming.PicaSubmitDeliverSeconds += SecondsSince(deliverStart);
+    phaseTiming.PicaSubmitDeliverSeconds += FastSecondsSince(deliverStart);
     if (draws.empty() && completions.empty() &&
         displayTransfers.empty() && memoryFills.empty()) {
       if (gxWorker != nullptr) {
@@ -3323,11 +3323,11 @@ void NativeA32WindowSession::RunGuestRefresh(
         deferredPlans != nullptr ? deferredPlans->Submissions : draws;
     const bool batchPlanTimed =
         deferredPlans != nullptr && offload.Plan && !drawList.empty();
-    std::chrono::steady_clock::time_point batchPlanStart{};
+    FastClockStamp batchPlanStart{};
     bool batchPlanSpanActive = false;
     const auto pauseBatchPlanTimer = [&] {
       if (batchPlanSpanActive) {
-        phaseTiming.PicaPlanSeconds += SecondsSince(batchPlanStart);
+        phaseTiming.PicaPlanSeconds += FastSecondsSince(batchPlanStart);
         batchPlanSpanActive = false;
       }
     };
@@ -3351,7 +3351,7 @@ void NativeA32WindowSession::RunGuestRefresh(
         // Batch the steady_clock read across contiguous placeholder draws
         // instead of reading the clock twice per draw on Core 0.
         if (!batchPlanSpanActive) {
-          batchPlanStart = std::chrono::steady_clock::now();
+          batchPlanStart = FastClockNow();
           batchPlanSpanActive = true;
         }
         if (!suppressNativeFrontendBackdropDraw) {
@@ -3367,7 +3367,7 @@ void NativeA32WindowSession::RunGuestRefresh(
         }
       } else {
       Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan plan;
-      auto drawPhaseStart = std::chrono::steady_clock::now();
+      auto drawPhaseStart = FastClockNow();
       if (deferredPlans != nullptr) {
         if (!suppressNativeFrontendBackdropDraw) {
           plan = picaPlanBuilder.MakeDeferredPlan(deferredPlans, drawIndex);
@@ -3376,7 +3376,7 @@ void NativeA32WindowSession::RunGuestRefresh(
         throw std::runtime_error("native PICA Vulkan plan failed: " +
                                  error);
       }
-      phaseTiming.PicaPlanSeconds += SecondsSince(drawPhaseStart);
+      phaseTiming.PicaPlanSeconds += FastSecondsSince(drawPhaseStart);
       if (deferredPlans == nullptr) {
         picaSemanticTrace.RecordDraw(
             presentationFrameCount, frameCount, draw, plan,
@@ -3390,7 +3390,7 @@ void NativeA32WindowSession::RunGuestRefresh(
             isOpaqueTargetInitialization ? 1U : 0U;
       }
       if (launch.ExtendedDiagnostics) {
-        drawPhaseStart = std::chrono::steady_clock::now();
+        drawPhaseStart = FastClockNow();
         if (drawEvents.size() == 128U) {
           drawEvents.erase(drawEvents.begin());
         }
@@ -3576,7 +3576,7 @@ void NativeA32WindowSession::RunGuestRefresh(
             {"combiner_buffer_color", drawRegisters[0x0FDU]},
         });
         phaseTiming.PicaDiagnosticsSeconds +=
-            SecondsSince(drawPhaseStart);
+            FastSecondsSince(drawPhaseStart);
       }
       if (!suppressNativeFrontendBackdropDraw) {
         picaPresentationScheduler.Capture(std::move(plan));
@@ -3621,10 +3621,10 @@ void NativeA32WindowSession::RunGuestRefresh(
                                "match a submitted draw");
     }
     {
-      const auto flushStart = std::chrono::steady_clock::now();
+      const auto flushStart = FastClockNow();
       signaledPicaCompletion =
           FlushNativeDependencies() || signaledPicaCompletion;
-      phaseTiming.PicaSubmitDeliverSeconds += SecondsSince(flushStart);
+      phaseTiming.PicaSubmitDeliverSeconds += FastSecondsSince(flushStart);
     }
     if (gxWorker != nullptr) {
       if (signaledPicaCompletion || gxWorkerDelivered ||
@@ -3646,10 +3646,10 @@ void NativeA32WindowSession::RunGuestRefresh(
       }
       break;
     }
-    phaseStart = std::chrono::steady_clock::now();
+    phaseStart = FastClockNow();
     processResult =
         RunUntilGuestWait(process, launch.WholeAotBlockBudget);
-    const double resumedGuestSeconds = SecondsSince(phaseStart);
+    const double resumedGuestSeconds = FastSecondsSince(phaseStart);
     phaseTiming.GuestSeconds += resumedGuestSeconds;
     phaseTiming.GuestInsidePicaSubmitSeconds += resumedGuestSeconds;
     RequireRunnableGuest(processResult);
@@ -3666,7 +3666,7 @@ void NativeA32WindowSession::RunGuestRefresh(
       picaStats.MaximumPicaDrainPassesPerRefresh, drainPassesThisRefresh);
   picaStats.RefreshesWithNativeDraws += refreshHadNativeDraws ? 1U : 0U;
   halfStepPresents.ObserveRefresh(interruptedRefreshSeconds +
-                                  SecondsSince(guestRefreshStart));
+                                  FastSecondsSince(guestRefreshStart));
   loadBoost.FinishRefresh(
       refreshBoosted,
       processResult.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded &&
@@ -3702,7 +3702,7 @@ void NativeA32WindowSession::RunGuestRefresh(
     }
     ++tracedRefresh;
   }
-  phaseTiming.PicaSubmitSeconds += SecondsSince(picaSubmitStart);
+  phaseTiming.PicaSubmitSeconds += FastSecondsSince(picaSubmitStart);
 }
 
 // Presents the host frame: selects the top-screen transfer and replays the visual frame or its samples.
@@ -3742,7 +3742,7 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
         picaPresentationScheduler.HasSnapshot(
             lastPresentedVisual->first,
             lastPresentedVisual->second)) {
-      const auto started = std::chrono::steady_clock::now();
+      const auto started = FastClockNow();
       if (!picaPresentationScheduler.PresentExisting(
               api, lastPresentedVisual->first,
               lastPresentedVisual->second, &renderError)) {
@@ -3750,7 +3750,7 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
             "native top-screen dropped in-between frame failed: " +
             renderError);
       }
-      rendererTiming->VisualReplaySeconds += SecondsSince(started);
+      rendererTiming->VisualReplaySeconds += FastSecondsSince(started);
       renderFrameKind = static_cast<uint8_t>(
           Sm3dlNativeGame::RenderFrameKind::Dropped);
       presentedVisualSample = true;
@@ -3830,7 +3830,7 @@ void NativeA32WindowSession::PresentPairedInBetweenPicture(
   api.SetViewport(0, 0, static_cast<int>(width), static_cast<int>(height));
   api.SetScissor(0, 0, static_cast<int>(width), static_cast<int>(height));
   {
-    const auto started = std::chrono::steady_clock::now();
+    const auto started = FastClockNow();
     GpuFrameTimer().BeginFrame();
     uint64_t reducedRefused = 0U;
     bool presented = PresentInBetweenVisualSample(
@@ -3849,7 +3849,7 @@ void NativeA32WindowSession::PresentPairedInBetweenPicture(
     }
     // The overlay of the step picture (a frame counter) again.
     Fast::ReplayDeferredGui();
-    renderFrameCpuMs += SecondsSince(started) * 1000.0;
+    renderFrameCpuMs += FastSecondsSince(started) * 1000.0;
     if (reducedRefused != 0U) {
       std::lock_guard lock(interpolationPerfMutex);
       interpolationPerf.ReducedRefused += reducedRefused;
@@ -3862,13 +3862,13 @@ void NativeA32WindowSession::PresentPairedInBetweenPicture(
   capturedTemporalSample.reset();
   const uint8_t presentedKind = renderFrameKind;
   FinishRenderFrameCost();
-  const auto waitStart = std::chrono::steady_clock::now();
+  const auto waitStart = FastClockNow();
   {
     Sm3dlNativeGame::HangWatch::StageScope hangPacer(
         Sm3dlNativeGame::HangWatch::Stage::RenderPacer);
     realtimePacer.WaitForNextRefresh(1U, false);
   }
-  const double pacerWaitSeconds = SecondsSince(waitStart);
+  const double pacerWaitSeconds = FastSecondsSince(waitStart);
   rendererTiming->PacingWaitSeconds += pacerWaitSeconds;
   {
     Sm3dlNativeGame::HangWatch::StageScope hangSwap(
@@ -3890,7 +3890,7 @@ void NativeA32WindowSession::PresentVisualFrame(
   auto &api = *apiPointer;
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
   CpuProbe::Scope cpuVisual(CpuProbe::Phase::VisualPresentation);
-  const auto visualPresentationStart = std::chrono::steady_clock::now();
+  const auto visualPresentationStart = FastClockNow();
   constexpr auto presentationRenderTargetNamespace =
       kVisualInterpolationRenderTargetNamespace;
   const bool lcdForceBlack = hostServices.LcdForceBlack();
@@ -3981,9 +3981,8 @@ void NativeA32WindowSession::PresentVisualFrame(
         if (rendererFrameSkipped) return;
         struct RenderCost {
           double &Total;
-          std::chrono::steady_clock::time_point Start =
-              std::chrono::steady_clock::now();
-          ~RenderCost() { Total += SecondsSince(Start) * 1000.0; }
+          FastClockStamp Start = FastClockNow();
+          ~RenderCost() { Total += FastSecondsSince(Start) * 1000.0; }
         } renderCost{renderFrameCpuMs};
         GpuFrameTimer().BeginFrame();
         EnsureInterpolationPacing();
@@ -4308,7 +4307,7 @@ void NativeA32WindowSession::PresentVisualFrame(
             picaPresentationScheduler.HasSnapshot(
                 topSelection,
                 presentationRenderTargetNamespace)) {
-          const auto started = std::chrono::steady_clock::now();
+          const auto started = FastClockNow();
           if (!picaPresentationScheduler.PresentExisting(
                   api, topSelection,
                   presentationRenderTargetNamespace, &renderError)) {
@@ -4316,7 +4315,7 @@ void NativeA32WindowSession::PresentVisualFrame(
                 "native top-screen scheduled scanout failed: " +
                 renderError);
           }
-          rendererTiming->VisualReplaySeconds += SecondsSince(started);
+          rendererTiming->VisualReplaySeconds += FastSecondsSince(started);
           ++visualStats.ReusedSnapshotPresentations;
         } else if (!presentedVisualSample && visualInterpolationEnabled &&
                    lastPresentedVisual.has_value() &&
@@ -4326,14 +4325,14 @@ void NativeA32WindowSession::PresentVisualFrame(
           // The delayed visual namespace holds the previous guest frame,
           // not the one just selected: show the last presented sample
           // again rather than nothing.
-          const auto started = std::chrono::steady_clock::now();
+          const auto started = FastClockNow();
           if (!picaPresentationScheduler.PresentExisting(
                   api, lastPresentedVisual->first,
                   lastPresentedVisual->second, &renderError)) {
             throw std::runtime_error(
                 "native top-screen repeated scanout failed: " + renderError);
           }
-          rendererTiming->VisualReplaySeconds += SecondsSince(started);
+          rendererTiming->VisualReplaySeconds += FastSecondsSince(started);
           ++visualStats.ReusedSnapshotPresentations;
           ++repeatFallbacksThisFrame;
         }
@@ -4406,7 +4405,7 @@ void NativeA32WindowSession::PresentVisualFrame(
     }
   }
   phaseTiming.VisualPresentationSeconds +=
-      SecondsSince(visualPresentationStart);
+      FastSecondsSince(visualPresentationStart);
 }
 
 void NativeA32WindowSession::PublishNativeSceneView() {
@@ -4618,7 +4617,7 @@ void NativeA32WindowSession::ExecuteVisualSample(const Sm3dlNativeGame::Sm3dlPic
   // nothing more once the exit has begun.
   if (renderStream.ShutdownRequested()) return;
   Fast::GlPerf::SectionScope perfVisual(Fast::GlPerf::Section::VisualSample);
-  const auto started = std::chrono::steady_clock::now();
+  const auto started = FastClockNow();
   (void)api.PublishPicaFrameTemporalSample(temporalSample);
   // Only displayed samples advance the grass colliders: the authoritative
   // replay of a new frame is not shown, and taking it as the previous position
@@ -4643,7 +4642,7 @@ void NativeA32WindowSession::ExecuteVisualSample(const Sm3dlNativeGame::Sm3dlPic
     throw std::runtime_error(
         "native PICA scheduled presentation failed: " + renderError);
   }
-  const double elapsed = SecondsSince(started);
+  const double elapsed = FastSecondsSince(started);
   if (present) {
     capturedTemporalSample = temporalSample;
     lastPresentedVisual.emplace(sample.TopTransfer, renderTargetNamespace);

@@ -48,6 +48,10 @@
 #include "sm3dl_native_controls_settings_panel.h"
 #include "sm3dl_native_frame_rate.h"
 #include "sm3dl_native_cadence_governor.h"
+
+#if defined(__SWITCH__)
+#include <switch/arm/counter.h>
+#endif
 #include "sm3dl_native_dynamic_resolution.h"
 #include "sm3dl_native_interpolation_pacing.h"
 #include "sm3dl_native_reduced_replay.h"
@@ -176,6 +180,25 @@ inline double SecondsSince(std::chrono::steady_clock::time_point start) {
       .count();
 }
 
+#if defined(__SWITCH__)
+using FastClockStamp = uint64_t;
+inline FastClockStamp FastClockNow() noexcept {
+  return armGetSystemTick();
+}
+inline double FastSecondsSince(FastClockStamp start) noexcept {
+  return static_cast<double>(armTicksToNs(armGetSystemTick() - start)) * 1.0e-9;
+}
+#else
+using FastClockStamp = std::chrono::steady_clock::time_point;
+inline FastClockStamp FastClockNow() noexcept {
+  return std::chrono::steady_clock::now();
+}
+inline double FastSecondsSince(FastClockStamp start) noexcept {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+      .count();
+}
+#endif
+
 Sm3dlNativeGame::NativeA32ProcessRunResult
 RunUntilGuestWait(Sm3dlNativeGame::NativeA32Process &process,
                   uint32_t wholeAotBlockBudget,
@@ -275,7 +298,7 @@ private:
   bool UpdateGuestServicesForRefresh(
       Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   void DeliverDspAudioFrames(uint32_t dspAudioFrames);
-  void RunGuestRefresh(std::chrono::steady_clock::time_point hostFrameGuestStart,
+  void RunGuestRefresh(FastClockStamp hostFrameGuestStart,
                        bool loadBoostCatchingUp);
   void PresentVisualFrame(const double &presentationElapsedSeconds, const float &visualInterpolationAlpha);
   // Render thread: the in-between picture (see the definitions).
@@ -483,7 +506,7 @@ private:
   // late frames, resampling, device queue). Null: the inline path above.
   // Declared after audioPlayer so its worker stops before the player goes.
   std::unique_ptr<Sm3dlNativeGame::HostAudioStream> hostAudioStream;
-  std::chrono::steady_clock::time_point phaseStart{};
+  FastClockStamp phaseStart{};
   Sm3dlNativeGame::NativeA32ProcessRunResult processResult;
   uint32_t frameCount = 0;
   uint32_t runFrameCount = 0;

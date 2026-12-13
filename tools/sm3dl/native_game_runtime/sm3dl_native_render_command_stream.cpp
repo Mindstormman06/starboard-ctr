@@ -7,17 +7,35 @@
 #include <stdexcept>
 #include <utility>
 
+#if defined(__SWITCH__)
+#include <switch/arm/counter.h>
+#endif
+
 namespace Sm3dlNativeGame {
 namespace {
 
 thread_local bool tInCommand = false;
 
-uint64_t NanosecondsSince(std::chrono::steady_clock::time_point start) {
+#if defined(__SWITCH__)
+using StreamClockStamp = uint64_t;
+inline StreamClockStamp StreamClockNow() noexcept {
+    return armGetSystemTick();
+}
+inline uint64_t NanosecondsSince(StreamClockStamp start) noexcept {
+    return armTicksToNs(armGetSystemTick() - start);
+}
+#else
+using StreamClockStamp = std::chrono::steady_clock::time_point;
+inline StreamClockStamp StreamClockNow() noexcept {
+    return std::chrono::steady_clock::now();
+}
+inline uint64_t NanosecondsSince(StreamClockStamp start) noexcept {
     return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - start)
             .count());
 }
+#endif
 
 // cv.wait(lock, ready), counting the waiter and the blocked time only when
 // it really blocks (and marking the wait for the hang watchdog).
@@ -28,7 +46,7 @@ void CountedWait(std::condition_variable& cv,
                  HangWatch::Stage stage, Ready ready) {
     if (ready()) return;
     HangWatch::StageScope hangStage(stage);
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = StreamClockNow();
     ++waiters;
     cv.wait(lock, ready);
     --waiters;
@@ -297,7 +315,7 @@ void NativeRenderCommandStream::WorkerLoop() {
     std::unique_lock lock(mMutex);
     for (;;) {
         if (!mStop && mQueue.empty()) {
-            const auto idleStart = std::chrono::steady_clock::now();
+            const auto idleStart = StreamClockNow();
             HangWatch::Mark(HangWatch::Stage::RenderIdle);
             mWorkerWaiting = true;
             mWork.wait(lock, [&] { return mStop || !mQueue.empty(); });

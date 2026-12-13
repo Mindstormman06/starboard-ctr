@@ -517,12 +517,10 @@ bool Sm3dlNativePicaSubmissionQueue::ConfirmGlobalCert(
 bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
     Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
     uint32_t firstElement, size_t byteCount, uint64_t &drawGlobalCert,
+    size_t l1SetMask, CertStampBatch &certStamps,
     Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
     std::string *error, GeometrySnapshotCacheEntry **entryOut) {
   const GeometrySnapshotKey key{kind, slot, physicalAddress, byteCount};
-  const size_t l1SetMask = Fast::PicaAbCycle::UseNewCaches()
-                               ? (kSnapshotL1Sets - 1U)
-                               : (kSnapshotL1LegacySets - 1U);
   const size_t l1Set = GeometrySnapshotKeyHash{}(key) & l1SetMask;
   GeometrySnapshotCacheMap::value_type* cachedNode =
       mGeometrySnapshotL1.Find(l1Set, key);
@@ -577,8 +575,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       cachedNode->second.Bytes->size() == byteCount &&
       sourceWriteGeneration.has_value() &&
       cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration) {
-    if (certBefore != 0U && ConfirmGlobalCert(drawGlobalCert)) {
-      cachedNode->second.LastVerifiedGlobalCert = certBefore;
+    if (certBefore != 0U) {
+      certStamps.Add(&cachedNode->second.LastVerifiedGlobalCert);
     }
     if (mRuntimeProfilingEnabled) {
       ++mRuntimeProfile.GeometrySnapshotVersionHits;
@@ -662,11 +660,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
     }
     entry.ContentVersion = mNextGeometryContentVersion++;
     entry.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
-    entry.LastVerifiedGlobalCert =
-        (certBefore != 0U && sourceWriteGeneration.has_value() &&
-         ConfirmGlobalCert(drawGlobalCert))
-            ? certBefore
-            : 0U;
+    entry.LastVerifiedGlobalCert = 0U;
     uint32_t guestAddr = 0U;
     if (mMemory.TranslateSingleGuest(physicalAddress, byteCount, guestAddr)) {
       entry.CachedGuestAddress = guestAddr;
@@ -683,6 +677,9 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       cachedNode = &*inserted;
       mGeometrySnapshotL1.Insert(l1Set, cachedNode);
     }
+    if (certBefore != 0U && sourceWriteGeneration.has_value()) {
+      certStamps.Add(&cachedNode->second.LastVerifiedGlobalCert);
+    }
   } else {
     if (cachedNode->second.Bytes == nullptr) {
       cachedNode->second.Bytes =
@@ -691,11 +688,10 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       mCounters.CopiedBytes += source->size();
     }
     cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
-    cachedNode->second.LastVerifiedGlobalCert =
-        (certBefore != 0U && sourceWriteGeneration.has_value() &&
-         ConfirmGlobalCert(drawGlobalCert))
-            ? certBefore
-            : 0U;
+    cachedNode->second.LastVerifiedGlobalCert = 0U;
+    if (certBefore != 0U && sourceWriteGeneration.has_value()) {
+      certStamps.Add(&cachedNode->second.LastVerifiedGlobalCert);
+    }
   }
   cachedNode->second.LastUsedSequence = ++mGeometrySnapshotSequence;
   if (entryOut != nullptr) *entryOut = &cachedNode->second;
@@ -708,7 +704,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
 
 bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
     Sm3dlPicaDrawSubmission &submission, uint64_t &drawGlobalCert,
-    std::string *error) {
+    size_t l1SetMask, CertStampBatch &certStamps, std::string *error) {
   const auto &vertex = submission.State.VertexInput;
   if (vertex.VertexCount == 0U) {
     return true;
@@ -751,7 +747,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
     if (!CaptureGeometryResource(
             Sm3dlPicaResourceKind::IndexBuffer, 0U, vertex.IndexPhysicalAddress,
             0U, static_cast<size_t>(vertex.VertexCount) * indexSize,
-            drawGlobalCert, submission.Resources, error, &indexEntry)) {
+            drawGlobalCert, l1SetMask, certStamps, submission.Resources, error,
+            &indexEntry)) {
       return false;
     }
     const auto indexBytes = submission.Resources.back().ResolvedBytes();
@@ -810,7 +807,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
                                  static_cast<uint8_t>(loaderIndex),
                                  static_cast<uint32_t>(physicalAddress),
                                  minimumIndex, static_cast<size_t>(byteCount),
-                                 drawGlobalCert, submission.Resources, error)) {
+                                 drawGlobalCert, l1SetMask, certStamps,
+                                 submission.Resources, error)) {
       return false;
     }
   }
@@ -1113,10 +1111,7 @@ void Sm3dlNativePicaSubmissionQueue::CollectCopyReferences(
 
 bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
     Sm3dlPicaDrawSubmission& submission, uint64_t& drawGlobalCert,
-    std::string* error) {
-    const size_t l1SetMask = Fast::PicaAbCycle::UseNewCaches()
-                                 ? (kSnapshotL1Sets - 1U)
-                                 : (kSnapshotL1LegacySets - 1U);
+    size_t l1SetMask, CertStampBatch& certStamps, std::string* error) {
     for (size_t textureIndex = 0;
          textureIndex < submission.State.Textures.size(); ++textureIndex) {
         const auto& texture = submission.State.Textures[textureIndex];
@@ -1199,10 +1194,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
                             cachedNode->second.SourceWriteGeneration ==
                                 *sourceWriteGeneration) {
                             verified = true;
-                            if (certBefore != 0U &&
-                                ConfirmGlobalCert(drawGlobalCert)) {
-                                cachedNode->second.LastVerifiedGlobalCert =
-                                    certBefore;
+                            if (certBefore != 0U) {
+                                certStamps.Add(&cachedNode->second.LastVerifiedGlobalCert);
                             }
                         }
                     }
@@ -1317,8 +1310,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             if (mRuntimeProfilingEnabled) {
                 ++mRuntimeProfile.TextureSnapshotCacheHits;
             }
-            if (globalCertAfter != 0U && ConfirmGlobalCert(drawGlobalCert)) {
-                cachedNode->second.LastVerifiedGlobalCert = globalCertAfter;
+            if (globalCertAfter != 0U) {
+                certStamps.Add(&cachedNode->second.LastVerifiedGlobalCert);
             }
             resource.SharedBytes = cachedNode->second.ResolvedBytes;
             resource.ContentHash = cachedNode->second.ContentHash;
@@ -1441,11 +1434,10 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             }
         }
         cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
-        cachedNode->second.LastVerifiedGlobalCert =
-            (globalCertAfter != 0U && sourceWriteGeneration.has_value() &&
-             ConfirmGlobalCert(drawGlobalCert))
-                ? globalCertAfter
-                : 0U;
+        cachedNode->second.LastVerifiedGlobalCert = 0U;
+        if (globalCertAfter != 0U && sourceWriteGeneration.has_value()) {
+            certStamps.Add(&cachedNode->second.LastVerifiedGlobalCert);
+        }
         if (!cachedNode->second.HasCachedGuestAddress) {
             uint32_t guestAddr = 0U;
             if (mMemory.TranslateSingleGuest(resource.PhysicalAddress,
@@ -1973,8 +1965,13 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawLocked(
             ++mBatchDrawCount;
         }
     }
+    const size_t l1SetMask = Fast::PicaAbCycle::UseNewCaches()
+                                 ? (kSnapshotL1Sets - 1U)
+                                 : (kSnapshotL1LegacySets - 1U);
+    CertStampBatch certStamps;
     CpuPhaseProbe::Scope cpuVertex(CpuPhaseProbe::Phase::VertexCapture);
-    if (!CaptureIndexAndVertexResources(submission, drawGlobalCert, error)) {
+    if (!CaptureIndexAndVertexResources(submission, drawGlobalCert, l1SetMask,
+                                        certStamps, error)) {
         mStagedDraws.pop_back();
         return false;
     }
@@ -1985,11 +1982,18 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawLocked(
         phaseStart = RuntimeProfileClock::now();
     }
     CpuPhaseProbe::Scope cpuTexture(CpuPhaseProbe::Phase::TextureCapture);
-    if (!CaptureTextureResources(submission, drawGlobalCert, error)) {
+    if (!CaptureTextureResources(submission, drawGlobalCert, l1SetMask,
+                                 certStamps, error)) {
         mStagedDraws.pop_back();
         return false;
     }
     cpuTexture.Stop();
+    if (certStamps.Count != 0U && drawGlobalCert != 0U &&
+        ConfirmGlobalCert(drawGlobalCert)) {
+        for (uint8_t i = 0U; i < certStamps.Count; ++i) {
+            *certStamps.Targets[i] = drawGlobalCert;
+        }
+    }
     if (mRuntimeProfilingEnabled) {
         mRuntimeProfile.TextureCaptureNanoseconds +=
             RuntimeProfileElapsedNanoseconds(phaseStart);

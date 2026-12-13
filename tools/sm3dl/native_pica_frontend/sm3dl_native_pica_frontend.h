@@ -1331,6 +1331,9 @@ struct Sm3dlPicaDrawPacketSource {
     const Sm3dlPicaFogLutState* FogLut = nullptr;
     const Sm3dlPicaProcTexLutState* ProcTexLuts = nullptr;
     std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
+    // Optional non-owning reference to the frontend's shared LightingLuts slot,
+    // avoiding a redundant refcount inc/dec pair per draw trigger.
+    const std::shared_ptr<Sm3dlPicaLightingLutState>* LightingLutsRef = nullptr;
     const std::array<std::array<float, 4>, 16>* DefaultAttributes = nullptr;
     // Optional pre-snapped COW default attributes (8 B copy when unchanged).
     const Sm3dlPicaDefaultAttributesState* DefaultAttributesSnapshot = nullptr;
@@ -1354,7 +1357,9 @@ struct Sm3dlPicaDrawPacket {
           VertexShader(*source.VertexShader),
           FogLut(*source.FogLut),
           ProcTexLuts(*source.ProcTexLuts),
-          LightingLuts(source.LightingLuts),
+          LightingLuts(source.LightingLutsRef != nullptr
+                           ? *source.LightingLutsRef
+                           : source.LightingLuts),
           DefaultAttributes(
               source.DefaultAttributesSnapshot != nullptr
                   ? *source.DefaultAttributesSnapshot

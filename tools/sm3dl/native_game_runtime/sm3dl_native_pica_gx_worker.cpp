@@ -9,16 +9,34 @@
 #include <span>
 #include <utility>
 
+#if defined(__SWITCH__)
+#include <switch/arm/counter.h>
+#endif
+
 namespace Sm3dlNativeGame {
 
 namespace {
 
-uint64_t NanosecondsSince(std::chrono::steady_clock::time_point start) {
+#if defined(__SWITCH__)
+using GxClockStamp = uint64_t;
+inline GxClockStamp GxClockNow() noexcept {
+    return armGetSystemTick();
+}
+inline uint64_t NanosecondsSince(GxClockStamp start) noexcept {
+    return armTicksToNs(armGetSystemTick() - start);
+}
+#else
+using GxClockStamp = std::chrono::steady_clock::time_point;
+inline GxClockStamp GxClockNow() noexcept {
+    return std::chrono::steady_clock::now();
+}
+inline uint64_t NanosecondsSince(GxClockStamp start) noexcept {
     return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - start)
             .count());
 }
+#endif
 
 } // namespace
 
@@ -83,7 +101,7 @@ void NativePicaGxWorker::WaitIdle() {
     if (std::this_thread::get_id() == mThreadId) {
         return;
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = GxClockNow();
     std::unique_lock lock(mMutex);
     mIdle.wait(lock, [this] {
         return mPending.load(std::memory_order_acquire) == 0U;
@@ -123,7 +141,7 @@ void NativePicaGxWorker::Loop() {
         mJobs.pop_front();
         lock.unlock();
 
-        const auto start = std::chrono::steady_clock::now();
+        const auto start = GxClockNow();
         NativePicaGxFinishedJob finished;
         finished.Packet = job.Packet;
         finished.CpuFillDone = job.CpuFillDone;

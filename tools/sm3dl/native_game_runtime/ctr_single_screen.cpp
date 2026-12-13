@@ -66,12 +66,19 @@ const uint64_t kDebugReportInterval = [] {
 // PICA float24: 1 sign, 7 exponent (bias 63), 16 mantissa bits.
 // Nonzero values map to exact normal IEEE-754 float32 exponents [64..191];
 // signed zero maps to +0.0F, matching the ldexp formula bit-for-bit.
-inline float Float24(uint32_t raw) noexcept {
+inline constexpr float Float24(uint32_t raw) noexcept {
     const uint32_t body = raw & 0x7FFFFFU;
     if (body == 0U) return 0.0F;
     const uint32_t sign = (raw & 0x800000U) << 8U;
     return std::bit_cast<float>(sign | ((body << 7U) + 0x20000000U));
 }
+
+constexpr uint32_t kRawHalfWidth120 = 0x45E000U;
+constexpr uint32_t kRawLowerHalfHeight160 = 0x464000U;
+constexpr uint32_t kRawUpperHalfHeight200 = 0x469000U;
+static_assert(Float24(kRawHalfWidth120) == kCtrTargetHalfWidth);
+static_assert(Float24(kRawLowerHalfHeight160) == kCtrLowerTargetHalfHeight);
+static_assert(Float24(kRawUpperHalfHeight200) == kCtrUpperTargetHalfHeight);
 
 uint32_t TransferHeight(uint32_t size) noexcept { return size >> 16U; }
 
@@ -1025,10 +1032,10 @@ CtrSingleScreenComposer::CtrSingleScreenComposer(Sm3dlNativePicaSubmissionQueue&
 
 CtrSingleScreenComposer::DrawPass CtrSingleScreenComposer::ClassifyPass(
     const std::array<uint32_t, 0x300>& registers) noexcept {
-    if (Float24(registers[kViewportWidthRegister]) != kCtrTargetHalfWidth) return DrawPass::Other;
-    const float halfHeight = Float24(registers[kViewportHeightRegister]);
-    if (halfHeight == kCtrLowerTargetHalfHeight) return DrawPass::Lower;
-    if (halfHeight == kCtrUpperTargetHalfHeight) return DrawPass::Upper;
+    if ((registers[kViewportWidthRegister] & 0xFFFFFFU) != kRawHalfWidth120) return DrawPass::Other;
+    const uint32_t rawHeight = registers[kViewportHeightRegister] & 0xFFFFFFU;
+    if (rawHeight == kRawUpperHalfHeight200) return DrawPass::Upper;
+    if (rawHeight == kRawLowerHalfHeight160) return DrawPass::Lower;
     return DrawPass::Other;
 }
 
@@ -1158,8 +1165,7 @@ void CtrSingleScreenComposer::ResetPrediction() {
 // Decides what happens to a draw, and settles the held colour clear when this
 // is the first draw into the composed target since it was held.
 CtrSingleScreenComposer::DrawAction CtrSingleScreenComposer::ReceiveDraw(
-    const std::array<uint32_t, 0x300>& registers) {
-    const DrawPass pass = ClassifyPass(registers);
+    const std::array<uint32_t, 0x300>& registers, DrawPass pass) {
     const bool composedTarget = TargetsComposedBuffer(registers);
     if (mHeldFill != HeldFill::None && composedTarget) {
         const HeldFill held = mHeldFill;
@@ -1308,11 +1314,12 @@ bool CtrSingleScreenComposer::SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet
     packet.VertexShader.FloatUniforms.CopyTo(mScratchFloatUniforms);
     const DrawView view{mScratchRegisters, packet.VertexShader, mScratchFloatUniforms, packet.DefaultAttributes,
                         packet.Indexed, &packet.Registers};
+    const DrawPass pass = ClassifyPass(mScratchRegisters);
 #if !defined(__SWITCH__)
-    if (ClassifyPass(mScratchRegisters) == DrawPass::Upper) DebugStereoRows(packet.VertexShader, RightEyePassActive());
+    if (pass == DrawPass::Upper) DebugStereoRows(packet.VertexShader, RightEyePassActive());
 #endif
     CaptureStereoCamera(packet.VertexShader, mScratchRegisters);
-    switch (ReceiveDraw(mScratchRegisters)) {
+    switch (ReceiveDraw(mScratchRegisters, pass)) {
     case DrawAction::Drop:
         ++mStats.DroppedRightEyeDraws;
         return true;
@@ -1324,7 +1331,7 @@ bool CtrSingleScreenComposer::SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet
         return HandleUpperSizedLowerDraw(
             view, [&](std::string* submitError) { return mQueue.SubmitDrawPacket(packet, submitError); }, error);
     default:
-        if (PlacesUpperDraws(mScratchRegisters) && ClassifyPass(mScratchRegisters) == DrawPass::Upper) {
+        if (pass == DrawPass::Upper && PlacesUpperDraws(mScratchRegisters)) {
             PlaceUpperDraw(view);
             if (mDropUpperDraw) {
                 ++mStats.HiddenUpperDraws;
@@ -1359,11 +1366,12 @@ bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSo
     const auto& registers = *registersPtr;
     const DrawView view{registers, *source.VertexShader, *floatsPtr, *source.DefaultAttributes, source.Indexed,
                         source.PagedRegisters};
+    const DrawPass pass = ClassifyPass(registers);
 #if !defined(__SWITCH__)
-    if (ClassifyPass(registers) == DrawPass::Upper) DebugStereoRows(*source.VertexShader, RightEyePassActive());
+    if (pass == DrawPass::Upper) DebugStereoRows(*source.VertexShader, RightEyePassActive());
 #endif
     CaptureStereoCamera(*source.VertexShader, registers);
-    switch (ReceiveDraw(registers)) {
+    switch (ReceiveDraw(registers, pass)) {
     case DrawAction::Drop:
         ++mStats.DroppedRightEyeDraws;
         return true;
@@ -1375,7 +1383,7 @@ bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSo
         return HandleUpperSizedLowerDraw(
             view, [&](std::string* submitError) { return mQueue.SubmitDrawPacketSource(source, submitError); }, error);
     default:
-        if (PlacesUpperDraws(registers) && ClassifyPass(registers) == DrawPass::Upper) {
+        if (pass == DrawPass::Upper && PlacesUpperDraws(registers)) {
             PlaceUpperDraw(view);
             if (mDropUpperDraw) {
                 ++mStats.HiddenUpperDraws;

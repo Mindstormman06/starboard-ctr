@@ -249,7 +249,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     [[nodiscard]] bool TargetsComposedBuffer(const std::array<uint32_t, 0x300>& registers) const noexcept;
     [[nodiscard]] bool LowerPassComesNext() const noexcept;
     [[nodiscard]] bool RightEyePassActive() const noexcept;
-    [[nodiscard]] DrawAction ReceiveDraw(const std::array<uint32_t, 0x300>& registers);
+    [[nodiscard]] DrawAction ReceiveDraw(const std::array<uint32_t, 0x300>& registers, DrawPass pass);
     template <typename SubmitFn>
     bool HandleLowerDraw(const DrawView& draw, bool compose, SubmitFn&& submit, std::string* error);
     // A draw with the upper screen's viewport inside the composed lower pass:

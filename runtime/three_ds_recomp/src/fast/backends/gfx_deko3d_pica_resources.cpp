@@ -511,9 +511,14 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     const uint64_t contentHash = view.NativeContentHashAvailable ? view.NativeContentHash : HashBytes(view.NativeBytes);
     const PicaTextureKey key = MakePicaTextureKey(view, contentHash);
     const size_t l1Slot = TextureL1Index(contentHash, key);
-    if (mTextureL1[l1Slot].Valid && mTextureL1[l1Slot].Key == key) {
-        mTextureL1[l1Slot].Entry->LastUsedFrame = mFrame;
-        return mTextureL1[l1Slot].Handle;
+    {
+        TextureL1Set& set = mTextureL1[l1Slot];
+        for (size_t w = 0U; w < kTextureL1Ways; ++w) {
+            if (set.Hashes[w] == contentHash && set.Ways[w].Valid && set.Ways[w].Key == key) {
+                set.Ways[w].Entry->LastUsedFrame = mFrame;
+                return set.Ways[w].Handle;
+            }
+        }
     }
     const uint32_t levels = Sm3dl::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
     const PicaSamplerKey samplerKey = MakePicaSamplerKey(view, levels);
@@ -534,7 +539,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                 found->second.LastSamplerValid = true;
             }
             const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, samplerSlot);
-            mTextureL1[l1Slot] = {true, key, handle, &found->second};
+            InsertTextureL1(l1Slot, contentHash, key, handle, &found->second);
             return handle;
         }
     }
@@ -567,7 +572,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         }
         const DkResHandle handle = dkMakeTextureHandle(native.ImageSlot, samplerSlot);
         if (!native.PackPending) {
-            mTextureL1[l1Slot] = {true, key, handle, &native};
+            InsertTextureL1(l1Slot, contentHash, key, handle, &native);
         }
         return handle;
     }
@@ -603,7 +608,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         Texture* stored = nullptr;
         if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels, &stored)) {
             if (stored != nullptr) {
-                mTextureL1[l1Slot] = {true, key, handle, stored};
+                InsertTextureL1(l1Slot, contentHash, key, handle, stored);
             }
             return handle;
         }
@@ -650,7 +655,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         Texture* stored = nullptr;
         if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels, &stored)) {
             if (stored != nullptr) {
-                mTextureL1[l1Slot] = {true, key, handle, stored};
+                InsertTextureL1(l1Slot, contentHash, key, handle, stored);
             }
             return handle;
         }
@@ -703,7 +708,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     const auto inserted = mTextures.emplace(imageKey, texture).first;
     const DkResHandle handle = dkMakeTextureHandle(inserted->second.ImageSlot, samplerSlot);
     if (!inserted->second.PackPending) {
-        mTextureL1[l1Slot] = {true, key, handle, &inserted->second};
+        InsertTextureL1(l1Slot, contentHash, key, handle, &inserted->second);
     }
     return handle;
 }
@@ -821,10 +826,7 @@ DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView&
     mStats.TextureReplacementBytes += bytes;
     ++mStats.TextureReplacements;
     const auto inserted = mTextures.emplace(key, texture).first;
-    for (auto& entry : mTextureL1) {
-        entry.Valid = false;
-        entry.Entry = nullptr;
-    }
+    InvalidateTextureL1();
     return dkMakeTextureHandle(inserted->second.ImageSlot, samplerSlot);
 }
 
@@ -833,15 +835,30 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     if (!lut.Valid()) {
         return fallback;
     }
-    LutL1Entry& l1 = mLutL1[LutL1Index(lut.ContentHash)];
-    if (l1.Valid && l1.Hash == lut.ContentHash) {
-        l1.Entry->LastUsedFrame = mFrame;
-        return l1.Handle;
+    LutL1Set& l1Set = mLutL1[LutL1Index(lut.ContentHash)];
+    for (size_t w = 0U; w < kLutL1Ways; ++w) {
+        if (l1Set.Ways[w].Valid && l1Set.Ways[w].Hash == lut.ContentHash) {
+            l1Set.Ways[w].Entry->LastUsedFrame = mFrame;
+            return l1Set.Ways[w].Handle;
+        }
     }
+    const auto insertLutL1 = [&](uint64_t hash, DkResHandle handle, Texture* entry) noexcept {
+        size_t pos = kLutL1Ways - 1U;
+        for (size_t w = 0U; w < kLutL1Ways; ++w) {
+            if (!l1Set.Ways[w].Valid || l1Set.Ways[w].Hash == hash) {
+                pos = w;
+                break;
+            }
+        }
+        for (size_t j = pos; j > 0U; --j) {
+            l1Set.Ways[j] = l1Set.Ways[j - 1U];
+        }
+        l1Set.Ways[0] = {true, hash, handle, entry};
+    };
     if (const auto found = mLuts.find(lut.ContentHash); found != mLuts.end()) {
         found->second.LastUsedFrame = mFrame;
         const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, kNearestSampler);
-        l1 = {true, lut.ContentHash, handle, &found->second};
+        insertLutL1(lut.ContentHash, handle, &found->second);
         return handle;
     }
     const uint32_t bytes = static_cast<uint32_t>(lut.PackedEntries.size_bytes());
@@ -864,7 +881,7 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     ++mStats.LutsCreated;
     const auto inserted = mLuts.emplace(lut.ContentHash, texture).first;
     const DkResHandle handle = dkMakeTextureHandle(inserted->second.ImageSlot, kNearestSampler);
-    l1 = {true, lut.ContentHash, handle, &inserted->second};
+    insertLutL1(lut.ContentHash, handle, &inserted->second);
     return handle;
 }
 
@@ -935,16 +952,22 @@ bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& dr
     if (!draw.GeometryIdentityAvailable || draw.GeometryIdentity == 0U || draw.GeometryContentVersion == 0U) {
         return false;
     }
-    auto& l1 = mGeometryL1[GeometryL1Index(draw.GeometryIdentity)];
-    const GeometryGpuEntry* cachedPtr =
-        (l1.Identity == draw.GeometryIdentity) ? l1.Entry : nullptr;
+    const size_t l1Idx = GeometryL1Index(draw.GeometryIdentity);
+    const GeometryL1Set& l1Set = mGeometryL1[l1Idx];
+    const GeometryGpuEntry* cachedPtr = nullptr;
+    for (size_t w = 0U; w < kGeometryL1Ways; ++w) {
+        if (l1Set.Ways[w].Identity == draw.GeometryIdentity) {
+            cachedPtr = l1Set.Ways[w].Entry;
+            break;
+        }
+    }
     if (cachedPtr == nullptr) {
         const auto gpuIt = mGeometryGpu.find(draw.GeometryIdentity);
         if (gpuIt == mGeometryGpu.end()) {
             return false;
         }
         cachedPtr = &gpuIt->second;
-        l1 = {draw.GeometryIdentity, cachedPtr};
+        InsertGeometryL1(l1Idx, draw.GeometryIdentity, cachedPtr);
     }
     const GeometryGpuEntry& cached = *cachedPtr;
     if (!cached.FastMatchEligible || cached.ContentVersion != draw.GeometryContentVersion ||
@@ -1040,7 +1063,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
         gpuIt->second.BaseGpu != DK_GPU_ADDR_INVALID) {
         gpuIt->second.LastTouchedFrame = mFrame;
         const auto& cached = gpuIt->second;
-        mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &cached};
+        InsertGeometryL1(GeometryL1Index(draw.GeometryIdentity), draw.GeometryIdentity, &cached);
         out.CachedGeometry = &cached;
         out.VertexStream = cached.BaseGpu;
         if (draw.Indexed) {
@@ -1137,7 +1160,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     entry.DkLayoutId = InternVertexLayoutId(entry.DkLayoutHash, entry.DkAttribs, entry.DkBuffers, entry.DkBufferCount);
 
     const auto& stored = mGeometryGpu.emplace(draw.GeometryIdentity, entry).first->second;
-    mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &stored};
+    InsertGeometryL1(GeometryL1Index(draw.GeometryIdentity), draw.GeometryIdentity, &stored);
     out.CachedGeometry = &stored;
     out.VertexStream = stored.BaseGpu;
     if (draw.Indexed) {

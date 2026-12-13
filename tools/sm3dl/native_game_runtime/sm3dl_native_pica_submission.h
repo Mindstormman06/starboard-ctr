@@ -899,13 +899,27 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         uint64_t drawSubmissionId, uint32_t physicalAddress, size_t byteCount,
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
 
+    struct CertStampBatch {
+        std::array<uint64_t*, 16> Targets{};
+        uint8_t Count = 0U;
+
+        void Add(uint64_t* target) noexcept {
+            if (Count < Targets.size()) {
+                Targets[Count++] = target;
+            }
+        }
+    };
+
     bool ConfirmGlobalCert(uint64_t& drawGlobalCert) noexcept;
     bool CaptureIndexAndVertexResources(Sm3dlPicaDrawSubmission &submission,
                                         uint64_t &drawGlobalCert,
+                                        size_t l1SetMask,
+                                        CertStampBatch &certStamps,
                                         std::string *error);
     bool CaptureGeometryResource(
         Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
         uint32_t firstElement, size_t byteCount, uint64_t &drawGlobalCert,
+        size_t l1SetMask, CertStampBatch &certStamps,
         Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
         std::string *error, GeometrySnapshotCacheEntry **entry = nullptr);
     bool SubmitDrawLocked(
@@ -920,6 +934,8 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     void UpdatePendingFlagLocked() noexcept;
     bool CaptureTextureResources(Sm3dlPicaDrawSubmission &submission,
                                  uint64_t &drawGlobalCert,
+                                 size_t l1SetMask,
+                                 CertStampBatch &certStamps,
                                  std::string *error);
 
     static constexpr uint8_t kOverrideViewport = 1U << 0U;
@@ -1004,9 +1020,9 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
                            GeometrySnapshotKeyHash>;
     template <typename Entry>
     struct LazySnapshotL1 {
-        struct alignas(16) Set {
-            Entry* Way0 = nullptr;
-            Entry* Way1 = nullptr;
+        static constexpr size_t kWays = 4U;
+        struct alignas(32) Set {
+            std::array<Entry*, kWays> Ways{};
         };
         std::unique_ptr<std::array<Set, kSnapshotL1Sets>> Sets;
 
@@ -1021,14 +1037,21 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
                 return nullptr;
             }
             Set& set = (*Sets)[setIndex];
-            if (set.Way0 != nullptr && set.Way0->first == key) {
-                return set.Way0;
+            if (set.Ways[0] != nullptr && set.Ways[0]->first == key) {
+                return set.Ways[0];
             }
-            if (set.Way1 != nullptr && set.Way1->first == key) {
-                Entry* hit = set.Way1;
-                set.Way1 = set.Way0;
-                set.Way0 = hit;
-                return hit;
+            for (size_t w = 1U; w < kWays; ++w) {
+                Entry* candidate = set.Ways[w];
+                if (candidate == nullptr) {
+                    return nullptr;
+                }
+                if (candidate->first == key) {
+                    for (size_t j = w; j > 0U; --j) {
+                        set.Ways[j] = set.Ways[j - 1U];
+                    }
+                    set.Ways[0] = candidate;
+                    return candidate;
+                }
             }
             return nullptr;
         }
@@ -1037,10 +1060,20 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
                 Sets = std::make_unique<std::array<Set, kSnapshotL1Sets>>();
             }
             Set& set = (*Sets)[setIndex];
-            if (set.Way0 != node) {
-                set.Way1 = set.Way0;
-                set.Way0 = node;
+            if (set.Ways[0] == node) {
+                return;
             }
+            size_t pos = kWays - 1U;
+            for (size_t w = 1U; w < kWays; ++w) {
+                if (set.Ways[w] == node || set.Ways[w] == nullptr) {
+                    pos = w;
+                    break;
+                }
+            }
+            for (size_t j = pos; j > 0U; --j) {
+                set.Ways[j] = set.Ways[j - 1U];
+            }
+            set.Ways[0] = node;
         }
         void Erase(size_t hash, Entry* node) noexcept {
             if (Sets == nullptr) {
@@ -1048,11 +1081,14 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
             }
             auto clearSet = [&](size_t idx) noexcept {
                 Set& set = (*Sets)[idx];
-                if (set.Way0 == node) {
-                    set.Way0 = set.Way1;
-                    set.Way1 = nullptr;
-                } else if (set.Way1 == node) {
-                    set.Way1 = nullptr;
+                for (size_t w = 0U; w < kWays; ++w) {
+                    if (set.Ways[w] == node) {
+                        for (size_t j = w + 1U; j < kWays; ++j) {
+                            set.Ways[j - 1U] = set.Ways[j];
+                        }
+                        set.Ways[kWays - 1U] = nullptr;
+                        break;
+                    }
                 }
             };
             clearSet(hash & (kSnapshotL1Sets - 1U));

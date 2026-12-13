@@ -1268,7 +1268,7 @@ void NativeA32WindowSession::Setup() {
   WriteSwitchBootStage("audio_runtime_initialized");
 #endif
   drawStartupLoadingFrame("audio_runtime_initialized");
-  phaseStart = std::chrono::steady_clock::now();
+  phaseStart = FastClockNow();
   auto &presentationScheduler = presentationSchedulerStorage.emplace(
       frameRateContract.SimulationRateHz,
       frameRateContract.Mode ==
@@ -1339,7 +1339,7 @@ void NativeA32WindowSession::Setup() {
     RestoreSavestatePicaVisualReplayState(restoredRuntime);
     ++savestateStats.LoadCount;
     savestateStats.LoadBytes += ioResult.FileBytes;
-    savestateStats.LoadSeconds += SecondsSince(phaseStart);
+    savestateStats.LoadSeconds += FastSecondsSince(phaseStart);
     savestateStats.ReadSeconds += ioResult.IoSeconds;
     savestateStats.DecodeSeconds += ioResult.DecodeSeconds;
     savestateStats.RestoreSeconds += ioResult.RestoreSeconds;
@@ -1379,7 +1379,7 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     WriteSwitchBootStage("initial_guest_wait");
 #endif
-    phaseTiming.GuestSeconds += SecondsSince(phaseStart);
+    phaseTiming.GuestSeconds += FastSecondsSince(phaseStart);
     RequireRunnableGuest(processResult);
   }
   timing = WindowDemoTimingState{};  // its default members read the clock here

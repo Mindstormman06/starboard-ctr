@@ -413,19 +413,43 @@ uint64_t NativeA32Memory::WriteGeneration() const {
 std::optional<uint64_t>
 NativeA32Memory::RangeWriteGeneration(uint32_t address,
                                       size_t size) const noexcept {
-  if (!mRangeVersionsValid ||
-      FindRegionFast(mRegions, mPageRegions, address, size, PageShift,
-                     AmbiguousPage) == nullptr ||
-      (!mEscapedWritePointers.empty() && HasEscapedWritePointer(address, size))) {
+  if (!mRangeVersionsValid || !RangeFits(address, size)) [[unlikely]] {
       return std::nullopt;
   }
   const size_t firstPage = address >> PageShift;
   const size_t lastPage = (uint64_t{address} + size - 1U) >> PageShift;
-  if (firstPage == lastPage) {
-      const FastPage* pages = mFastPageGroups[firstPage >> (FastGroupShift - PageShift)].get();
+  if (firstPage == lastPage) [[likely]] {
+      if (mEscapedWritePointers.empty()) [[likely]] {
+          const FastPage* pages =
+              mFastPageGroups[firstPage >> (FastGroupShift - PageShift)].get();
+          if (pages != nullptr) [[likely]] {
+              const FastPage& entry = pages[firstPage & FastGroupPageMask];
+              // A non-null Bytes pointer is assigned only when the whole 4 KiB
+              // page lies inside a single mapped Region (RebuildPageTable), so
+              // any non-empty span within that page is mapped without touching
+              // the 2 MiB mPageRegions table.
+              if (entry.Bytes != nullptr) [[likely]] {
+                  const uint64_t wg = entry.WriteGeneration;
+                  return wg != 0U ? std::optional<uint64_t>(wg) : std::nullopt;
+              }
+          }
+      }
+      if (FindRegionFast(mRegions, mPageRegions, address, size, PageShift,
+                         AmbiguousPage) == nullptr ||
+          (!mEscapedWritePointers.empty() &&
+           HasEscapedWritePointer(address, size))) {
+          return std::nullopt;
+      }
+      const FastPage* pages =
+          mFastPageGroups[firstPage >> (FastGroupShift - PageShift)].get();
       if (pages == nullptr) [[unlikely]] return std::nullopt;
       const uint64_t wg = pages[firstPage & FastGroupPageMask].WriteGeneration;
       return wg != 0U ? std::optional<uint64_t>(wg) : std::nullopt;
+  }
+  if (FindRegionFast(mRegions, mPageRegions, address, size, PageShift,
+                     AmbiguousPage) == nullptr ||
+      (!mEscapedWritePointers.empty() && HasEscapedWritePointer(address, size))) {
+      return std::nullopt;
   }
   uint64_t generation = 0;
   const size_t firstGroup = firstPage >> (FastGroupShift - PageShift);

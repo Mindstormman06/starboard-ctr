@@ -318,15 +318,37 @@ class PicaResources {
         DkResHandle Handle = 0;
         Texture* Entry = nullptr;
     };
-    static constexpr size_t kTextureL1Slots = 512U;
-    static constexpr size_t kTextureL1LegacySlots = 16U;
+    static constexpr size_t kTextureL1Ways = 4U;
+    static constexpr size_t kTextureL1Sets = 256U;
+    static constexpr size_t kTextureL1LegacySets = 16U;
+    struct alignas(64) TextureL1Set {
+        std::array<uint64_t, kTextureL1Ways> Hashes{};
+        std::array<TextureL1Entry, kTextureL1Ways> Ways{};
+    };
     static size_t TextureL1Index(uint64_t contentHash, const PicaTextureKey& key) noexcept {
         uint64_t h = contentHash ^ (contentHash >> 16U) ^
                      (static_cast<uint64_t>(key.PhysicalAddress) * 0x9E3779B97F4A7C15ULL) ^
                      (static_cast<uint64_t>(key.WrapS) << 2U) ^ key.WrapT;
         h = (h ^ (h >> 29U)) * 0x9E3779B97F4A7C15ULL;
-        const size_t mask = PicaAbCycle::UseNewCaches() ? (kTextureL1Slots - 1U) : (kTextureL1LegacySlots - 1U);
+        const size_t mask = PicaAbCycle::UseNewCaches() ? (kTextureL1Sets - 1U) : (kTextureL1LegacySets - 1U);
         return static_cast<size_t>((h >> 54U) & mask);
+    }
+    void InsertTextureL1(size_t setIdx, uint64_t contentHash, const PicaTextureKey& key, DkResHandle handle,
+                         Texture* entry) noexcept {
+        TextureL1Set& set = mTextureL1[setIdx];
+        size_t pos = kTextureL1Ways - 1U;
+        for (size_t w = 0U; w < kTextureL1Ways; ++w) {
+            if (!set.Ways[w].Valid || (set.Hashes[w] == contentHash && set.Ways[w].Key == key)) {
+                pos = w;
+                break;
+            }
+        }
+        for (size_t j = pos; j > 0U; --j) {
+            set.Hashes[j] = set.Hashes[j - 1U];
+            set.Ways[j] = set.Ways[j - 1U];
+        }
+        set.Hashes[0] = contentHash;
+        set.Ways[0] = {true, key, handle, entry};
     }
 
     struct LutL1Entry {
@@ -335,9 +357,13 @@ class PicaResources {
         DkResHandle Handle = 0;
         Texture* Entry = nullptr;
     };
-    static constexpr size_t kLutL1Slots = 16U;
+    static constexpr size_t kLutL1Ways = 4U;
+    static constexpr size_t kLutL1Sets = 16U;
+    struct LutL1Set {
+        std::array<LutL1Entry, kLutL1Ways> Ways{};
+    };
     static size_t LutL1Index(uint64_t hash) noexcept {
-        return static_cast<size_t>((hash ^ (hash >> 16U) ^ (hash >> 32U)) & (kLutL1Slots - 1U));
+        return static_cast<size_t>((hash ^ (hash >> 16U) ^ (hash >> 32U)) & (kLutL1Sets - 1U));
     }
 
     using GeometryGpuEntry = PicaCachedGeometry;
@@ -346,25 +372,50 @@ class PicaResources {
         uint64_t Identity = 0U;
         const GeometryGpuEntry* Entry = nullptr;
     };
-    static constexpr size_t kGeometryL1Slots = 512U;
-    static constexpr size_t kGeometryL1LegacySlots = 64U;
+    static constexpr size_t kGeometryL1Ways = 4U;
+    static constexpr size_t kGeometryL1Sets = 256U;
+    static constexpr size_t kGeometryL1LegacySets = 64U;
+    struct alignas(64) GeometryL1Set {
+        std::array<GeometryL1Entry, kGeometryL1Ways> Ways{};
+    };
+    static_assert(sizeof(GeometryL1Set) == 64U);
     static size_t GeometryL1RawHash(uint64_t identity) noexcept {
         return static_cast<size_t>(identity ^ (identity >> 16U) ^ (identity >> 32U));
     }
     static size_t GeometryL1Index(uint64_t identity) noexcept {
-        const size_t mask = PicaAbCycle::UseNewCaches() ? (kGeometryL1Slots - 1U) : (kGeometryL1LegacySlots - 1U);
+        const size_t mask = PicaAbCycle::UseNewCaches() ? (kGeometryL1Sets - 1U) : (kGeometryL1LegacySets - 1U);
         return GeometryL1RawHash(identity) & mask;
+    }
+    void InsertGeometryL1(size_t setIdx, uint64_t identity, const GeometryGpuEntry* entry) noexcept {
+        GeometryL1Set& set = mGeometryL1[setIdx];
+        size_t pos = kGeometryL1Ways - 1U;
+        for (size_t w = 0U; w < kGeometryL1Ways; ++w) {
+            if (set.Ways[w].Identity == 0U || set.Ways[w].Identity == identity) {
+                pos = w;
+                break;
+            }
+        }
+        for (size_t j = pos; j > 0U; --j) {
+            set.Ways[j] = set.Ways[j - 1U];
+        }
+        set.Ways[0] = {identity, entry};
     }
     void InvalidateGeometryL1Entry(uint64_t identity) noexcept {
         const size_t h = GeometryL1RawHash(identity);
-        auto& wideSlot = mGeometryL1[h & (kGeometryL1Slots - 1U)];
-        if (wideSlot.Identity == identity) {
-            wideSlot = {};
-        }
-        auto& legacySlot = mGeometryL1[h & (kGeometryL1LegacySlots - 1U)];
-        if (legacySlot.Identity == identity) {
-            legacySlot = {};
-        }
+        auto clearSet = [&](size_t idx) noexcept {
+            GeometryL1Set& set = mGeometryL1[idx];
+            for (size_t w = 0U; w < kGeometryL1Ways; ++w) {
+                if (set.Ways[w].Identity == identity) {
+                    for (size_t j = w + 1U; j < kGeometryL1Ways; ++j) {
+                        set.Ways[j - 1U] = set.Ways[j];
+                    }
+                    set.Ways[kGeometryL1Ways - 1U] = {};
+                    break;
+                }
+            }
+        };
+        clearSet(h & (kGeometryL1Sets - 1U));
+        clearSet(h & (kGeometryL1LegacySets - 1U));
     }
 
     struct RetiredGeometry {
@@ -379,16 +430,21 @@ class PicaResources {
     }
 
     void InvalidateTextureL1() noexcept {
-        for (auto& entry : mTextureL1) {
-            entry.Valid = false;
-            entry.Entry = nullptr;
+        for (auto& set : mTextureL1) {
+            set.Hashes.fill(0U);
+            for (auto& entry : set.Ways) {
+                entry.Valid = false;
+                entry.Entry = nullptr;
+            }
         }
     }
 
     void InvalidateLutL1() noexcept {
-        for (auto& entry : mLutL1) {
-            entry.Valid = false;
-            entry.Entry = nullptr;
+        for (auto& set : mLutL1) {
+            for (auto& entry : set.Ways) {
+                entry.Valid = false;
+                entry.Entry = nullptr;
+            }
         }
     }
 
@@ -455,7 +511,7 @@ class PicaResources {
                                   uint32_t bufferCount);
     std::vector<VertexLayoutEntry> mVertexLayouts;
     std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;
-    std::array<GeometryL1Entry, kGeometryL1Slots> mGeometryL1{};
+    std::array<GeometryL1Set, kGeometryL1Sets> mGeometryL1{};
     uint64_t mNextGeometryRevision = 1U;
     std::vector<RetiredGeometry> mRetiredGeometry;
     uint64_t mDedicatedGeometryBytes = 0;
@@ -467,8 +523,8 @@ class PicaResources {
     uint64_t mReplacementBytesThisFrame = 0;   // pack uploads are spread over frames
     std::unordered_map<PicaImageKey, Texture, PicaImageKeyHash> mTextures;
     std::unordered_map<uint64_t, Texture> mLuts;
-    std::array<TextureL1Entry, kTextureL1Slots> mTextureL1{};
-    std::array<LutL1Entry, kLutL1Slots> mLutL1{};
+    std::array<TextureL1Set, kTextureL1Sets> mTextureL1{};
+    std::array<LutL1Set, kLutL1Sets> mLutL1{};
     std::vector<PicaImageKey> mTextureEvictions;
     std::vector<uint64_t> mLutEvictions;
     uint64_t mTextureBytes = 0;
@@ -479,7 +535,7 @@ class PicaResources {
     bool mImageUploaded = false;
     bool mDescriptorWritten = false;
     bool mFallbacksUploaded = false;
-    PicaUniformDedupCache<4U, 1664U> mLastVertexUniforms;
+    PicaUniformDedupCache<16U, 1664U> mLastVertexUniforms;
     PicaUniformDedupCache<64U, 2560U, 6144U> mLastFragmentUniforms;
     struct FragmentGenFastEntry {
         uint64_t Frame = ~0ULL;

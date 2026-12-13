@@ -2157,7 +2157,8 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         &geometryShader,
         &mFogLut,
         &mProcTexLuts,
-        mLightingLuts,
+        {},
+        &mLightingLuts,
         &mDefaultAttributes,
         &defaultAttrsSnapshot,
     };
@@ -2556,7 +2557,7 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                 source.GeometryShader = &geometryShader;
                 source.FogLut = &mFogLut;
                 source.ProcTexLuts = &mProcTexLuts;
-                source.LightingLuts = mLightingLuts;
+                source.LightingLutsRef = &mLightingLuts;
                 source.DefaultAttributes = &mDefaultAttributes;
                 source.DefaultAttributesSnapshot = &defaultAttrsSnapshot;
                 if (!mPacketSink->SubmitDrawPacketSource(source, error)) {
