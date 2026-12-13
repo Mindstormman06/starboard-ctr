@@ -1,0 +1,507 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 204" role="img" aria-label="Pixel art Nintendo 3DS and widescreen Nintendo Switch symmetrically framed around a centered Starboard compass gate">
+  <defs>
+    <clipPath id="clip"><rect x="1.5" y="1.5" width="897" height="201" rx="16"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#060B1A"/>
+      <stop offset="50%" stop-color="#0C1732"/>
+      <stop offset="100%" stop-color="#112144"/>
+    </linearGradient>
+    <!-- Ambient white-core pixel stars -->
+    <g id="star3-gold">
+      <rect x="-1" y="0" width="3" height="1" fill="#FACC15"/>
+      <rect x="0" y="-1" width="1" height="3" fill="#FACC15"/>
+      <rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/>
+    </g>
+    <g id="star3-blue">
+      <rect x="-1" y="0" width="3" height="1" fill="#38BDF8"/>
+      <rect x="0" y="-1" width="1" height="3" fill="#38BDF8"/>
+      <rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/>
+    </g>
+    <g id="star3-red">
+      <rect x="-1" y="0" width="3" height="1" fill="#FF3B4E"/>
+      <rect x="0" y="-1" width="1" height="3" fill="#FF3B4E"/>
+      <rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/>
+    </g>
+    <!-- Golden comet (top screen stream) -->
+    <g id="gcomet-h">
+      <rect x="-2" y="0" width="5" height="1" fill="#FACC15"/>
+      <rect x="0" y="-2" width="1" height="5" fill="#FACC15"/>
+      <rect x="-1" y="-1" width="3" height="3" fill="#FEF08A" opacity="0.85"/>
+      <rect x="-1" y="0" width="3" height="1" fill="#FFFFFF"/>
+      <rect x="0" y="-1" width="1" height="3" fill="#FFFFFF"/>
+    </g>
+    <g id="gcomet-t1"><rect x="-1" y="-1" width="3" height="3" fill="#FEF08A" opacity="0.72"/><rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/></g>
+    <g id="gcomet-t2"><rect x="-1" y="0" width="2" height="2" fill="#FACC15" opacity="0.72"/></g>
+    <g id="gcomet-t3"><rect x="0" y="0" width="2" height="1" fill="#F59E0B" opacity="0.62"/></g>
+    <g id="gcomet-t4"><rect x="0" y="1" width="1" height="1" fill="#7DD3FC" opacity="0.45"/></g>
+    <!-- Cyan comet (bottom screen UI stream) -->
+    <g id="ccomet-h">
+      <rect x="-2" y="0" width="5" height="1" fill="#38BDF8"/>
+      <rect x="0" y="-2" width="1" height="5" fill="#38BDF8"/>
+      <rect x="-1" y="-1" width="3" height="3" fill="#BAE6FD" opacity="0.85"/>
+      <rect x="-1" y="0" width="3" height="1" fill="#FFFFFF"/>
+      <rect x="0" y="-1" width="1" height="3" fill="#FFFFFF"/>
+    </g>
+    <g id="ccomet-t1"><rect x="-1" y="-1" width="3" height="3" fill="#BAE6FD" opacity="0.72"/><rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/></g>
+    <g id="ccomet-t2"><rect x="-1" y="0" width="2" height="2" fill="#38BDF8" opacity="0.72"/></g>
+    <g id="ccomet-t3"><rect x="0" y="0" width="2" height="1" fill="#818CF8" opacity="0.62"/></g>
+    <g id="ccomet-t4"><rect x="0" y="0" width="1" height="1" fill="#C084FC" opacity="0.48"/></g>
+  </defs>
+  <style>
+    .tw1{animation:tw 2.8s steps(3,end) infinite}
+    .tw2{animation:tw 3.4s steps(3,end) -1.5s infinite}
+    .pulse-ring{animation:pr 2.4s steps(4,end) infinite}
+    .pulse-star{animation:ps 2.2s steps(3,end) infinite}
+    .orb-a{animation:oa 2.6s steps(2,end) infinite}
+    .orb-b{animation:oa 2.6s steps(2,end) -1.3s infinite}
+    .shimmer{animation:sh 1.4s steps(2,end) infinite}
+    .shimmer2{animation:sh 1.4s steps(2,end) -0.7s infinite}
+    /* Upper golden pixel-stepped star stream (3DS top screen -> Switch, staggered 50%) */
+    .gt1h{animation:arc-top 2.5s steps(1,end) 0s infinite}
+    .gt1t1{animation:arc-top 2.5s steps(1,end) -2.40s infinite}
+    .gt1t2{animation:arc-top 2.5s steps(1,end) -2.30s infinite}
+    .gt1t3{animation:arc-top 2.5s steps(1,end) -2.20s infinite}
+    .gt1t4{animation:arc-top 2.5s steps(1,end) -2.10s infinite}
+    .gt2h{animation:arc-top 2.5s steps(1,end) -1.25s infinite}
+    .gt2t1{animation:arc-top 2.5s steps(1,end) -1.15s infinite}
+    .gt2t2{animation:arc-top 2.5s steps(1,end) -1.05s infinite}
+    .gt2t3{animation:arc-top 2.5s steps(1,end) -0.95s infinite}
+    .gt2t4{animation:arc-top 2.5s steps(1,end) -0.85s infinite}
+    /* Lower cyan pixel-stepped UI stream (3DS bottom screen -> Switch, offset 25%) */
+    .cb1h{animation:arc-bot 2.5s steps(1,end) -0.625s infinite}
+    .cb1t1{animation:arc-bot 2.5s steps(1,end) -0.525s infinite}
+    .cb1t2{animation:arc-bot 2.5s steps(1,end) -0.425s infinite}
+    .cb1t3{animation:arc-bot 2.5s steps(1,end) -0.325s infinite}
+    .cb1t4{animation:arc-bot 2.5s steps(1,end) -0.225s infinite}
+    .cb2h{animation:arc-bot 2.5s steps(1,end) -1.875s infinite}
+    .cb2t1{animation:arc-bot 2.5s steps(1,end) -1.775s infinite}
+    .cb2t2{animation:arc-bot 2.5s steps(1,end) -1.675s infinite}
+    .cb2t3{animation:arc-bot 2.5s steps(1,end) -1.575s infinite}
+    .cb2t4{animation:arc-bot 2.5s steps(1,end) -1.475s infinite}
+    /* Center axial pixel pulses */
+    .ax1{animation:ax 1.8s steps(1,end) 0s infinite}
+    .ax2{animation:ax 1.8s steps(1,end) -0.6s infinite}
+    .ax3{animation:ax 1.8s steps(1,end) -1.2s infinite}
+    @keyframes tw{0%,100%{opacity:1}50%{opacity:.3}}
+    @keyframes sh{0%,100%{opacity:1}50%{opacity:.25}}
+    @keyframes pr{0%,100%{opacity:.35}50%{opacity:.82}}
+    @keyframes ps{0%,100%{opacity:1}50%{opacity:.7}}
+    @keyframes oa{0%,100%{opacity:.95}50%{opacity:.22}}
+    @keyframes ax{
+      0%{transform:translate(79px,34px);opacity:0}
+      5%{transform:translate(84px,34px);opacity:.75}
+      10%{transform:translate(89px,34px);opacity:.75}
+      15%{transform:translate(94px,34px);opacity:1}
+      20%{transform:translate(99px,34px);opacity:1}
+      25%{transform:translate(104px,34px);opacity:1}
+      30%{transform:translate(109px,34px);opacity:1}
+      35%{transform:translate(114px,34px);opacity:1}
+      40%{transform:translate(119px,34px);opacity:1}
+      45%{transform:translate(124px,34px);opacity:1}
+      50%{transform:translate(129px,34px);opacity:1}
+      55%{transform:translate(134px,34px);opacity:1}
+      60%{transform:translate(139px,34px);opacity:1}
+      65%{transform:translate(144px,34px);opacity:1}
+      70%{transform:translate(149px,34px);opacity:1}
+      75%{transform:translate(154px,34px);opacity:1}
+      80%{transform:translate(159px,34px);opacity:1}
+      85%{transform:translate(164px,34px);opacity:1}
+      90%{transform:translate(169px,34px);opacity:.75}
+      95%{transform:translate(174px,34px);opacity:.75}
+      100%{transform:translate(179px,34px);opacity:0}
+    }
+    @keyframes arc-top{
+      0%{transform:translate(76px,19px);opacity:0}
+      4%{transform:translate(80px,18px);opacity:.85}
+      8%{transform:translate(84px,17px);opacity:1}
+      12%{transform:translate(89px,16px);opacity:1}
+      16%{transform:translate(93px,15px);opacity:1}
+      20%{transform:translate(97px,15px);opacity:1}
+      24%{transform:translate(101px,14px);opacity:1}
+      28%{transform:translate(106px,14px);opacity:1}
+      32%{transform:translate(110px,13px);opacity:1}
+      36%{transform:translate(114px,13px);opacity:1}
+      40%{transform:translate(118px,13px);opacity:1}
+      44%{transform:translate(123px,14px);opacity:1}
+      48%{transform:translate(127px,14px);opacity:1}
+      52%{transform:translate(131px,14px);opacity:1}
+      56%{transform:translate(135px,15px);opacity:1}
+      60%{transform:translate(140px,15px);opacity:1}
+      64%{transform:translate(144px,16px);opacity:1}
+      68%{transform:translate(148px,17px);opacity:1}
+      72%{transform:translate(152px,18px);opacity:1}
+      76%{transform:translate(157px,19px);opacity:1}
+      80%{transform:translate(161px,21px);opacity:1}
+      84%{transform:translate(165px,22px);opacity:1}
+      88%{transform:translate(169px,24px);opacity:1}
+      92%{transform:translate(174px,25px);opacity:1}
+      96%{transform:translate(178px,27px);opacity:.85}
+      100%{transform:translate(182px,29px);opacity:0}
+    }
+    @keyframes arc-bot{
+      0%{transform:translate(76px,49px);opacity:0}
+      4%{transform:translate(80px,50px);opacity:.85}
+      8%{transform:translate(84px,51px);opacity:1}
+      12%{transform:translate(89px,52px);opacity:1}
+      16%{transform:translate(93px,53px);opacity:1}
+      20%{transform:translate(97px,53px);opacity:1}
+      24%{transform:translate(101px,54px);opacity:1}
+      28%{transform:translate(106px,54px);opacity:1}
+      32%{transform:translate(110px,55px);opacity:1}
+      36%{transform:translate(114px,55px);opacity:1}
+      40%{transform:translate(118px,55px);opacity:1}
+      44%{transform:translate(123px,54px);opacity:1}
+      48%{transform:translate(127px,54px);opacity:1}
+      52%{transform:translate(131px,54px);opacity:1}
+      56%{transform:translate(135px,53px);opacity:1}
+      60%{transform:translate(140px,53px);opacity:1}
+      64%{transform:translate(144px,52px);opacity:1}
+      68%{transform:translate(148px,51px);opacity:1}
+      72%{transform:translate(152px,50px);opacity:1}
+      76%{transform:translate(157px,49px);opacity:1}
+      80%{transform:translate(161px,47px);opacity:1}
+      84%{transform:translate(165px,46px);opacity:1}
+      88%{transform:translate(169px,44px);opacity:1}
+      92%{transform:translate(174px,43px);opacity:1}
+      96%{transform:translate(178px,41px);opacity:.85}
+      100%{transform:translate(182px,39px);opacity:0}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .tw1,.tw2,.pulse-ring,.pulse-star,.orb-a,.orb-b,.shimmer,.shimmer2,
+      .gt1h,.gt1t1,.gt1t2,.gt1t3,.gt1t4,.gt2h,.gt2t1,.gt2t2,.gt2t3,.gt2t4,
+      .cb1h,.cb1t1,.cb1t2,.cb1t3,.cb1t4,.cb2h,.cb2t1,.cb2t2,.cb2t3,.cb2t4,
+      .ax1,.ax2,.ax3{animation:none!important}
+      .gt1h{transform:translate(131px,14px);opacity:1}
+      .gt1t1{transform:translate(127px,14px);opacity:1}
+      .gt1t2{transform:translate(123px,14px);opacity:1}
+      .gt1t3{transform:translate(118px,13px);opacity:1}
+      .gt1t4{transform:translate(114px,13px);opacity:1}
+      .cb1h{transform:translate(131px,54px);opacity:1}
+      .cb1t1{transform:translate(127px,54px);opacity:1}
+      .cb1t2{transform:translate(123px,54px);opacity:1}
+      .cb1t3{transform:translate(118px,55px);opacity:1}
+      .cb1t4{transform:translate(114px,55px);opacity:1}
+      .gt2h,.gt2t1,.gt2t2,.gt2t3,.gt2t4,.cb2h,.cb2t1,.cb2t2,.cb2t3,.cb2t4,.ax1,.ax2,.ax3{opacity:0}
+    }
+  </style>
+  <g clip-path="url(#clip)">
+    <rect x="0" y="0" width="900" height="204" fill="url(#sky)"/>
+    <g transform="scale(3)" shape-rendering="crispEdges">
+      <!-- Symmetrically framed ambient pixel stars (outer margins 20px left & right, bridge centered on x=129) -->
+      <g class="tw1">
+        <use href="#star3-blue" x="9" y="13"/>
+        <use href="#star3-gold" x="92" y="9"/>
+        <use href="#star3-red" x="166" y="9"/>
+        <use href="#star3-blue" x="290" y="13"/>
+        <rect x="11" y="54" width="1" height="1" fill="#CBD5E1" opacity="0.7"/>
+        <rect x="288" y="54" width="1" height="1" fill="#CBD5E1" opacity="0.7"/>
+      </g>
+      <g class="tw2">
+        <use href="#star3-gold" x="10" y="55"/>
+        <use href="#star3-blue" x="92" y="59"/>
+        <use href="#star3-blue" x="166" y="59"/>
+        <use href="#star3-gold" x="289" y="55"/>
+        <rect x="7" y="34" width="1" height="1" fill="#F8FAFC" opacity="0.6"/>
+        <rect x="292" y="34" width="1" height="1" fill="#F8FAFC" opacity="0.6"/>
+      </g>
+
+      <!-- === PURE PIXEL STARLIGHT GATEWAY (3DS x=20..72 -> Compass x=129 -> Switch x=186..280) === -->
+      <!-- Pixel-stepped glowing starlight tracks (strictly 1x1 pixels on scale(3) grid) -->
+      <path d="M77 18h1v1h-1zM77 20h1v1h-1zM78 17h1v1h-1zM78 19h1v1h-1zM79 17h1v1h-1zM79 19h1v1h-1zM80 17h1v1h-1zM80 19h1v1h-1zM81 17h1v1h-1zM81 19h1v1h-1zM82 16h1v1h-1zM82 18h1v1h-1zM83 16h1v1h-1zM83 18h1v1h-1zM84 16h1v1h-1zM84 18h1v1h-1zM85 16h1v1h-1zM85 18h1v1h-1zM86 15h1v1h-1zM86 17h1v1h-1zM87 15h1v1h-1zM87 17h1v1h-1zM88 15h1v1h-1zM88 17h1v1h-1zM89 15h1v1h-1zM89 17h1v1h-1zM90 15h1v1h-1zM90 17h1v1h-1zM91 14h1v1h-1zM91 16h1v1h-1zM92 14h1v1h-1zM92 16h1v1h-1zM93 14h1v1h-1zM93 16h1v1h-1zM94 14h1v1h-1zM94 16h1v1h-1zM95 14h1v1h-1zM95 16h1v1h-1zM96 14h1v1h-1zM96 16h1v1h-1zM97 14h1v1h-1zM97 16h1v1h-1zM98 13h1v1h-1zM98 15h1v1h-1zM99 13h1v1h-1zM99 15h1v1h-1zM100 13h1v1h-1zM100 15h1v1h-1zM101 13h1v1h-1zM101 15h1v1h-1zM102 13h1v1h-1zM102 15h1v1h-1zM103 13h1v1h-1zM103 15h1v1h-1zM104 13h1v1h-1zM104 15h1v1h-1zM105 13h1v1h-1zM105 15h1v1h-1zM106 13h1v1h-1zM106 15h1v1h-1zM107 13h1v1h-1zM107 15h1v1h-1zM108 13h1v1h-1zM108 15h1v1h-1zM109 13h1v1h-1zM109 15h1v1h-1zM110 12h1v1h-1zM110 14h1v1h-1zM111 12h1v1h-1zM111 14h1v1h-1zM112 12h1v1h-1zM112 14h1v1h-1zM113 12h1v1h-1zM113 14h1v1h-1zM114 12h1v1h-1zM114 14h1v1h-1zM115 12h1v1h-1zM115 14h1v1h-1zM116 12h1v1h-1zM116 14h1v1h-1zM117 12h1v1h-1zM117 14h1v1h-1zM118 12h1v1h-1zM118 14h1v1h-1zM119 12h1v1h-1zM119 14h1v1h-1zM120 12h1v1h-1zM120 14h1v1h-1zM121 12h1v1h-1zM121 14h1v1h-1zM122 13h1v1h-1zM122 15h1v1h-1zM123 13h1v1h-1zM123 15h1v1h-1zM124 13h1v1h-1zM124 15h1v1h-1zM125 13h1v1h-1zM125 15h1v1h-1zM126 13h1v1h-1zM126 15h1v1h-1zM127 13h1v1h-1zM127 15h1v1h-1zM128 13h1v1h-1zM128 15h1v1h-1zM129 13h1v1h-1zM129 15h1v1h-1zM130 13h1v1h-1zM130 15h1v1h-1zM131 13h1v1h-1zM131 15h1v1h-1zM132 13h1v1h-1zM132 15h1v1h-1zM133 13h1v1h-1zM133 15h1v1h-1zM134 14h1v1h-1zM134 16h1v1h-1zM135 14h1v1h-1zM135 16h1v1h-1zM136 14h1v1h-1zM136 16h1v1h-1zM137 14h1v1h-1zM137 16h1v1h-1zM138 14h1v1h-1zM138 16h1v1h-1zM139 14h1v1h-1zM139 16h1v1h-1zM140 15h1v1h-1zM140 17h1v1h-1zM141 15h1v1h-1zM141 17h1v1h-1zM142 15h1v1h-1zM142 17h1v1h-1zM143 15h1v1h-1zM143 17h1v1h-1zM144 15h1v1h-1zM144 17h1v1h-1zM145 16h1v1h-1zM145 18h1v1h-1zM146 16h1v1h-1zM146 18h1v1h-1zM147 16h1v1h-1zM147 18h1v1h-1zM148 16h1v1h-1zM148 18h1v1h-1zM149 16h1v1h-1zM149 18h1v1h-1zM150 17h1v1h-1zM150 19h1v1h-1zM151 17h1v1h-1zM151 19h1v1h-1zM152 17h1v1h-1zM152 19h1v1h-1zM153 17h1v1h-1zM153 19h1v1h-1zM154 18h1v1h-1zM154 20h1v1h-1zM155 18h1v1h-1zM155 20h1v1h-1zM156 18h1v1h-1zM156 20h1v1h-1zM157 19h1v1h-1zM157 21h1v1h-1zM158 19h1v1h-1zM158 21h1v1h-1zM159 19h1v1h-1zM159 21h1v1h-1zM160 19h1v1h-1zM160 21h1v1h-1zM161 20h1v1h-1zM161 22h1v1h-1zM162 20h1v1h-1zM162 22h1v1h-1zM163 20h1v1h-1zM163 22h1v1h-1zM164 21h1v1h-1zM164 23h1v1h-1zM165 21h1v1h-1zM165 23h1v1h-1zM166 21h1v1h-1zM166 23h1v1h-1zM167 22h1v1h-1zM167 24h1v1h-1zM168 22h1v1h-1zM168 24h1v1h-1zM169 23h1v1h-1zM169 25h1v1h-1zM170 23h1v1h-1zM170 25h1v1h-1zM171 23h1v1h-1zM171 25h1v1h-1zM172 24h1v1h-1zM172 26h1v1h-1zM173 24h1v1h-1zM173 26h1v1h-1zM174 25h1v1h-1zM174 27h1v1h-1zM175 25h1v1h-1zM175 27h1v1h-1zM176 25h1v1h-1zM176 27h1v1h-1zM177 26h1v1h-1zM177 28h1v1h-1zM178 26h1v1h-1zM178 28h1v1h-1zM179 27h1v1h-1zM179 29h1v1h-1zM180 27h1v1h-1zM180 29h1v1h-1zM181 28h1v1h-1zM181 30h1v1h-1z" fill="#FACC15" opacity="0.14"/>
+      <path d="M77 19h1v1h-1zM78 18h1v1h-1zM79 18h1v1h-1zM80 18h1v1h-1zM81 18h1v1h-1zM82 17h1v1h-1zM83 17h1v1h-1zM84 17h1v1h-1zM85 17h1v1h-1zM86 16h1v1h-1zM87 16h1v1h-1zM88 16h1v1h-1zM89 16h1v1h-1zM90 16h1v1h-1zM91 15h1v1h-1zM92 15h1v1h-1zM93 15h1v1h-1zM94 15h1v1h-1zM95 15h1v1h-1zM96 15h1v1h-1zM97 15h1v1h-1zM98 14h1v1h-1zM99 14h1v1h-1zM100 14h1v1h-1zM101 14h1v1h-1zM102 14h1v1h-1zM103 14h1v1h-1zM104 14h1v1h-1zM105 14h1v1h-1zM106 14h1v1h-1zM107 14h1v1h-1zM108 14h1v1h-1zM109 14h1v1h-1zM110 13h1v1h-1zM111 13h1v1h-1zM112 13h1v1h-1zM113 13h1v1h-1zM114 13h1v1h-1zM115 13h1v1h-1zM116 13h1v1h-1zM117 13h1v1h-1zM118 13h1v1h-1zM119 13h1v1h-1zM120 13h1v1h-1zM121 13h1v1h-1zM122 14h1v1h-1zM123 14h1v1h-1zM124 14h1v1h-1zM125 14h1v1h-1zM126 14h1v1h-1zM127 14h1v1h-1zM128 14h1v1h-1zM129 14h1v1h-1zM130 14h1v1h-1zM131 14h1v1h-1zM132 14h1v1h-1zM133 14h1v1h-1zM134 15h1v1h-1zM135 15h1v1h-1zM136 15h1v1h-1zM137 15h1v1h-1zM138 15h1v1h-1zM139 15h1v1h-1zM140 16h1v1h-1zM141 16h1v1h-1zM142 16h1v1h-1zM143 16h1v1h-1zM144 16h1v1h-1zM145 17h1v1h-1zM146 17h1v1h-1zM147 17h1v1h-1zM148 17h1v1h-1zM149 17h1v1h-1zM150 18h1v1h-1zM151 18h1v1h-1zM152 18h1v1h-1zM153 18h1v1h-1zM154 19h1v1h-1zM155 19h1v1h-1zM156 19h1v1h-1zM157 20h1v1h-1zM158 20h1v1h-1zM159 20h1v1h-1zM160 20h1v1h-1zM161 21h1v1h-1zM162 21h1v1h-1zM163 21h1v1h-1zM164 22h1v1h-1zM165 22h1v1h-1zM166 22h1v1h-1zM167 23h1v1h-1zM168 23h1v1h-1zM169 24h1v1h-1zM170 24h1v1h-1zM171 24h1v1h-1zM172 25h1v1h-1zM173 25h1v1h-1zM174 26h1v1h-1zM175 26h1v1h-1zM176 26h1v1h-1zM177 27h1v1h-1zM178 27h1v1h-1zM179 28h1v1h-1zM180 28h1v1h-1zM181 29h1v1h-1z" fill="#FACC15" opacity="0.24"/>
+      <path d="M78 18h1v1h-1zM81 18h1v1h-1zM84 17h1v1h-1zM87 16h1v1h-1zM90 16h1v1h-1zM93 15h1v1h-1zM96 15h1v1h-1zM99 14h1v1h-1zM102 14h1v1h-1zM105 14h1v1h-1zM108 14h1v1h-1zM111 13h1v1h-1zM114 13h1v1h-1zM117 13h1v1h-1zM120 13h1v1h-1zM123 14h1v1h-1zM126 14h1v1h-1zM129 14h1v1h-1zM132 14h1v1h-1zM135 15h1v1h-1zM138 15h1v1h-1zM141 16h1v1h-1zM144 16h1v1h-1zM147 17h1v1h-1zM150 18h1v1h-1zM153 18h1v1h-1zM156 19h1v1h-1zM159 20h1v1h-1zM162 21h1v1h-1zM165 22h1v1h-1zM168 23h1v1h-1zM171 24h1v1h-1zM174 26h1v1h-1zM177 27h1v1h-1zM180 28h1v1h-1z" fill="#FEF08A" opacity="0.52"/>
+      <path d="M77 48h1v1h-1zM77 50h1v1h-1zM78 49h1v1h-1zM78 51h1v1h-1zM79 49h1v1h-1zM79 51h1v1h-1zM80 49h1v1h-1zM80 51h1v1h-1zM81 49h1v1h-1zM81 51h1v1h-1zM82 50h1v1h-1zM82 52h1v1h-1zM83 50h1v1h-1zM83 52h1v1h-1zM84 50h1v1h-1zM84 52h1v1h-1zM85 50h1v1h-1zM85 52h1v1h-1zM86 51h1v1h-1zM86 53h1v1h-1zM87 51h1v1h-1zM87 53h1v1h-1zM88 51h1v1h-1zM88 53h1v1h-1zM89 51h1v1h-1zM89 53h1v1h-1zM90 51h1v1h-1zM90 53h1v1h-1zM91 52h1v1h-1zM91 54h1v1h-1zM92 52h1v1h-1zM92 54h1v1h-1zM93 52h1v1h-1zM93 54h1v1h-1zM94 52h1v1h-1zM94 54h1v1h-1zM95 52h1v1h-1zM95 54h1v1h-1zM96 52h1v1h-1zM96 54h1v1h-1zM97 52h1v1h-1zM97 54h1v1h-1zM98 53h1v1h-1zM98 55h1v1h-1zM99 53h1v1h-1zM99 55h1v1h-1zM100 53h1v1h-1zM100 55h1v1h-1zM101 53h1v1h-1zM101 55h1v1h-1zM102 53h1v1h-1zM102 55h1v1h-1zM103 53h1v1h-1zM103 55h1v1h-1zM104 53h1v1h-1zM104 55h1v1h-1zM105 53h1v1h-1zM105 55h1v1h-1zM106 53h1v1h-1zM106 55h1v1h-1zM107 53h1v1h-1zM107 55h1v1h-1zM108 53h1v1h-1zM108 55h1v1h-1zM109 53h1v1h-1zM109 55h1v1h-1zM110 54h1v1h-1zM110 56h1v1h-1zM111 54h1v1h-1zM111 56h1v1h-1zM112 54h1v1h-1zM112 56h1v1h-1zM113 54h1v1h-1zM113 56h1v1h-1zM114 54h1v1h-1zM114 56h1v1h-1zM115 54h1v1h-1zM115 56h1v1h-1zM116 54h1v1h-1zM116 56h1v1h-1zM117 54h1v1h-1zM117 56h1v1h-1zM118 54h1v1h-1zM118 56h1v1h-1zM119 54h1v1h-1zM119 56h1v1h-1zM120 54h1v1h-1zM120 56h1v1h-1zM121 54h1v1h-1zM121 56h1v1h-1zM122 53h1v1h-1zM122 55h1v1h-1zM123 53h1v1h-1zM123 55h1v1h-1zM124 53h1v1h-1zM124 55h1v1h-1zM125 53h1v1h-1zM125 55h1v1h-1zM126 53h1v1h-1zM126 55h1v1h-1zM127 53h1v1h-1zM127 55h1v1h-1zM128 53h1v1h-1zM128 55h1v1h-1zM129 53h1v1h-1zM129 55h1v1h-1zM130 53h1v1h-1zM130 55h1v1h-1zM131 53h1v1h-1zM131 55h1v1h-1zM132 53h1v1h-1zM132 55h1v1h-1zM133 53h1v1h-1zM133 55h1v1h-1zM134 52h1v1h-1zM134 54h1v1h-1zM135 52h1v1h-1zM135 54h1v1h-1zM136 52h1v1h-1zM136 54h1v1h-1zM137 52h1v1h-1zM137 54h1v1h-1zM138 52h1v1h-1zM138 54h1v1h-1zM139 52h1v1h-1zM139 54h1v1h-1zM140 51h1v1h-1zM140 53h1v1h-1zM141 51h1v1h-1zM141 53h1v1h-1zM142 51h1v1h-1zM142 53h1v1h-1zM143 51h1v1h-1zM143 53h1v1h-1zM144 51h1v1h-1zM144 53h1v1h-1zM145 50h1v1h-1zM145 52h1v1h-1zM146 50h1v1h-1zM146 52h1v1h-1zM147 50h1v1h-1zM147 52h1v1h-1zM148 50h1v1h-1zM148 52h1v1h-1zM149 50h1v1h-1zM149 52h1v1h-1zM150 49h1v1h-1zM150 51h1v1h-1zM151 49h1v1h-1zM151 51h1v1h-1zM152 49h1v1h-1zM152 51h1v1h-1zM153 49h1v1h-1zM153 51h1v1h-1zM154 48h1v1h-1zM154 50h1v1h-1zM155 48h1v1h-1zM155 50h1v1h-1zM156 48h1v1h-1zM156 50h1v1h-1zM157 47h1v1h-1zM157 49h1v1h-1zM158 47h1v1h-1zM158 49h1v1h-1zM159 47h1v1h-1zM159 49h1v1h-1zM160 47h1v1h-1zM160 49h1v1h-1zM161 46h1v1h-1zM161 48h1v1h-1zM162 46h1v1h-1zM162 48h1v1h-1zM163 46h1v1h-1zM163 48h1v1h-1zM164 45h1v1h-1zM164 47h1v1h-1zM165 45h1v1h-1zM165 47h1v1h-1zM166 45h1v1h-1zM166 47h1v1h-1zM167 44h1v1h-1zM167 46h1v1h-1zM168 44h1v1h-1zM168 46h1v1h-1zM169 43h1v1h-1zM169 45h1v1h-1zM170 43h1v1h-1zM170 45h1v1h-1zM171 43h1v1h-1zM171 45h1v1h-1zM172 42h1v1h-1zM172 44h1v1h-1zM173 42h1v1h-1zM173 44h1v1h-1zM174 41h1v1h-1zM174 43h1v1h-1zM175 41h1v1h-1zM175 43h1v1h-1zM176 41h1v1h-1zM176 43h1v1h-1zM177 40h1v1h-1zM177 42h1v1h-1zM178 40h1v1h-1zM178 42h1v1h-1zM179 39h1v1h-1zM179 41h1v1h-1zM180 39h1v1h-1zM180 41h1v1h-1zM181 38h1v1h-1zM181 40h1v1h-1z" fill="#38BDF8" opacity="0.14"/>
+      <path d="M77 49h1v1h-1zM78 50h1v1h-1zM79 50h1v1h-1zM80 50h1v1h-1zM81 50h1v1h-1zM82 51h1v1h-1zM83 51h1v1h-1zM84 51h1v1h-1zM85 51h1v1h-1zM86 52h1v1h-1zM87 52h1v1h-1zM88 52h1v1h-1zM89 52h1v1h-1zM90 52h1v1h-1zM91 53h1v1h-1zM92 53h1v1h-1zM93 53h1v1h-1zM94 53h1v1h-1zM95 53h1v1h-1zM96 53h1v1h-1zM97 53h1v1h-1zM98 54h1v1h-1zM99 54h1v1h-1zM100 54h1v1h-1zM101 54h1v1h-1zM102 54h1v1h-1zM103 54h1v1h-1zM104 54h1v1h-1zM105 54h1v1h-1zM106 54h1v1h-1zM107 54h1v1h-1zM108 54h1v1h-1zM109 54h1v1h-1zM110 55h1v1h-1zM111 55h1v1h-1zM112 55h1v1h-1zM113 55h1v1h-1zM114 55h1v1h-1zM115 55h1v1h-1zM116 55h1v1h-1zM117 55h1v1h-1zM118 55h1v1h-1zM119 55h1v1h-1zM120 55h1v1h-1zM121 55h1v1h-1zM122 54h1v1h-1zM123 54h1v1h-1zM124 54h1v1h-1zM125 54h1v1h-1zM126 54h1v1h-1zM127 54h1v1h-1zM128 54h1v1h-1zM129 54h1v1h-1zM130 54h1v1h-1zM131 54h1v1h-1zM132 54h1v1h-1zM133 54h1v1h-1zM134 53h1v1h-1zM135 53h1v1h-1zM136 53h1v1h-1zM137 53h1v1h-1zM138 53h1v1h-1zM139 53h1v1h-1zM140 52h1v1h-1zM141 52h1v1h-1zM142 52h1v1h-1zM143 52h1v1h-1zM144 52h1v1h-1zM145 51h1v1h-1zM146 51h1v1h-1zM147 51h1v1h-1zM148 51h1v1h-1zM149 51h1v1h-1zM150 50h1v1h-1zM151 50h1v1h-1zM152 50h1v1h-1zM153 50h1v1h-1zM154 49h1v1h-1zM155 49h1v1h-1zM156 49h1v1h-1zM157 48h1v1h-1zM158 48h1v1h-1zM159 48h1v1h-1zM160 48h1v1h-1zM161 47h1v1h-1zM162 47h1v1h-1zM163 47h1v1h-1zM164 46h1v1h-1zM165 46h1v1h-1zM166 46h1v1h-1zM167 45h1v1h-1zM168 45h1v1h-1zM169 44h1v1h-1zM170 44h1v1h-1zM171 44h1v1h-1zM172 43h1v1h-1zM173 43h1v1h-1zM174 42h1v1h-1zM175 42h1v1h-1zM176 42h1v1h-1zM177 41h1v1h-1zM178 41h1v1h-1zM179 40h1v1h-1zM180 40h1v1h-1zM181 39h1v1h-1z" fill="#38BDF8" opacity="0.24"/>
+      <path d="M78 50h1v1h-1zM81 50h1v1h-1zM84 51h1v1h-1zM87 52h1v1h-1zM90 52h1v1h-1zM93 53h1v1h-1zM96 53h1v1h-1zM99 54h1v1h-1zM102 54h1v1h-1zM105 54h1v1h-1zM108 54h1v1h-1zM111 55h1v1h-1zM114 55h1v1h-1zM117 55h1v1h-1zM120 55h1v1h-1zM123 54h1v1h-1zM126 54h1v1h-1zM129 54h1v1h-1zM132 54h1v1h-1zM135 53h1v1h-1zM138 53h1v1h-1zM141 52h1v1h-1zM144 52h1v1h-1zM147 51h1v1h-1zM150 50h1v1h-1zM153 50h1v1h-1zM156 49h1v1h-1zM159 48h1v1h-1zM162 47h1v1h-1zM165 46h1v1h-1zM168 45h1v1h-1zM171 44h1v1h-1zM174 42h1v1h-1zM177 41h1v1h-1zM180 40h1v1h-1z" fill="#BAE6FD" opacity="0.52"/>
+      <!-- Mirrored center pixel light-axis dashes around x=129 (79..113 & 145..179) -->
+      <path d="M81 34h2v1h-2zM88 34h2v1h-2zM95 34h2v1h-2zM102 34h2v1h-2zM109 34h2v1h-2zM147 34h2v1h-2zM154 34h2v1h-2zM161 34h2v1h-2zM168 34h2v1h-2zM175 34h2v1h-2z" fill="#38BDF8" opacity="0.34"/>
+
+      <!-- Radiant Center Starboard Compass Gate (exact bridge midpoint x=129, y=34: 57px from 3DS & 57px from Switch) -->
+      <g transform="translate(129,34)">
+        <!-- Subtle pixel-art diamond glow behind compass -->
+        <path d="M-7 -1h15v3h-15zM-5 -5h11v11h-11zM-1 -7h3v15h-3z" fill="#38BDF8" opacity="0.09"/>
+        <g class="pulse-ring">
+          <path d="M-4 -10h9v1h-9zM-4 10h9v1h-9zM-10 -4h1v9h-1zM10 -4h1v9h-1z" fill="#38BDF8"/>
+          <path d="M-6 -9h2v1h-2zM5 -9h2v1h-2zM-8 -8h2v1h-2zM7 -8h2v1h-2zM-9 -6h1v2h-1zM9 -6h1v2h-1zM-9 5h1v2h-1zM9 5h1v2h-1zM-8 8h2v1h-2zM7 8h2v1h-2zM-6 9h2v1h-2zM5 9h2v1h-2z" fill="#7DD3FC"/>
+        </g>
+        <g class="orb-a">
+          <rect x="0" y="-12" width="1" height="2" fill="#FACC15"/>
+          <rect x="0" y="11" width="1" height="2" fill="#FACC15"/>
+          <rect x="-12" y="0" width="2" height="1" fill="#FACC15"/>
+          <rect x="11" y="0" width="2" height="1" fill="#FACC15"/>
+        </g>
+        <g class="orb-b">
+          <rect x="-8" y="-8" width="1" height="1" fill="#FEF08A"/>
+          <rect x="8" y="-8" width="1" height="1" fill="#FEF08A"/>
+          <rect x="-8" y="8" width="1" height="1" fill="#FEF08A"/>
+          <rect x="8" y="8" width="1" height="1" fill="#FEF08A"/>
+        </g>
+        <!-- Centerpiece 8-point Starboard Compass Star -->
+        <g class="pulse-star">
+          <path d="M-4 -4h1v1h-1zM-3 -3h1v1h-1zM3 -3h1v1h-1zM4 -4h1v1h-1zM-4 4h1v1h-1zM-3 3h1v1h-1zM3 3h1v1h-1zM4 4h1v1h-1z" fill="#38BDF8"/>
+          <path d="M-2 -2h1v1h-1zM2 -2h1v1h-1zM-2 2h1v1h-1zM2 2h1v1h-1z" fill="#BAE6FD"/>
+          <rect x="-6" y="0" width="13" height="1" fill="#F59E0B"/>
+          <rect x="0" y="-6" width="1" height="13" fill="#F59E0B"/>
+          <rect x="-4" y="0" width="9" height="1" fill="#FACC15"/>
+          <rect x="0" y="-4" width="1" height="9" fill="#FACC15"/>
+          <rect x="-2" y="-1" width="5" height="3" fill="#FEF08A"/>
+          <rect x="-1" y="-2" width="3" height="5" fill="#FEF08A"/>
+          <rect x="-1" y="0" width="3" height="1" fill="#FFFFFF"/>
+          <rect x="0" y="-1" width="1" height="3" fill="#FFFFFF"/>
+        </g>
+      </g>
+
+      <!-- Animated axial pixel light-pulses -->
+      <g class="ax1"><rect x="-1" y="0" width="3" height="1" fill="#7DD3FC"/><rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/></g>
+      <g class="ax2"><rect x="-1" y="0" width="3" height="1" fill="#FACC15"/><rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/></g>
+      <g class="ax3"><rect x="-1" y="0" width="3" height="1" fill="#7DD3FC"/><rect x="0" y="0" width="1" height="1" fill="#FFFFFF"/></g>
+
+      <!-- Symmetrical Launch Portals (x=76 beside 3DS) & Converged Arrival Portals (x=182 beside Switch) -->
+      <g class="shimmer">
+        <use href="#star3-gold" x="76" y="19"/>
+        <use href="#star3-gold" x="182" y="29"/>
+      </g>
+      <g class="shimmer2">
+        <use href="#star3-blue" x="76" y="49"/>
+        <use href="#star3-blue" x="182" y="39"/>
+      </g>
+      <!-- Mirrored portal edge brackets -->
+      <path d="M78 15h1v1h-1zM79 17h1v3h-1zM79 48h1v3h-1zM78 52h1v1h-1z" fill="#38BDF8" opacity="0.52"/>
+      <path d="M180 25h1v1h-1zM179 27h1v3h-1zM179 38h1v3h-1zM180 42h1v1h-1z" fill="#38BDF8" opacity="0.52"/>
+
+      <!-- Upper Golden Pixel Shooting Stars -->
+      <g class="gt1t4"><use href="#gcomet-t4"/></g>
+      <g class="gt1t3"><use href="#gcomet-t3"/></g>
+      <g class="gt1t2"><use href="#gcomet-t2"/></g>
+      <g class="gt1t1"><use href="#gcomet-t1"/></g>
+      <g class="gt1h"><use href="#gcomet-h"/></g>
+      <g class="gt2t4"><use href="#gcomet-t4"/></g>
+      <g class="gt2t3"><use href="#gcomet-t3"/></g>
+      <g class="gt2t2"><use href="#gcomet-t2"/></g>
+      <g class="gt2t1"><use href="#gcomet-t1"/></g>
+      <g class="gt2h"><use href="#gcomet-h"/></g>
+
+      <!-- Lower Cyan Pixel Shooting Stars -->
+      <g class="cb1t4"><use href="#ccomet-t4"/></g>
+      <g class="cb1t3"><use href="#ccomet-t3"/></g>
+      <g class="cb1t2"><use href="#ccomet-t2"/></g>
+      <g class="cb1t1"><use href="#ccomet-t1"/></g>
+      <g class="cb1h"><use href="#ccomet-h"/></g>
+      <g class="cb2t4"><use href="#ccomet-t4"/></g>
+      <g class="cb2t3"><use href="#ccomet-t3"/></g>
+      <g class="cb2t2"><use href="#ccomet-t2"/></g>
+      <g class="cb2t1"><use href="#ccomet-t1"/></g>
+      <g class="cb2h"><use href="#ccomet-h"/></g>
+
+      <!-- LEFT: Proportional Pixel Nintendo 3DS (52x56 at x=20..72, y=6..62; left margin=20) -->
+      <g transform="translate(20,6)">
+        <rect x="2" y="0" width="48" height="1" fill="#64748B"/>
+        <rect x="1" y="1" width="50" height="26" fill="#334155"/>
+        <rect x="0" y="2" width="52" height="24" fill="#334155"/>
+        <rect x="2" y="1" width="48" height="1" fill="#475569"/>
+        <rect x="0" y="2" width="1" height="24" fill="#475569"/>
+        <rect x="51" y="2" width="1" height="24" fill="#1E293B"/>
+        <rect x="3" y="2" width="46" height="23" fill="#0B1120"/>
+        <rect x="4" y="3" width="44" height="1" fill="#1E293B"/>
+        <rect x="25" y="3" width="2" height="1" fill="#475569"/>
+        <path d="M5 10h1v1H5zM7 10h1v1H7zM5 12h1v1H5zM7 12h1v1H7zM5 14h1v1H5zM7 14h1v1H7zM44 10h1v1h-1zM46 10h1v1h-1zM44 12h1v1h-1zM46 12h1v1h-1zM44 14h1v1h-1zM46 14h1v1h-1z" fill="#334155"/>
+        <rect x="50" y="7" width="1" height="1" fill="#22C55E"/>
+        <rect x="50" y="10" width="1" height="7" fill="#0F172A"/>
+        <rect x="50" y="12" width="1" height="2" fill="#94A3B8"/>
+
+        <!-- Top screen (30x18 = exact 5:3) -->
+        <g transform="translate(11,5)">
+          <rect x="0" y="0" width="30" height="10" fill="#1B2A7A"/>
+          <rect x="0" y="10" width="30" height="8" fill="#243899"/>
+          <path d="M4 3h1v1H4zM13 2h1v1h-1zM26 4h1v1h-1zM6 8h1v1H6zM27 10h1v1h-1z" fill="#E0F2FE"/>
+          <rect x="8" y="12" width="14" height="1" fill="#4ADE80"/>
+          <rect x="5" y="13" width="20" height="1" fill="#4ADE80"/>
+          <rect x="3" y="14" width="24" height="1" fill="#22C55E"/>
+          <rect x="1" y="15" width="28" height="3" fill="#15803D"/>
+          <rect x="6" y="14" width="18" height="1" fill="#B45309"/>
+          <rect x="4" y="15" width="22" height="3" fill="#92400E"/>
+          <rect x="20" y="5" width="5" height="1" fill="#FACC15"/>
+          <rect x="22" y="3" width="1" height="5" fill="#FACC15"/>
+          <rect x="21" y="5" width="3" height="1" fill="#FEF08A"/>
+          <rect x="22" y="4" width="1" height="3" fill="#FEF08A"/>
+          <rect x="22" y="5" width="1" height="1" fill="#FFFFFF"/>
+          <rect x="11" y="7" width="3" height="2" fill="#F8FAFC"/>
+          <rect x="12" y="8" width="2" height="1" fill="#0F172A"/>
+          <rect x="13" y="8" width="1" height="1" fill="#38BDF8"/>
+          <rect x="10" y="9" width="1" height="2" fill="#CBD5E1"/>
+          <rect x="11" y="9" width="3" height="2" fill="#0284C7"/>
+          <rect x="12" y="9" width="1" height="1" fill="#FACC15"/>
+          <rect x="11" y="11" width="1" height="1" fill="#1E293B"/>
+          <rect x="13" y="11" width="1" height="1" fill="#1E293B"/>
+          <path d="M1 1h4v1H1zM1 2h2v1H1z" fill="#FFFFFF" opacity="0.18"/>
+        </g>
+
+        <!-- Hinge barrel -->
+        <rect x="1" y="27" width="50" height="1" fill="#64748B"/>
+        <rect x="0" y="28" width="52" height="1" fill="#334155"/>
+        <rect x="1" y="29" width="50" height="1" fill="#0F172A"/>
+        <rect x="6" y="27" width="1" height="3" fill="#1E293B"/>
+        <rect x="45" y="27" width="1" height="3" fill="#1E293B"/>
+
+        <!-- Lower clamshell base -->
+        <rect x="0" y="30" width="52" height="24" fill="#334155"/>
+        <rect x="1" y="54" width="50" height="1" fill="#1E293B"/>
+        <rect x="2" y="55" width="48" height="1" fill="#0F172A"/>
+        <rect x="2" y="31" width="48" height="22" fill="#1E293B"/>
+        <rect x="0" y="30" width="1" height="24" fill="#475569"/>
+        <rect x="51" y="30" width="1" height="24" fill="#1E293B"/>
+
+        <!-- Bottom touch screen (22x16) -->
+        <rect x="14" y="32" width="24" height="18" fill="#0B1120"/>
+        <rect x="15" y="33" width="22" height="16" fill="#111C3D"/>
+        <rect x="17" y="35" width="2" height="2" fill="#FACC15"/>
+        <rect x="20" y="35" width="6" height="2" fill="#F8FAFC"/>
+        <rect x="29" y="35" width="6" height="2" fill="#22C55E"/>
+        <rect x="17" y="40" width="7" height="7" fill="#1E293B"/>
+        <rect x="17" y="40" width="7" height="1" fill="#38BDF8"/>
+        <rect x="17" y="46" width="7" height="1" fill="#38BDF8"/>
+        <rect x="17" y="40" width="1" height="7" fill="#38BDF8"/>
+        <rect x="23" y="40" width="1" height="7" fill="#38BDF8"/>
+        <rect x="19" y="42" width="3" height="3" fill="#FF3B4E"/>
+        <rect x="20" y="42" width="1" height="1" fill="#FFE4E6"/>
+        <rect x="26" y="40" width="9" height="7" fill="#1E293B"/>
+        <rect x="26" y="40" width="9" height="1" fill="#475569"/>
+        <rect x="26" y="46" width="9" height="1" fill="#475569"/>
+        <rect x="26" y="40" width="1" height="7" fill="#475569"/>
+        <rect x="34" y="40" width="1" height="7" fill="#475569"/>
+        <rect x="28" y="43" width="3" height="2" fill="#22C55E"/>
+        <rect x="31" y="42" width="2" height="1" fill="#FACC15"/>
+        <rect x="17" y="51" width="4" height="1" fill="#475569"/>
+        <rect x="24" y="51" width="4" height="1" fill="#64748B"/>
+        <rect x="31" y="51" width="4" height="1" fill="#475569"/>
+        <rect x="5" y="34" width="5" height="5" fill="#475569"/>
+        <rect x="4" y="35" width="7" height="3" fill="#64748B"/>
+        <rect x="5" y="34" width="5" height="1" fill="#94A3B8"/>
+        <rect x="6" y="35" width="3" height="3" fill="#94A3B8"/>
+        <rect x="6" y="35" width="2" height="1" fill="#CBD5E1"/>
+        <rect x="6" y="42" width="2" height="7" fill="#0F172A"/>
+        <rect x="4" y="44" width="6" height="3" fill="#0F172A"/>
+        <rect x="6" y="43" width="2" height="5" fill="#334155"/>
+        <rect x="5" y="45" width="4" height="1" fill="#334155"/>
+        <rect x="44" y="35" width="2" height="2" fill="#E2E8F0"/>
+        <rect x="44" y="41" width="2" height="2" fill="#E2E8F0"/>
+        <rect x="41" y="38" width="2" height="2" fill="#E2E8F0"/>
+        <rect x="47" y="38" width="2" height="2" fill="#E2E8F0"/>
+        <rect x="44" y="37" width="2" height="1" fill="#0F172A"/>
+        <rect x="44" y="43" width="2" height="1" fill="#0F172A"/>
+        <rect x="47" y="51" width="2" height="1" fill="#22C55E"/>
+      </g>
+
+      <!-- RIGHT: Proportional Pixel Nintendo Switch (94x40 at x=186..280, y=14..54; right margin=20!) -->
+      <g transform="translate(186,14)">
+        <rect x="3" y="0" width="8" height="1" fill="#475569"/>
+        <rect x="2" y="1" width="10" height="1" fill="#334155"/>
+        <rect x="83" y="0" width="8" height="1" fill="#475569"/>
+        <rect x="82" y="1" width="10" height="1" fill="#334155"/>
+        <!-- Left Neon Red Joy-Con -->
+        <rect x="4" y="2" width="9" height="38" fill="#FF3B4E"/>
+        <rect x="2" y="3" width="11" height="36" fill="#FF3B4E"/>
+        <rect x="1" y="5" width="12" height="32" fill="#FF3B4E"/>
+        <rect x="0" y="8" width="1" height="26" fill="#FF3B4E"/>
+        <rect x="2" y="4" width="2" height="2" fill="#FF8592"/>
+        <rect x="1" y="8" width="1" height="24" fill="#FF7A87"/>
+        <rect x="4" y="39" width="9" height="1" fill="#B91C1C"/>
+        <rect x="12" y="2" width="1" height="38" fill="#C81E32"/>
+        <rect x="8" y="5" width="3" height="1" fill="#1E293B"/>
+        <rect x="4" y="9" width="5" height="5" fill="#0F172A"/>
+        <rect x="3" y="10" width="7" height="3" fill="#1E293B"/>
+        <rect x="5" y="10" width="3" height="3" fill="#475569"/>
+        <rect x="5" y="10" width="2" height="1" fill="#64748B"/>
+        <rect x="6" y="18" width="2" height="2" fill="#1E293B"/>
+        <rect x="6" y="24" width="2" height="2" fill="#1E293B"/>
+        <rect x="3" y="21" width="2" height="2" fill="#1E293B"/>
+        <rect x="9" y="21" width="2" height="2" fill="#1E293B"/>
+        <rect x="8" y="30" width="3" height="3" fill="#1E293B"/>
+        <rect x="9" y="31" width="1" height="1" fill="#475569"/>
+        <!-- Right Neon Cyan Joy-Con -->
+        <rect x="81" y="2" width="9" height="38" fill="#00C3E3"/>
+        <rect x="81" y="3" width="11" height="36" fill="#00C3E3"/>
+        <rect x="81" y="5" width="12" height="32" fill="#00C3E3"/>
+        <rect x="93" y="8" width="1" height="26" fill="#00C3E3"/>
+        <rect x="90" y="4" width="2" height="2" fill="#A5F3FC"/>
+        <rect x="92" y="8" width="1" height="24" fill="#67E8F9"/>
+        <rect x="81" y="39" width="9" height="1" fill="#0369A1"/>
+        <rect x="81" y="2" width="1" height="38" fill="#0284A8"/>
+        <rect x="83" y="5" width="3" height="1" fill="#1E293B"/>
+        <rect x="84" y="4" width="1" height="3" fill="#1E293B"/>
+        <rect x="86" y="9" width="2" height="2" fill="#1E293B"/>
+        <rect x="86" y="15" width="2" height="2" fill="#1E293B"/>
+        <rect x="83" y="12" width="2" height="2" fill="#1E293B"/>
+        <rect x="89" y="12" width="2" height="2" fill="#1E293B"/>
+        <rect x="85" y="21" width="5" height="5" fill="#0F172A"/>
+        <rect x="84" y="22" width="7" height="3" fill="#1E293B"/>
+        <rect x="86" y="22" width="3" height="3" fill="#475569"/>
+        <rect x="86" y="22" width="2" height="1" fill="#64748B"/>
+        <rect x="83" y="30" width="3" height="3" fill="#1E293B"/>
+        <rect x="84" y="31" width="1" height="1" fill="#64748B"/>
+        <!-- Tablet chassis & black glass -->
+        <rect x="13" y="2" width="68" height="38" fill="#1E293B"/>
+        <rect x="13" y="2" width="68" height="1" fill="#334155"/>
+        <rect x="13" y="39" width="68" height="1" fill="#0F172A"/>
+        <rect x="15" y="3" width="64" height="36" fill="#090E1A"/>
+
+        <!-- Widescreen Switch Display (54x30 = 16:9) -->
+        <g transform="translate(20,6)">
+          <rect x="0" y="0" width="54" height="16" fill="#1B2A7A"/>
+          <rect x="0" y="16" width="54" height="14" fill="#243899"/>
+          <path d="M16 4h1v1h-1zM27 3h1v1h-1zM41 5h1v1h-1zM12 13h1v1h-1zM49 12h1v1h-1zM4 17h1v1H4z" fill="#E0F2FE"/>
+          <path d="M21 8h1v1h-1zM45 9h1v1h-1z" fill="#FEF08A"/>
+          <rect x="6" y="11" width="4" height="1" fill="#FDE68A"/>
+          <rect x="5" y="12" width="6" height="2" fill="#FB7185"/>
+          <rect x="6" y="14" width="4" height="1" fill="#E11D48"/>
+          <rect x="3" y="14" width="2" height="1" fill="#7DD3FC"/>
+          <rect x="5" y="13" width="3" height="1" fill="#E0F2FE"/>
+          <rect x="8" y="12" width="3" height="1" fill="#7DD3FC"/>
+          <rect x="11" y="11" width="2" height="1" fill="#38BDF8"/>
+          <rect x="19" y="20" width="16" height="1" fill="#4ADE80"/>
+          <rect x="15" y="21" width="24" height="1" fill="#4ADE80"/>
+          <rect x="12" y="22" width="30" height="2" fill="#22C55E"/>
+          <rect x="10" y="24" width="34" height="6" fill="#15803D"/>
+          <rect x="16" y="23" width="22" height="2" fill="#B45309"/>
+          <rect x="13" y="25" width="28" height="5" fill="#92400E"/>
+          <rect x="11" y="28" width="32" height="2" fill="#78350F"/>
+          <rect x="33" y="9" width="5" height="1" fill="#FACC15"/>
+          <rect x="35" y="7" width="1" height="5" fill="#FACC15"/>
+          <rect x="34" y="9" width="3" height="1" fill="#FEF08A"/>
+          <rect x="35" y="8" width="1" height="3" fill="#FEF08A"/>
+          <rect x="35" y="9" width="1" height="1" fill="#FFFFFF"/>
+          <rect x="24" y="13" width="2" height="1" fill="#F8FAFC"/>
+          <rect x="23" y="14" width="4" height="2" fill="#F8FAFC"/>
+          <rect x="25" y="14" width="2" height="2" fill="#0F172A"/>
+          <rect x="26" y="14" width="1" height="1" fill="#38BDF8"/>
+          <rect x="22" y="16" width="1" height="2" fill="#CBD5E1"/>
+          <rect x="23" y="16" width="4" height="3" fill="#0284C7"/>
+          <rect x="23" y="16" width="4" height="1" fill="#38BDF8"/>
+          <rect x="25" y="17" width="1" height="1" fill="#FACC15"/>
+          <rect x="23" y="19" width="1" height="1" fill="#1E293B"/>
+          <rect x="26" y="19" width="1" height="1" fill="#1E293B"/>
+          <rect x="2" y="2" width="11" height="4" fill="#0B1120" opacity="0.72"/>
+          <rect x="3" y="3" width="2" height="2" fill="#FACC15"/>
+          <rect x="6" y="3" width="6" height="2" fill="#F8FAFC"/>
+          <rect x="44" y="2" width="8" height="4" fill="#0B1120" opacity="0.72"/>
+          <rect x="45" y="3" width="6" height="2" fill="#22C55E"/>
+          <rect x="2" y="21" width="7" height="7" fill="#0B1120" opacity="0.78"/>
+          <rect x="2" y="21" width="7" height="1" fill="#38BDF8"/>
+          <rect x="2" y="27" width="7" height="1" fill="#38BDF8"/>
+          <rect x="2" y="21" width="1" height="7" fill="#38BDF8"/>
+          <rect x="8" y="21" width="1" height="7" fill="#38BDF8"/>
+          <rect x="4" y="23" width="3" height="3" fill="#FF3B4E"/>
+          <rect x="5" y="23" width="1" height="1" fill="#FFE4E6"/>
+          <rect x="43" y="21" width="9" height="7" fill="#0B1120" opacity="0.78"/>
+          <rect x="43" y="21" width="9" height="1" fill="#475569"/>
+          <rect x="43" y="27" width="9" height="1" fill="#475569"/>
+          <rect x="43" y="21" width="1" height="7" fill="#475569"/>
+          <rect x="51" y="21" width="1" height="7" fill="#475569"/>
+          <rect x="45" y="24" width="3" height="2" fill="#22C55E"/>
+          <rect x="48" y="23" width="2" height="1" fill="#FACC15"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <rect x="1.5" y="1.5" width="897" height="201" rx="16" fill="none" stroke="#1E3A5F" stroke-width="3"/>
+</svg>

@@ -1,6 +1,6 @@
 # Porting a 3DS Game with Starboard
 
-Bring a new Nintendo 3DS title to native Nintendo Switch in **4 steps** — zero duplicated compiler or runtime code.
+Bring a new Nintendo 3DS title to native Nintendo Switch in **4 steps** with zero duplicated compiler or runtime code.
 
 ---
 
@@ -9,12 +9,12 @@ Bring a new Nintendo 3DS title to native Nintendo Switch in **4 steps** — zero
 | Layer | Repository | Responsibility |
 | --- | --- | --- |
 | **Game Repo** | `starboard-nx/<game>-switch` | `kit/starboard-game.json`, `src/<game>_title_hooks.h`, 25-line `CMakeLists.txt`, icon |
-| **3DS Runtime** | `starboard-nx/starboard-ctr` | CTR HLE (`APT`, `FS`, `GSP`, `DSP`, `HID`, `CFG`, `NDM`, `Y2R`), PICA200→`deko3d`, `uam`, plugin loader, OTA updater |
-| **AOT Compiler** | `starboard-nx/starboard-recomp` | `std`-only Rust ARM32→AArch64 static compiler, `ET_DYN` `.so` linker, zero-dep `<game>-switch-setup` CLI |
+| **3DS Runtime** | [`starboard-nx/starboard-ctr`](https://github.com/starboard-nx/starboard-ctr) | CTR HLE (`APT`, `FS`, `GSP`, `DSP`, `HID`, `CFG`, `NDM`, `Y2R`), PICA200→[`deko3d`](https://github.com/devkitPro/deko3d), [`uam`](https://github.com/devkitPro/uam), plugin loader, OTA updater |
+| **AOT Compiler** | [`starboard-nx/starboard-recomp`](https://github.com/starboard-nx/starboard-recomp) | `std`-only Rust ARM32→AArch64 static compiler, `ET_DYN` `.so` linker, zero-dep `<game>-switch-setup` CLI |
 
 ---
 
-## Step 1 — Scaffold the Game Repository
+## Step 1: Scaffold the Game Repository
 
 ```bash
 mkdir <slug>-switch && cd <slug>-switch && git init
@@ -37,7 +37,7 @@ Required files:
 
 ---
 
-## Step 2 — Configure `kit/starboard-game.json`
+## Step 2: Configure `kit/starboard-game.json`
 
 ```json
 {
@@ -73,7 +73,7 @@ Required files:
 
 ---
 
-## Step 3 — Wire `TitleHooks` & `CMakeLists.txt`
+## Step 3: Wire `TitleHooks` & `CMakeLists.txt`
 
 Start Day 1 with `SingleScreen = false` (`BottomScreenPictureInPicture = true`) and `EnableRightEyeSkip = false` so the title boots immediately with the full lower screen visible. Set every `Identity` field: any field left out keeps the Super Mario 3D Land value.
 
@@ -148,14 +148,14 @@ starboard_ctr_add_title_sources(
 
 ---
 
-## Step 4 — Build & Bring-Up Checklist
+## Step 4: Build & Bring-Up Checklist
 
 ```bash
 # 1. Build dump-free Switch runtime NRO (once per runtime change)
 cmake -S . -B build-switch -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake ...
 ninja -C build-switch sm3dl_native_game_nro
 
-# 2. Build zero-dependency end-user setup CLI (~0.6s compile per user dump)
+# 2. Build standalone end-user setup CLI
 STARBOARD_GAME_CONFIG=$PWD/kit/starboard-game.json \
   cargo build --release --manifest-path deps/starboard-recomp/Cargo.toml --bin sm3dl-switch-setup
 
@@ -180,5 +180,5 @@ STARBOARD_GAME_CONFIG=$PWD/kit/starboard-game.json \
 | **ARM32 + VFPv2 AOT** | Ready | Full whole-function translator, `ABI 2/3` plugin loader, `0` residual A32 on SM3DL |
 | **Thumb (ARMv6K Thumb-1)** | Ready (interpreted) | The translator decodes ARM32 only; Thumb code runs in the runtime's Thumb interpreter (`ctr_thumb_interpreter.cpp`): an odd guest PC enters it, and it returns to translated code at the next switch to ARM state (or for an SVC, a fault or the end of its instruction budget). Discovery follows Thumb `BL`/`BLX` pairs and Thumb literal-pool pointers to find the ARM functions only Thumb code calls. `starboard-ctr-discover` prints a `Thumb interworking:` line (`BLX <imm>` call sites and data pointers to Thumb functions): a large count means much interpreted code (A Link Between Worlds: 144 small routines, about 1,500 instructions) |
 | **CTR Services** | Core ready | `APT:U/A/S`, `fs:USER`, `gsp::Gpu`, `dsp::DSP`, `cfg:u`, `hid:USER`, `ndm:u`, `y2r:u` implemented; unknown services (`cecd:u`, `ptm:u`, `boss:U`, `frd:u`, `ac:u`) auto-stub with full IPC logging |
-| **Library Applets** | Core ready | The Mii selector (`0x402`/`0x202`) and the software keyboard (`0x401`/`0x201`) run in HLE and close at once, as Azahar's default frontend does: the keyboard returns the console username (`Player`, also the `cfg:u` username block) with the right-most button. Other applets answer `NotSupported` |
+| **Library Applets** | Core ready | The Mii selector (`0x402`/`0x202`) and the software keyboard (`0x401`/`0x201`) run in HLE and close at once, as [Azahar](https://github.com/azahar-emu/azahar)'s default frontend does: the keyboard returns the console username (`Player`, also the `cfg:u` username block) with the right-most button. Other applets answer `NotSupported` |
 | **60 fps Native Games** | Ready | Titles running natively at 60 Hz (like ALBW) can disable frame interpolation (`config/fps60` = `0`) and run 1:1 native 60 fps |
