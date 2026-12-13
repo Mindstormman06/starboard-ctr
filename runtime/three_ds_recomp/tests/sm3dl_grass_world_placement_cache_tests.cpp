@@ -68,7 +68,7 @@ TEST(Sm3dlGrassSurfaceLighting, DecodesMaterialScalesWithoutSceneExceptions) {
     registers[0xca] = 0;
     registers[0xc1] = 1;
     EXPECT_FALSE(DecodePicaSurfaceColorResponse(registers).Available);
-    EXPECT_FALSE(DecodePicaSurfaceColorResponse({}).Available);
+    EXPECT_FALSE(DecodePicaSurfaceColorResponse(std::span<const uint32_t>{}).Available);
 }
 
 TEST(Sm3dlGrassSurfaceLighting, RejectsMissingNativeShaderHooks) {
