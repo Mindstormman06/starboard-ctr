@@ -1348,6 +1348,48 @@ void TestPersistentProcess() {
            "register and memory state must persist across wait/resume");
 }
 
+// Thumb code (ctr_thumb_interpreter.h): a thread whose entry is a Thumb
+// address runs SVC #4 in Thumb state, resumes at the next halfword, and (in
+// the interpreter-dispatcher build) goes to ARM state with BX into the
+// registry's SVC #3 block.
+void TestThumbInterworking(bool armBlocks) {
+    const auto registry = MakeTestRegistry();
+    TestHostServices services;
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
+    constexpr uint32_t kThumb = 0x00003000U;
+    const std::array<uint8_t, 16> toArm{
+        0x21, 0x20,             // movs r0, #0x21
+        0x04, 0xDF,             // svc #4
+        0x01, 0x49,             // ldr r1, [pc, #4]
+        0x08, 0x47,             // bx r1
+        0x00, 0x00, 0x00, 0x00, // (pad)
+        0x10, 0x10, 0x00, 0x00, // kEntry + 0x10: svc #3 in ARM state
+    };
+    const std::array<uint8_t, 16> thumbOnly{
+        0x21, 0x20, // movs r0, #0x21
+        0x04, 0xDF, // svc #4
+        0x03, 0xDF, // svc #3
+    };
+    const std::array<uint8_t, 8> code{};
+    std::string error;
+    Expect(process.MapRegion({"text", kEntry, code.size(), false, true, code}, &error) &&
+               process.MapRegion({"thumb", kThumb, 16U, false, true,
+                                  armBlocks ? std::span<const uint8_t>(toArm)
+                                            : std::span<const uint8_t>(thumbOnly)},
+                                 &error) &&
+               process.MapRegion({"data", kData, 0x100U, true, false, {}}, &error),
+           "map Thumb test regions");
+    Expect(process.CreatePrimaryThread(
+               {kThumb | 1U, kStack, 0x1000U, kTls, 0x100U, 0, 0U, 0x10U, 0x03C00000U}, &error),
+           "create a thread at a Thumb entry");
+    const auto run = process.Run();
+    Expect(run.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated, "Thumb thread runs to its end");
+    Expect(services.SvcCount == 2U && services.FirstSvc == 4U,
+           "SVC from Thumb state, then the terminating SVC");
+    Expect(process.PrimaryThreadState().r[0] == (0x21U ^ 0x00FF00FFU),
+           "Thumb SVC resumes at the next halfword with the host's result");
+}
+
 void TestFallbackBoundary() {
     const sm3dl::recomp::a32::Registry emptyRegistry{};
     TestHostServices services;
@@ -2166,6 +2208,7 @@ int main(int argc, char** argv) {
         TestThreadExitWhileOthersWait();
     TestPrioritySchedulerAndTls();
         TestProcessStateRoundTrip();
+        TestThumbInterworking(true);
         TestFallbackBoundary();
         TestBlockEntryCallback();
         TestBlockEntryCallbackFilter();
@@ -2177,6 +2220,7 @@ int main(int argc, char** argv) {
         // round trips and block-entry callbacks in this one). Thread and TLS
         // initialization does not dispatch.
         TestPrioritySchedulerAndTls(false);
+        TestThumbInterworking(false);
         std::cout << "sm3dl_native_a32_process_tests: 12 interpreter-dispatcher cases "
                      "do not apply in whole-AOT product mode\n";
 #endif

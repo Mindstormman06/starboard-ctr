@@ -296,7 +296,21 @@ if (NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json REQUIRED)
 endif()
 
+# Thumb interpreter (ARMv6K) against qemu-arm reference vectors recorded by
+# ctr_thumb_vectors.py, plus hand-written interworking cases.
+add_executable(ctr_thumb_interpreter_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/ctr_thumb_interpreter.cpp
+    tools/sm3dl/native_game_runtime/ctr_thumb_interpreter_tests.cpp
+)
+target_include_directories(ctr_thumb_interpreter_tests PRIVATE tools/sm3dl/native_game_runtime)
+target_link_libraries(ctr_thumb_interpreter_tests PRIVATE
+    sm3dl_native_a32_runtime nlohmann_json::nlohmann_json)
+target_compile_definitions(ctr_thumb_interpreter_tests PRIVATE
+    CTR_THUMB_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime/ctr_thumb_vectors.json")
+sm3dl_target_defaults(ctr_thumb_interpreter_tests FOLDER Tests)
+
 add_library(sm3dl_native_a32_process_core STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/ctr_thumb_interpreter.cpp
     tools/sm3dl/native_game_runtime/sm3dl_gameplay_time.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_process.cpp

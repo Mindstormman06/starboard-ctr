@@ -1,4 +1,5 @@
 #include "sm3dl_native_a32_process.h"
+#include "ctr_thumb_interpreter.h"
 #include "sm3dl_cpu_phase_probe.h"
 
 #include "sm3dl_native_compiled_functions.h"
@@ -41,6 +42,11 @@ sm3dl::recomp::a32::ExecutionResult DispatchWholeAotProduct(
             state.r[15] == *stopPc) {
             return {ExitKind::Branch, *stopPc, FallbackReason::None, 0U};
         }
+        if ((state.r[15] & 1U) != 0U) {
+            // Thumb code is never looked up as ARM: Run() interprets it.
+            return {ExitKind::MissingBlock, state.r[15],
+                    FallbackReason::MissingBlock, 0U};
+        }
 
         ExecutionResult result{};
         uint32_t consumed = 0U;
@@ -80,6 +86,38 @@ sm3dl::recomp::a32::ExecutionResult DispatchWholeAotProduct(
     };
 }
 #endif
+
+// Thumb code (other titles have some; SM3DL has none): bit 0 of the PC marks
+// it at this boundary, and ctr_thumb_interpreter.h runs it until the code goes
+// back to ARM state or needs the host. Its stops become the exits translated
+// code produces; an undefined instruction ends as Unsupported (a fault naming
+// its address) instead of being retried.
+sm3dl::recomp::a32::ExecutionResult RunThumbDispatch(
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory, uint32_t blockBudget) {
+    using sm3dl::recomp::a32::ExitKind;
+    using sm3dl::recomp::a32::FallbackReason;
+    const uint32_t instructions = static_cast<uint32_t>(
+        std::min<uint64_t>(uint64_t{std::max(blockBudget, 1U)} * 16U, 1U << 24U));
+    const CtrThumbRunResult run = RunCtrThumb(state, memory, instructions);
+    switch (run.Stop) {
+    case CtrThumbStop::ArmState:
+        return {ExitKind::Branch, state.r[15], FallbackReason::None, 0U};
+    case CtrThumbStop::Svc:
+        return {ExitKind::Svc, state.r[15], FallbackReason::None, run.Detail};
+    case CtrThumbStop::MemoryFault:
+        return {ExitKind::MemoryFault, state.r[15], FallbackReason::None,
+                run.Detail};
+    case CtrThumbStop::InstructionLimit:
+        return {ExitKind::BlockLimit, state.r[15], FallbackReason::None,
+                run.Instructions};
+    case CtrThumbStop::Undefined:
+    case CtrThumbStop::Breakpoint:
+        break;
+    }
+    return {ExitKind::Unsupported, state.r[15], FallbackReason::Unsupported,
+            run.Detail};
+}
 
 bool RangeFits(uint32_t baseAddress, size_t size) {
     return size != 0 &&
@@ -457,6 +495,11 @@ sm3dl::recomp::a32::ExecutionResult NativeA32Process::DispatchFallback(
     if (process == nullptr) {
         return {sm3dl::recomp::a32::ExitKind::Fallback, pc, reason, op.raw};
     }
+    if (reason == sm3dl::recomp::a32::FallbackReason::MissingBlock &&
+        (pc & 1U) != 0U) {
+        // Thumb code: Run() interprets it.
+        return {sm3dl::recomp::a32::ExitKind::MissingBlock, pc, reason, 0U};
+    }
     auto& nativeMemory = static_cast<NativeA32Memory&>(memory);
 
     const auto hostStart = process->mTimingEnabled
@@ -560,7 +603,8 @@ NativeA32ProcessRunResult NativeA32Process::Run(
         const auto dispatchStart = timed ? TimingClock::now()
                                          : TimingClock::time_point{};
         CpuPhaseProbe::Scope cpuDispatch(CpuPhaseProbe::Phase::Aot);
-        const auto exit =
+        const bool thumb = (state.r[15] & 1U) != 0U;
+        const auto exit = thumb ? RunThumbDispatch(state, mMemory, dispatchBudget) :
 #if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
             DispatchWholeAotProduct(
                 state, mMemory, dispatchBudget,
@@ -614,6 +658,16 @@ NativeA32ProcessRunResult NativeA32Process::Run(
             continue;
         }
 
+        // Between ARM and Thumb state: the next iteration runs the other
+        // side (ARM dispatch stops at an odd PC; Thumb returns to ARM with a
+        // branch).
+        if ((thumb && exit.kind == sm3dl::recomp::a32::ExitKind::Branch) ||
+            (!thumb && exit.kind == sm3dl::recomp::a32::ExitKind::MissingBlock &&
+             (exit.pc & 1U) != 0U)) {
+            state.r[15] = exit.pc;
+            continue;
+        }
+
         if (exit.kind == sm3dl::recomp::a32::ExitKind::Svc) {
             NativeA32HostContext context{*this, mCurrentThreadId};
             const auto svcStart = timed ? TimingClock::now()
@@ -635,8 +689,10 @@ NativeA32ProcessRunResult NativeA32Process::Run(
                         nanoseconds;
                 }
             }
+            // The instruction after the SVC (2 bytes later in Thumb state).
             auto result = ApplyHostResult(
-                std::move(hostResult), exit, exit.pc + 4U,
+                std::move(hostResult), exit,
+                (exit.pc & 1U) != 0U ? exit.pc + 2U : exit.pc + 4U,
                 transitions + 1U);
             if (result.Kind != NativeA32ProcessRunKind::Yielded) {
                 if ((result.Kind == NativeA32ProcessRunKind::Waiting ||

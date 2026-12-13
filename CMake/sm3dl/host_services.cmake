@@ -278,6 +278,7 @@ sm3dl_target_defaults(sm3dl_native_a32_process_tests FOLDER Tests)
 # vs unrecognised externals that must stop at MissingBlock ("WAOT").
 add_executable(sm3dl_native_a32_product_library_native_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_product_library_native_tests.cpp
+    tools/sm3dl/native_game_runtime/ctr_thumb_interpreter.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_process.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_registry.cpp
