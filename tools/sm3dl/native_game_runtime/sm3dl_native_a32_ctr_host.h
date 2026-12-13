@@ -268,6 +268,11 @@ struct NativeA32CtrHostConfig {
     std::optional<uint64_t> FixedDateTimeMilliseconds;
     // Stub session (logged to stderr) for unknown services.
     bool StubUnknownServices = false;
+    // SVC trace (config/svc_trace, SM3DL_SVC_TRACE): an event whose name
+    // starts with one of these prefixes goes to stderr as it happens, with
+    // the IPC request and response words; a rule starting with '-' leaves
+    // out what the others let in. Empty (the default) traces nothing.
+    std::vector<std::string> SvcTraceRules;
     // WaitSynchronization1/N with finite timeout expires (0x09401BFE).
     bool KernelWaitTimeouts = false;
     // Frame boundary via GSP (ctr_frame_boundary.h).
@@ -276,6 +281,11 @@ struct NativeA32CtrHostConfig {
     // (or via PrepareSessionSaveBackup), instead of inside the first write (B35).
     bool BackupSaveDataOnOpen = false;
 };
+
+// SVC trace rules from text: one rule per line or comma, blanks and '#'
+// comments skipped. A name matches when a rule is its prefix and no '-' rule is.
+std::vector<std::string> ParseCtrSvcTraceRules(std::string_view text);
+bool CtrSvcTraceMatches(const std::vector<std::string>& rules, std::string_view name) noexcept;
 
 // The 3D slider the title reads from the shared page (0 to 1; 0 at start).
 // Any thread; written to guest memory at the next shared-page refresh.
@@ -631,6 +641,11 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
                                  uint64_t sampleTick);
 
     detail::NativeA32CtrSvcEventHistory mSvcEvents;
+    NativeA32HostResult HandleSvcDispatch(uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
+                                        NativeA32Memory& memory, NativeA32HostContext& context);
+    void TraceSvcEvent(uint32_t immediate, const sm3dl::recomp::a32::GuestState& state,
+                       NativeA32Memory& memory, uint32_t threadId,
+                       const std::array<uint32_t, 6>& request) const;
     NativeA32CtrHostConfig mConfig;
     NativeA32CtrRuntimeProfile mRuntimeProfile;
     std::vector<HandleRecord> mHandles;

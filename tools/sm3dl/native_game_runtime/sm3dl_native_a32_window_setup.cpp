@@ -284,6 +284,24 @@ void NativeA32WindowSession::Setup() {
   };
   hostConfig.StubUnknownServices = titleProfile.StubUnknownServices;
   hostConfig.KernelWaitTimeouts = titleProfile.KernelWaitTimeouts;
+  // SVC trace for bringing up a title (ParseCtrSvcTraceRules): the rules come
+  // from SM3DL_SVC_TRACE, or on the Switch from config/svc_trace, e.g.
+  // "SendSyncRequest:APT" and "-SendSyncRequest:gsp::Gpu:TriggerCmdReqQueue".
+  if (const char *svcTrace = std::getenv("SM3DL_SVC_TRACE")) {
+    hostConfig.SvcTraceRules = Sm3dlNativeGame::ParseCtrSvcTraceRules(svcTrace);
+  }
+#if defined(__SWITCH__)
+  if (hostConfig.SvcTraceRules.empty()) {
+    std::ifstream svcTraceConfig(titleHooks.Identity.SwitchConfigPath("svc_trace"));
+    if (svcTraceConfig) {
+      const std::string text((std::istreambuf_iterator<char>(svcTraceConfig)), std::istreambuf_iterator<char>());
+      hostConfig.SvcTraceRules = Sm3dlNativeGame::ParseCtrSvcTraceRules(text);
+    }
+  }
+#endif
+  if (!hostConfig.SvcTraceRules.empty()) {
+    std::fprintf(stderr, "SM3DL_SVC_TRACE rules=%zu\n", hostConfig.SvcTraceRules.size());
+  }
   // SM3DL_FIXED_DATE_MS: RTC fixo (ms desde a época CTR "1900") mais o
   // relógio virtual, como no boot probe; sem a variável, o relógio do host.
   if (const char *fixedDate = std::getenv("SM3DL_FIXED_DATE_MS")) {

@@ -763,7 +763,78 @@ NativeA32HostResult NativeA32CtrHostServices::HandleControlMemory(
     return {NativeA32HostAction::Resume};
 }
 
+std::vector<std::string> ParseCtrSvcTraceRules(std::string_view text) {
+    std::vector<std::string> rules;
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find_first_of(",\n", start);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view rule = text.substr(start, end - start);
+        while (!rule.empty() && (rule.front() == ' ' || rule.front() == '\t')) rule.remove_prefix(1);
+        while (!rule.empty() && (rule.back() == ' ' || rule.back() == '\t' || rule.back() == '\r'))
+            rule.remove_suffix(1);
+        if (!rule.empty() && rule.front() != '#' && rule != "-") rules.emplace_back(rule);
+        start = end + 1U;
+    }
+    return rules;
+}
+
+bool CtrSvcTraceMatches(const std::vector<std::string>& rules, std::string_view name) noexcept {
+    bool included = false;
+    for (const auto& rule : rules) {
+        if (rule.front() == '-') {
+            if (name.starts_with(std::string_view(rule).substr(1))) return false;
+        } else if (name.starts_with(rule)) {
+            included = true;
+        }
+    }
+    return included;
+}
+
+void NativeA32CtrHostServices::TraceSvcEvent(uint32_t immediate,
+                                             const sm3dl::recomp::a32::GuestState& state,
+                                             NativeA32Memory& memory, uint32_t threadId,
+                                             const std::array<uint32_t, 6>& request) const {
+    const auto* event = mSvcEvents.LastEvent();
+    if (event == nullptr || !CtrSvcTraceMatches(mConfig.SvcTraceRules, event->Name)) return;
+    std::fprintf(stderr, "[svc-trace] thread=%u pc=0x%08x svc=0x%02x %s detail=0x%x r0=0x%08x%s",
+                 threadId, state.r[15], immediate, event->Name.c_str(), event->Detail, state.r[0],
+                 event->Handled ? "" : " unhandled");
+    if (immediate == 0x32U) {
+        std::array<uint32_t, 6> response{};
+        for (size_t index = 0; index < response.size(); ++index) {
+            memory.Read32(state.thread_pointer + 0x80U + static_cast<uint32_t>(index) * 4U, &response[index]);
+        }
+        std::fprintf(stderr, " request=[%08x %08x %08x %08x %08x %08x] response=[%08x %08x %08x %08x %08x %08x]",
+                     request[0], request[1], request[2], request[3], request[4], request[5], response[0],
+                     response[1], response[2], response[3], response[4], response[5]);
+    }
+    std::fputc('\n', stderr);
+}
+
 NativeA32HostResult NativeA32CtrHostServices::HandleSvc(
+    uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
+    NativeA32Memory& memory, NativeA32HostContext& context) {
+    if (!mConfig.SvcTraceRules.empty()) {
+        // The request words are gone once the handler writes the response.
+        std::array<uint32_t, 6> request{};
+        if (immediate == 0x32U) {
+            for (size_t index = 0; index < request.size(); ++index) {
+                memory.Read32(state.thread_pointer + 0x80U + static_cast<uint32_t>(index) * 4U,
+                              &request[index]);
+            }
+        }
+        const uint64_t before = mSvcEvents.TotalEventCount();
+        auto result = HandleSvcDispatch(immediate, state, memory, context);
+        if (mSvcEvents.TotalEventCount() != before) {
+            TraceSvcEvent(immediate, state, memory, context.ThreadId, request);
+        }
+        return result;
+    }
+    return HandleSvcDispatch(immediate, state, memory, context);
+}
+
+NativeA32HostResult NativeA32CtrHostServices::HandleSvcDispatch(
     uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory, NativeA32HostContext& context) {
 #if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)

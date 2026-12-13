@@ -965,6 +965,52 @@ NativeA32HostAction GetServiceHandle(GuestThreads& guest, uint32_t srv,
     return action;
 }
 
+void TestSvcTrace() {
+    const auto rules = ParseCtrSvcTraceRules(
+        " SendSyncRequest\n# comment\n-SendSyncRequest:srv ,,\r\n-\nGetSystemTick\r\n");
+    Require(rules == std::vector<std::string>{"SendSyncRequest", "-SendSyncRequest:srv", "GetSystemTick"},
+            "svc trace rules were not parsed one per line or comma");
+    Require(CtrSvcTraceMatches(rules, "SendSyncRequest:stub:ptm:u:stub") &&
+                CtrSvcTraceMatches(rules, "GetSystemTick") &&
+                !CtrSvcTraceMatches(rules, "SendSyncRequest:srv::GetServiceHandle:ptm:u") &&
+                !CtrSvcTraceMatches(rules, "WaitSynchronization1") &&
+                !CtrSvcTraceMatches({}, "SendSyncRequest"),
+            "svc trace rules did not match by prefix with '-' exclusions");
+
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.StubUnknownServices = true;
+    config.SvcTraceRules = ParseCtrSvcTraceRules("SendSyncRequest,-SendSyncRequest:srv");
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    uint32_t srv = 0;
+    uint32_t ptm = 0;
+    const std::string openLog = CaptureStderr([&] {
+        srv = OpenSrv(guest);
+        GetServiceHandle(guest, srv, "ptm:u", &ptm);
+    });
+    Require(openLog.find("[svc-trace]") == std::string::npos,
+            "an excluded srv request was traced");
+    Require(memory.Write32(0x1FF82080, 0x00050040) && memory.Write32(0x1FF82084, 0x0000ABCDU),
+            "cannot write the traced request");
+    guest.State(0).r[0] = ptm;
+    const std::string log = CaptureStderr([&] {
+        guest.Svc(0, 0x32);
+        guest.Svc(0, 0x28);
+    });
+#if !defined(_WIN32)
+    Require(log.find("[svc-trace] thread=0 ") != std::string::npos &&
+                log.find(" svc=0x32 SendSyncRequest:stub:ptm:u:stub:cmd=0x00000005 ") != std::string::npos &&
+                log.find("request=[00050040 0000abcd ") != std::string::npos &&
+                log.find("response=[00050040 00000000 00000000 ") != std::string::npos &&
+                log.find("GetSystemTick") == std::string::npos,
+            "the svc trace line lacks the name or the request and response words: " + log);
+#endif
+}
+
 void TestUnknownServicesAreLoggedStubs() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.StubUnknownServices = true;
@@ -2563,6 +2609,7 @@ int main() {
     TestUnknownServicesAreLoggedStubs();
     TestThreadQueries();
     TestProcessAndHandleInfo();
+    TestSvcTrace();
     TestCreateMemoryBlockOfGuestMemory();
     TestAptGetSharedFont();
     TestAptLibraryAppletMiiSelector();
