@@ -1228,6 +1228,9 @@ void TestRvctLibraryNatives() {
                 found[1].Pc == 0x001000A0U &&
                 found[1].Kind == CtrLibraryNative::AeabiF2ulz,
             "RVCT f2lz/f2ulz signatures were not told apart by their bytes");
+    Require(std::string_view(CtrLibraryNativeName(CtrLibraryNative::AeabiF2lz)) == "__aeabi_f2lz" &&
+                std::string_view(CtrLibraryNativeName(CtrLibraryNative::AeabiF2ulz)) == "__aeabi_f2ulz",
+            "library native log names do not come from the signature table");
     regs.r[0] = 0xCF32D05EU;
     regs.r[14] = 0x00553EE8U;
     const uint64_t minus3e9 = 0ULL - 3000000000ULL;

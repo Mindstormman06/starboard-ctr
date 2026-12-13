@@ -172,6 +172,16 @@ inline void FindCtrLibraryNatives(uint32_t baseAddress,
     std::sort(out.begin(), out.end());
 }
 
+// The routine's name from the signature table ("?" for a kind without one).
+inline const char* CtrLibraryNativeName(CtrLibraryNative kind) noexcept {
+    for (const auto& signature : kCtrLibraryNativeSignatures) {
+        if (signature.Kind == kind) {
+            return signature.Name;
+        }
+    }
+    return "?";
+}
+
 inline const CtrLibraryNativeEntry* FindCtrLibraryNative(
     std::span<const CtrLibraryNativeEntry> entries, uint32_t pc) noexcept {
     const auto it = std::lower_bound(entries.begin(), entries.end(),

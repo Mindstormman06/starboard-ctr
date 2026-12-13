@@ -625,9 +625,7 @@ void NativeA32WindowSession::Setup() {
     }
     for (const auto &entry : libraryNatives) {
       std::fprintf(stderr, "SM3DL_LIBRARY_NATIVE pc=0x%08X %s\n", entry.Pc,
-                   entry.Kind == Sm3dlNativeGame::CtrLibraryNative::AeabiF2ulz
-                       ? "__aeabi_f2ulz"
-                       : "?");
+                   Sm3dlNativeGame::CtrLibraryNativeName(entry.Kind));
       nativeCandidateEntries.push_back(entry.Pc);
     }
   }
