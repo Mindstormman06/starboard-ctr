@@ -497,6 +497,73 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
         }
         return response;
     }
+    case kAptReplySleepQueryRequest: {
+        // The application's answer to a sleep query (the host sends none).
+        uint32_t answer = 0;
+        if (!memory.Read32(commandBuffer + 8U, &answer)) {
+            return std::nullopt;
+        }
+        return result(kResultSuccess, ":ReplySleepQuery" + id + ":reply=" + std::to_string(answer));
+    }
+    case kAptSendCaptureBufferInfoRequest: {
+        // Size, then a static buffer; the applet reads it with ReceiveCaptureBufferInfo.
+        uint32_t size = 0, descriptor = 0, address = 0;
+        if (!memory.Read32(commandBuffer + 4U, &size) || !memory.Read32(commandBuffer + 8U, &descriptor) ||
+            !memory.Read32(commandBuffer + 12U, &address) || (descriptor & 0xFU) != 2U ||
+            (descriptor >> 14U) < size || size < kAptCaptureBufferInfoSize) {
+            return std::nullopt;
+        }
+        std::vector<uint8_t> info(kAptCaptureBufferInfoSize);
+        if (!memory.ReadBytes(address, info)) {
+            return std::nullopt;
+        }
+        mAptCaptureBufferInfo = std::move(info);
+        return result(kResultSuccess, ":SendCaptureBufferInfo:size=" + std::to_string(size));
+    }
+    case kAptReceiveCaptureBufferInfoRequest: {
+        // Takes what SendCaptureBufferInfo stored (nothing: size 0), padded to
+        // the requested size, as Azahar's applet manager does.
+        uint32_t size = 0, staticDescriptor = 0, staticAddress = 0;
+        const uint32_t staticBufferTable = state.thread_pointer + 0x180U;
+        if (!memory.Read32(commandBuffer + 4U, &size) || !memory.Read32(staticBufferTable, &staticDescriptor) ||
+            !memory.Read32(staticBufferTable + 4U, &staticAddress) || size > kAptStaticBufferMaximum ||
+            (staticDescriptor & 0xFU) != 2U || (staticDescriptor >> 14U) < size) {
+            return std::nullopt;
+        }
+        std::vector<uint8_t> buffer = mAptCaptureBufferInfo;
+        const uint32_t stored = std::min(static_cast<uint32_t>(buffer.size()), size);
+        buffer.resize(size, 0U);
+        if (!memory.WriteBytes(staticAddress, buffer)) {
+            return std::nullopt;
+        }
+        mAptCaptureBufferInfo.clear();
+        return reply(kAptReceiveCaptureBufferInfoResponse, {kResultSuccess, stored, (size << 14U) | 2U, staticAddress},
+                     ":ReceiveCaptureBufferInfo:size=" + std::to_string(stored));
+    }
+    case kAptSetAppCpuTimeLimitRequest: {
+        // Words: 1 (always), then the percentage of the system core.
+        uint32_t percent = 0;
+        if (!memory.Read32(commandBuffer + 8U, &percent)) {
+            return std::nullopt;
+        }
+        mAptCpuTimeLimit = percent;
+        return result(kResultSuccess, ":SetAppCpuTimeLimit:" + std::to_string(percent));
+    }
+    case kAptSetScreenCapturePostPermissionRequest: {
+        uint32_t permission = 0;
+        if (!memory.Read32(commandBuffer + 4U, &permission)) {
+            return std::nullopt;
+        }
+        mAptScreenCapturePostPermission = permission & 0xFU;
+        return result(kResultSuccess,
+                      ":SetScreenCapturePostPermission:" + std::to_string(mAptScreenCapturePostPermission));
+    }
+    case kAptGetScreenCapturePostPermissionRequest:
+        return reply(kAptGetScreenCapturePostPermissionResponse, {kResultSuccess, mAptScreenCapturePostPermission},
+                     ":GetScreenCapturePostPermission:" + std::to_string(mAptScreenCapturePostPermission));
+    case kAptGetAppCpuTimeLimitRequest:
+        return reply(kAptGetAppCpuTimeLimitResponse, {kResultSuccess, mAptCpuTimeLimit},
+                     ":GetAppCpuTimeLimit:" + std::to_string(mAptCpuTimeLimit));
     default:
         return std::nullopt;
     }

@@ -154,6 +154,18 @@ constexpr uint32_t kAptAppletUtilityRequest = 0x004B00C2U;
 constexpr uint32_t kAptAppletUtilityResponse = 0x004B0082U;
 constexpr uint32_t kAptUtilitySleepIfShellClosed = 4U;
 constexpr uint32_t kAptUtilityUnlockTransition = 7U;
+// Sleep query reply, capture buffer info, CPU time limit and screen capture
+// post permission (Azahar apt.cpp).
+constexpr uint32_t kAptReplySleepQueryRequest = 0x003E0080U;
+constexpr uint32_t kAptSendCaptureBufferInfoRequest = 0x00400042U;
+constexpr uint32_t kAptReceiveCaptureBufferInfoRequest = 0x00410040U;
+constexpr uint32_t kAptReceiveCaptureBufferInfoResponse = 0x00410082U;
+constexpr uint32_t kAptSetAppCpuTimeLimitRequest = 0x004F0080U;
+constexpr uint32_t kAptGetAppCpuTimeLimitRequest = 0x00500040U;
+constexpr uint32_t kAptGetAppCpuTimeLimitResponse = 0x00500080U;
+constexpr uint32_t kAptSetScreenCapturePostPermissionRequest = 0x00550040U;
+constexpr uint32_t kAptGetScreenCapturePostPermissionRequest = 0x00560000U;
+constexpr uint32_t kAptGetScreenCapturePostPermissionResponse = 0x00560080U;
 constexpr uint32_t kFsInitializeRequest = 0x08010002U;
 constexpr uint32_t kFsInitializeResponse = 0x08010040U;
 constexpr uint32_t kFsInitializeWithSdkVersionRequest = 0x08610042U;

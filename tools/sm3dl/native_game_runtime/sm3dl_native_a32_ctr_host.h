@@ -726,6 +726,12 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     bool mAptWakeupPending = false;
     std::optional<AptParameter> mAptParameter;
     AptLibraryApplet mAptLibraryApplet;
+    // APT:SendCaptureBufferInfo's CaptureBufferInfo until ReceiveCaptureBufferInfo
+    // takes it, the application's CPU time limit (SetAppCpuTimeLimit, percent)
+    // and its screen capture post permission (SetScreenCapturePostPermission).
+    std::vector<uint8_t> mAptCaptureBufferInfo;
+    uint32_t mAptCpuTimeLimit = 0;
+    uint32_t mAptScreenCapturePostPermission = 0;
     std::vector<uint8_t> mDspComponent;
     uint16_t mDspProgramMask = 0;
     uint16_t mDspDataMask = 0;

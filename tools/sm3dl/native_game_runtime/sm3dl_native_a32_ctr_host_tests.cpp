@@ -1767,6 +1767,91 @@ void TestAptGetSharedFont() {
 // sempre. Semântica do Azahar (applet_manager.cpp, applets/mii_selector.cpp):
 // Preload registra o HLE, Request recebe Response com o bloco de captura e
 // StartLibraryApplet devolve WakeupByExit com o Mii padrão.
+// SDK calls around a library applet: ReplySleepQuery after each wakeup and
+// SendCaptureBufferInfo before the start (A Link Between Worlds' keyboard);
+// SetAppCpuTimeLimit and SetScreenCapturePostPermission at boot.
+// ReceiveCaptureBufferInfo takes the stored info.
+void TestAptSleepCaptureAndCpuLimit() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t apt = 0;
+    Require(GetServiceHandle(guest, srv, "APT:U", &apt) == NativeA32HostAction::Resume && apt != 0,
+            "APT:U was not opened");
+    constexpr uint32_t command = 0x1FF82080;
+    constexpr uint32_t input = 0x0FF00400;
+    constexpr uint32_t output = 0x0FF00800;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write APT command");
+        }
+        Require(memory.Write32(0x1FF82180, (0x40U << 14U) | 2U) && memory.Write32(0x1FF82184, output),
+                "cannot write static buffer table");
+        guest.State(0).r[0] = apt;
+        return guest.Svc(0, 0x32) == NativeA32HostAction::Resume && guest.State(0).r[0] == 0U;
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read APT reply");
+        return value;
+    };
+    Require(call({0x003E0080U, 0x300U, 0U}) && word(0) == 0x003E0040U && word(1) == 0U &&
+                host.SvcEvents().back().Handled &&
+                host.SvcEvents().back().Name.ends_with(":ReplySleepQuery:0x300:reply=0"),
+            "ReplySleepQuery was not answered: " + host.SvcEvents().back().Name);
+
+    std::vector<uint8_t> info(0x20);
+    for (size_t i = 0; i < info.size(); ++i) info[i] = static_cast<uint8_t>(i + 1U);
+    const auto send = [&]() {
+        return memory.WriteBytes(input, info) && call({0x00400042U, 0x20U, (0x20U << 14U) | 2U, input}) &&
+               word(0) == 0x00400040U && word(1) == 0U;
+    };
+    const auto receive = [&]() {
+        Require(memory.WriteBytes(output, std::vector<uint8_t>(0x40, 0xEE)) && call({0x00410040U, 0x40U}) &&
+                    word(0) == 0x00410082U && word(1) == 0U && word(3) == ((0x40U << 14U) | 2U) &&
+                    word(4) == output,
+                "ReceiveCaptureBufferInfo failed");
+        std::vector<uint8_t> bytes(0x40);
+        Require(memory.ReadBytes(output, bytes), "cannot read the received capture buffer info");
+        return std::make_pair(word(2), bytes);
+    };
+    Require(send(), "SendCaptureBufferInfo failed");
+    const auto [stored, bytes] = receive();
+    std::vector<uint8_t> expected = info;
+    expected.resize(0x40, 0U);
+    Require(stored == 0x20U && bytes == expected,
+            "ReceiveCaptureBufferInfo did not return the stored info padded with zeros");
+    Require(receive().first == 0U, "ReceiveCaptureBufferInfo did not take the stored info");
+
+    Require(call({0x00500040U, 1U}) && word(0) == 0x00500080U && word(1) == 0U && word(2) == 0U,
+            "GetAppCpuTimeLimit before SetAppCpuTimeLimit is not 0");
+    Require(call({0x004F0080U, 1U, 30U}) && word(0) == 0x004F0040U && word(1) == 0U,
+            "SetAppCpuTimeLimit failed");
+    Require(call({0x00500040U, 1U}) && word(2) == 30U, "GetAppCpuTimeLimit did not return the limit");
+
+    // Tomodachi Life sets the screen capture post permission at boot; 4 bits kept.
+    Require(call({0x00560000U}) && word(0) == 0x00560080U && word(2) == 0U &&
+                call({0x00550040U, 0x13U}) && word(0) == 0x00550040U && word(1) == 0U &&
+                call({0x00560000U}) && word(2) == 3U,
+            "the screen capture post permission was not kept");
+
+    // A savestate keeps the limit, the permission and the stored info.
+    Require(send(), "SendCaptureBufferInfo before the savestate failed");
+    const auto saved = host.CaptureState();
+    Require(call({0x004F0080U, 1U, 80U}) && call({0x00550040U, 1U}) && receive().first == 0x20U,
+            "changes before the restore failed");
+    std::string error;
+    Require(host.RestoreState(saved, process, &error), "the host state did not restore: " + error);
+    Require(call({0x00500040U, 1U}) && word(2) == 30U && receive().first == 0x20U &&
+                call({0x00560000U}) && word(2) == 3U,
+            "the CPU time limit, the permission or the capture buffer info did not survive a savestate");
+}
+
 void TestAptLibraryAppletMiiSelector() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.KernelWaitTimeouts = true;  // espera com timeout 0 = consulta
@@ -2737,6 +2822,7 @@ int main() {
     TestSvcTrace();
     TestCreateMemoryBlockOfGuestMemory();
     TestAptGetSharedFont();
+    TestAptSleepCaptureAndCpuLimit();
     TestAptLibraryAppletMiiSelector();
     TestAptSoftwareKeyboard();
     TestFsOpenDirectory();

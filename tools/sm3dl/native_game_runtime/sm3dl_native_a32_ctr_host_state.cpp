@@ -277,6 +277,9 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
         {"lcd_force_black", mLcdForceBlack},
         {"apt_application_id", mAptApplicationId},
         {"apt_wakeup_pending", mAptWakeupPending},
+        {"apt_capture_buffer_info", mAptCaptureBufferInfo},
+        {"apt_cpu_time_limit", mAptCpuTimeLimit},
+        {"apt_screen_capture_post_permission", mAptScreenCapturePostPermission},
         {"apt_parameter",
          mAptParameter
              ? nlohmann::json{{"sender", mAptParameter->Sender},
@@ -734,6 +737,11 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
         staged.mAptApplicationId =
             state.at("apt_application_id").get<uint32_t>();
         staged.mAptWakeupPending = state.at("apt_wakeup_pending").get<bool>();
+        // Older states have neither: nothing stored, no limit set.
+        staged.mAptCaptureBufferInfo =
+            state.value("apt_capture_buffer_info", nlohmann::json::array()).get<std::vector<uint8_t>>();
+        staged.mAptCpuTimeLimit = state.value("apt_cpu_time_limit", 0U);
+        staged.mAptScreenCapturePostPermission = state.value("apt_screen_capture_post_permission", 0U);
         // Applet de biblioteca (05/11): savestates anteriores não têm as chaves.
         staged.mAptParameter.reset();
         if (const auto parameter = state.find("apt_parameter");
