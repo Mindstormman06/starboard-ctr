@@ -25,6 +25,10 @@
 #include <emmintrin.h>
 #endif
 
+#if defined(__SWITCH__)
+#include <switch/arm/counter.h>
+#endif
+
 namespace Sm3dlNativeGame {
 namespace {
 
@@ -460,6 +464,16 @@ void Sm3dlNativePicaSubmissionQueue::SetTexturePayloadTransform(
     mTexturePayloadTransform = std::move(transform);
     mTextureSnapshotCache.clear();
     mTextureSnapshotL1.clear();
+}
+
+Sm3dlNativePicaSubmissionQueue::CaptureCounters
+Sm3dlNativePicaSubmissionQueue::Counters() const noexcept {
+    std::lock_guard guard(mQueueMutex);
+    CaptureCounters counters = mCounters;
+#if defined(__SWITCH__)
+    counters.Nanoseconds = armTicksToNs(mCountersTicks);
+#endif
+    return counters;
 }
 
 Sm3dlPicaSubmissionRuntimeProfile
@@ -1431,7 +1445,11 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawPacket(
     CpuPhaseProbe::Scope cpuLock(CpuPhaseProbe::Phase::QueueLock);
     std::lock_guard guard(mQueueMutex);
     cpuLock.Stop();
+#if defined(__SWITCH__)
+    const uint64_t countersStart = armGetSystemTick();
+#else
     const auto countersStart = RuntimeProfileClock::now();
+#endif
     const auto totalStart =
         mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
                                  : RuntimeProfileClock::time_point{};
@@ -1470,7 +1488,11 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawPacket(
             RuntimeProfileElapsedNanoseconds(totalStart);
     }
     ++mCounters.Draws;
+#if defined(__SWITCH__)
+    mCountersTicks += armGetSystemTick() - countersStart;
+#else
     mCounters.Nanoseconds += RuntimeProfileElapsedNanoseconds(countersStart);
+#endif
     return submitted;
 }
 
@@ -1479,7 +1501,11 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawPacketSource(
     CpuPhaseProbe::Scope cpuLock(CpuPhaseProbe::Phase::QueueLock);
     std::lock_guard guard(mQueueMutex);
     cpuLock.Stop();
+#if defined(__SWITCH__)
+    const uint64_t countersStart = armGetSystemTick();
+#else
     const auto countersStart = RuntimeProfileClock::now();
+#endif
     const auto totalStart =
         mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
                                  : RuntimeProfileClock::time_point{};
@@ -1517,7 +1543,11 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawPacketSource(
             RuntimeProfileElapsedNanoseconds(totalStart);
     }
     ++mCounters.Draws;
+#if defined(__SWITCH__)
+    mCountersTicks += armGetSystemTick() - countersStart;
+#else
     mCounters.Nanoseconds += RuntimeProfileElapsedNanoseconds(countersStart);
+#endif
     return submitted;
 }
 

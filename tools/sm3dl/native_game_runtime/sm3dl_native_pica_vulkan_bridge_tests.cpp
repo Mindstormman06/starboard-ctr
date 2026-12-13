@@ -1260,6 +1260,8 @@ int main() {
                 Sm3dl::Renderer::PicaCompositionDomain::Unknown;
             Sm3dl::Renderer::PicaCompositionLayer Layer =
                 Sm3dl::Renderer::PicaCompositionLayer::Unknown;
+            std::string TemporalReg;
+            std::vector<uint8_t> FsUbo;
             bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
                                 std::string*) override {
                 VsSource = draw.VertexShaderSource;
@@ -1268,11 +1270,14 @@ int main() {
                 FsId = draw.FragmentShaderSourceIdentity.Id;
                 VsUboBytes = draw.VertexUniformBytes.size();
                 FsUboBytes = draw.FragmentUniformBytes.size();
+                FsUbo.assign(draw.FragmentUniformBytes.begin(),
+                             draw.FragmentUniformBytes.end());
                 CanonicalPipelineId = draw.CanonicalPipelineId;
                 VertexArtifactsSize = draw.VertexArtifacts.size();
                 FragmentLightingEnabled = draw.FragmentFeatures.FragmentLightingEnabled;
                 Domain = draw.CompositionDomain;
                 Layer = draw.Composition.Layer;
+                TemporalReg = std::string(draw.TemporalVertexProgram.PreviousRegisterState);
                 return true;
             }
             bool ClearPicaRenderTarget(uint64_t, uint32_t,
@@ -1285,12 +1290,16 @@ int main() {
                 std::string*) override { return true; }
         } minCap;
         auto minPlan = firstPlan;
+        auto tpMin = std::make_shared<Sm3dlNativeGame::Sm3dlPicaTemporalVertexProgram>();
+        tpMin->PreviousRegisterState = "min_tp_reg";
+        minPlan.VertexShader.TemporalProgram = tpMin;
         minPlan.CanonicalIdentity.PipelineId = 0x12345678ULL;
         minPlan.FragmentFeatures.FragmentLightingEnabled = true;
         minCap.Minimal = false;
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, minPlan, &error), error);
-        Require(minCap.CanonicalPipelineId == 0x12345678ULL && minCap.FragmentLightingEnabled,
-                "full draw view should populate canonical and fragment-feature metadata");
+        Require(minCap.CanonicalPipelineId == 0x12345678ULL && minCap.FragmentLightingEnabled &&
+                    minCap.TemporalReg == "min_tp_reg",
+                "full draw view should populate canonical, fragment-feature and temporal metadata");
         minCap.Minimal = true;
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, minPlan, &error), error);
         Require(!minCap.VsSource.empty() && !minCap.FsSource.empty() &&
@@ -1298,9 +1307,28 @@ int main() {
                     minCap.FsUboBytes == Fast::Sm3dl::kPicaPackedFragmentUniformSize &&
                     minCap.CanonicalPipelineId == 0U && minCap.VertexArtifactsSize == 0U &&
                     !minCap.FragmentLightingEnabled &&
+                    minCap.TemporalReg == "min_tp_reg" &&
                     minCap.Domain == Sm3dl::Renderer::PicaCompositionDomain::Scene &&
                     minCap.Layer == Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld,
-                "minimal draw view should preserve native fields and clear full-view metadata");
+                "minimal draw view should preserve native+temporal fields and clear full-view metadata");
+
+        // Fragment uniform slots mix ProgramRevision and LightingRevision so
+        // alternating light setups on the same shader never overwrite each other.
+        auto lightPlanA = minPlan;
+        lightPlanA.FragmentShader.Uniforms.ProgramRevision = 42U;
+        lightPlanA.FragmentShader.Uniforms.LightingRevision = 1001U;
+        lightPlanA.FragmentShader.Uniforms.Lighting.GlobalAmbient = {0.25F, 0.5F, 0.75F, 1.0F};
+        auto lightPlanB = minPlan;
+        lightPlanB.FragmentShader.Uniforms.ProgramRevision = 42U;
+        lightPlanB.FragmentShader.Uniforms.LightingRevision = 1002U;
+        lightPlanB.FragmentShader.Uniforms.Lighting.GlobalAmbient = {0.75F, 0.25F, 0.125F, 1.0F};
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
+        const auto bytesA = minCap.FsUbo;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanB, &error), error);
+        const auto bytesB = minCap.FsUbo;
+        Require(bytesA != bytesB, "distinct lighting revisions must pack distinct uniforms");
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
+        Require(minCap.FsUbo == bytesA, "re-submitting lighting revision A must match exact bytes");
     }
     std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;

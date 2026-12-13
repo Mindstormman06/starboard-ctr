@@ -390,11 +390,17 @@ class PicaRenderBackend {
         return false;
     }
     // Backends that consume only the native draw state (and ignore Vulkan/GL
-    // temporal, canonical-descriptor, hook-offset, light-binding, and
-    // fragment-feature metadata) return true so the bridge skips populating
-    // those fields per draw.
+    // canonical-descriptor, hook-offset, light-binding, and fragment-feature
+    // metadata) return true so the bridge skips populating those fields per
+    // draw.
     [[nodiscard]] virtual bool UsesMinimalPicaDrawView() const noexcept {
         return false;
+    }
+    // Backends that do not inspect published composition sequences or request
+    // ahead-of-order sequence draw preparation return false so the scheduler
+    // skips building the per-frame reference list and polling every draw.
+    [[nodiscard]] virtual bool UsesPicaCompositionSequence() const noexcept {
+        return true;
     }
     virtual bool SubmitPicaDisplayTransfer(
         const PicaDisplayTransferView& transfer,

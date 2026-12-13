@@ -667,10 +667,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         uint64_t HashedBytes = 0;
         uint64_t IndexRangeReuses = 0;
     };
-    [[nodiscard]] CaptureCounters Counters() const noexcept {
-        std::lock_guard guard(mQueueMutex);
-        return mCounters;
-    }
+    [[nodiscard]] CaptureCounters Counters() const noexcept;
     void SetTexturePayloadTransform(TexturePayloadTransform transform);
     Sm3dlPicaSubmissionRuntimeProfile RuntimeProfile() const noexcept;
 
@@ -989,6 +986,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     bool mRuntimeProfilingEnabled = false;
     bool mLeanCapture = false;
     CaptureCounters mCounters;
+    uint64_t mCountersTicks = 0;
     TexturePayloadTransform mTexturePayloadTransform;
     TextureSnapshotTransform mTextureSnapshotTransform;
     static constexpr size_t kSnapshotL1Sets = 256U;

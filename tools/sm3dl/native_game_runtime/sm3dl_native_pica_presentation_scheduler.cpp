@@ -719,93 +719,95 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     PlanSkyLast(sample, [&](size_t index) { return skipDraw(index); }, order);
   }
 
-  mCompositionDrawScratch.clear();
-  mCompositionDrawScratch.reserve(sample.Draws.size());
-  for (size_t position = 0; position < sample.Draws.size(); ++position) {
-    const size_t drawIndex = order[position];
-    if (skipDraw(drawIndex))
-      continue;
-    const auto &draw = *sample.Draws[drawIndex].BasePlan;
-    const auto &framebuffer = draw.State.Framebuffer;
-    mCompositionDrawScratch.push_back({
-        .SubmissionId = draw.SubmissionId,
-        .Target = {
-            .RenderTargetNamespace = renderTargetNamespace,
-            .ColorPhysicalAddress = framebuffer.ColorPhysicalAddress,
-            .DepthPhysicalAddress = framebuffer.DepthPhysicalAddress,
-            .FramebufferWidth = framebuffer.Width,
-            .FramebufferHeight = framebuffer.Height,
-            .ColorFormat = framebuffer.ColorFormat,
-            .DepthFormat = framebuffer.DepthFormat,
-        },
-        .Domain = static_cast<Sm3dl::Renderer::PicaCompositionDomain>(
-            static_cast<uint8_t>(draw.CompositionDomain)),
-        .Composition = {
-            .Layer = static_cast<Sm3dl::Renderer::PicaCompositionLayer>(
-                static_cast<uint8_t>(draw.Composition.Layer)),
-            .Provenance =
-                static_cast<Sm3dl::Renderer::PicaCompositionProvenance>(
-                    static_cast<uint8_t>(draw.Composition.Provenance)),
-            .SourcePc = draw.Composition.SourcePc,
-            .NativeValue = draw.Composition.NativeValue,
-            .NativeProjectedShadow = draw.Composition.NativeProjectedShadow,
-            .NativeActorGeometry = draw.Composition.NativeActorGeometry,
-            .NativeActorIdentity = draw.Composition.NativeActorIdentity,
-            .IsolatedLighting = draw.Composition.IsolatedLighting,
-            .TemporalIdentity = draw.Composition.TemporalIdentity,
-        },
-    });
-  }
-  uint64_t compositionSequenceId = mNextCompositionSequenceId++;
-  if (mNextCompositionSequenceId == 0U) {
-    mNextCompositionSequenceId = 1U;
-  }
-  {
-    OptionalTimer timer(mTimings.Enabled,
-                        mTimings.CompositionPublicationSeconds);
-    if (!backend.PublishPicaCompositionSequence(
-            {
-                .SchemaVersion = Sm3dl::Renderer::
-                    kPicaCompositionSequenceSchemaVersion,
-                .SequenceId = compositionSequenceId,
-                .Draws = mCompositionDrawScratch,
-                .Purpose =
-                    presentation
-                        ? Sm3dl::Renderer::PicaCompositionPurpose::Presentation
-                        : Sm3dl::Renderer::PicaCompositionPurpose::NativeMemory,
-            },
-            error)) {
-      ++mStats.CompositionPublicationFailures;
-      return false;
-    }
-  }
-  ++mStats.CompositionSequencesPublished;
-  mStats.CompositionDrawReferencesPublished +=
-      mCompositionDrawScratch.size();
-
-  // Presentation work the backend needs ahead of native order (this sample's
-  // shadow casters before their receivers) receives the draws it selects
-  // first; every draw is still submitted below, in native order, exactly once.
-  // Native-memory execution keeps its canonical sequence untouched.
-  if (presentation) {
-    OptionalTimer timer(mTimings.Enabled, mTimings.DrawPreparationSeconds);
-    size_t compositionIndex = 0;
+  if (backend.UsesPicaCompositionSequence()) {
+    mCompositionDrawScratch.clear();
+    mCompositionDrawScratch.reserve(sample.Draws.size());
     for (size_t position = 0; position < sample.Draws.size(); ++position) {
-      const size_t index = order[position];
-      if (skipDraw(index))
+      const size_t drawIndex = order[position];
+      if (skipDraw(drawIndex))
         continue;
-      if (!backend.WantsPicaSequenceDrawPreparation(
-              mCompositionDrawScratch[compositionIndex++])) {
-        continue;
-      }
-      const auto &drawView = sample.Draws[index];
-      const auto overrides = drawView.Overrides();
-      if (!PrepareSm3dlPicaVulkanSequenceDraw(backend, *drawView.BasePlan,
-                                              error, renderTargetNamespace,
-                                              &overrides)) {
+      const auto &draw = *sample.Draws[drawIndex].BasePlan;
+      const auto &framebuffer = draw.State.Framebuffer;
+      mCompositionDrawScratch.push_back({
+          .SubmissionId = draw.SubmissionId,
+          .Target = {
+              .RenderTargetNamespace = renderTargetNamespace,
+              .ColorPhysicalAddress = framebuffer.ColorPhysicalAddress,
+              .DepthPhysicalAddress = framebuffer.DepthPhysicalAddress,
+              .FramebufferWidth = framebuffer.Width,
+              .FramebufferHeight = framebuffer.Height,
+              .ColorFormat = framebuffer.ColorFormat,
+              .DepthFormat = framebuffer.DepthFormat,
+          },
+          .Domain = static_cast<Sm3dl::Renderer::PicaCompositionDomain>(
+              static_cast<uint8_t>(draw.CompositionDomain)),
+          .Composition = {
+              .Layer = static_cast<Sm3dl::Renderer::PicaCompositionLayer>(
+                  static_cast<uint8_t>(draw.Composition.Layer)),
+              .Provenance =
+                  static_cast<Sm3dl::Renderer::PicaCompositionProvenance>(
+                      static_cast<uint8_t>(draw.Composition.Provenance)),
+              .SourcePc = draw.Composition.SourcePc,
+              .NativeValue = draw.Composition.NativeValue,
+              .NativeProjectedShadow = draw.Composition.NativeProjectedShadow,
+              .NativeActorGeometry = draw.Composition.NativeActorGeometry,
+              .NativeActorIdentity = draw.Composition.NativeActorIdentity,
+              .IsolatedLighting = draw.Composition.IsolatedLighting,
+              .TemporalIdentity = draw.Composition.TemporalIdentity,
+          },
+      });
+    }
+    uint64_t compositionSequenceId = mNextCompositionSequenceId++;
+    if (mNextCompositionSequenceId == 0U) {
+      mNextCompositionSequenceId = 1U;
+    }
+    {
+      OptionalTimer timer(mTimings.Enabled,
+                          mTimings.CompositionPublicationSeconds);
+      if (!backend.PublishPicaCompositionSequence(
+              {
+                  .SchemaVersion = Sm3dl::Renderer::
+                      kPicaCompositionSequenceSchemaVersion,
+                  .SequenceId = compositionSequenceId,
+                  .Draws = mCompositionDrawScratch,
+                  .Purpose =
+                      presentation
+                          ? Sm3dl::Renderer::PicaCompositionPurpose::Presentation
+                          : Sm3dl::Renderer::PicaCompositionPurpose::NativeMemory,
+              },
+              error)) {
+        ++mStats.CompositionPublicationFailures;
         return false;
       }
-      ++mStats.PreparedDraws;
+    }
+    ++mStats.CompositionSequencesPublished;
+    mStats.CompositionDrawReferencesPublished +=
+        mCompositionDrawScratch.size();
+
+    // Presentation work the backend needs ahead of native order (this sample's
+    // shadow casters before their receivers) receives the draws it selects
+    // first; every draw is still submitted below, in native order, exactly once.
+    // Native-memory execution keeps its canonical sequence untouched.
+    if (presentation) {
+      OptionalTimer timer(mTimings.Enabled, mTimings.DrawPreparationSeconds);
+      size_t compositionIndex = 0;
+      for (size_t position = 0; position < sample.Draws.size(); ++position) {
+        const size_t index = order[position];
+        if (skipDraw(index))
+          continue;
+        if (!backend.WantsPicaSequenceDrawPreparation(
+                mCompositionDrawScratch[compositionIndex++])) {
+          continue;
+        }
+        const auto &drawView = sample.Draws[index];
+        const auto overrides = drawView.Overrides();
+        if (!PrepareSm3dlPicaVulkanSequenceDraw(backend, *drawView.BasePlan,
+                                                error, renderTargetNamespace,
+                                                &overrides)) {
+          return false;
+        }
+        ++mStats.PreparedDraws;
+      }
     }
   }
 

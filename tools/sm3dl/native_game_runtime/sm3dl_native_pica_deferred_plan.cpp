@@ -8,6 +8,10 @@
 #include <exception>
 #include <utility>
 
+#if defined(__SWITCH__)
+#include <switch/arm/counter.h>
+#endif
+
 namespace Sm3dlNativeGame {
 namespace {
 
@@ -17,12 +21,26 @@ void SetError(std::string* error, std::string message) {
     }
 }
 
-uint64_t NanosecondsSince(std::chrono::steady_clock::time_point start) {
+#if defined(__SWITCH__)
+using PlanClockStamp = uint64_t;
+inline PlanClockStamp PlanClockNow() noexcept {
+    return armGetSystemTick();
+}
+inline uint64_t NanosecondsSince(PlanClockStamp start) noexcept {
+    return armTicksToNs(armGetSystemTick() - start);
+}
+#else
+using PlanClockStamp = std::chrono::steady_clock::time_point;
+inline PlanClockStamp PlanClockNow() noexcept {
+    return std::chrono::steady_clock::now();
+}
+inline uint64_t NanosecondsSince(PlanClockStamp start) noexcept {
     return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - start)
             .count());
 }
+#endif
 
 } // namespace
 
@@ -69,7 +87,7 @@ void Sm3dlPicaDeferredPlanBuilder::StopWorker() {
 bool Sm3dlPicaDeferredPlanBuilder::Build(Sm3dlPicaDrawSubmission& submission,
                                          Sm3dlPicaVulkanDrawPlan& plan,
                                          std::string* error) {
-    const auto started = std::chrono::steady_clock::now();
+    const auto started = PlanClockNow();
     std::lock_guard lock(mBuildMutex);
     const bool built = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
         submission, plan, error, &mShaderCache);
@@ -249,7 +267,7 @@ void Sm3dlPicaDeferredPlanBuilder::LockBuild(
     if (lock.try_lock()) {
         return;
     }
-    const auto started = std::chrono::steady_clock::now();
+    const auto started = PlanClockNow();
     if (isConsumer) {
         mConsumerWaiting.fetch_add(1U, std::memory_order_relaxed);
     }
@@ -390,7 +408,7 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
         {
             std::unique_lock lock(mQueueMutex);
             if (!mStop && mQueue.empty()) {
-                const auto idleStart = std::chrono::steady_clock::now();
+                const auto idleStart = PlanClockNow();
                 mQueueReady.wait(lock,
                                  [&] { return mStop || !mQueue.empty(); });
                 mWorkerIdleNanoseconds.fetch_add(NanosecondsSince(idleStart),
@@ -428,7 +446,7 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
                 EnsureBatchPlanStorageLocked(*batch);
                 storageReady = true;
             }
-            const auto chunkStart = std::chrono::steady_clock::now();
+            const auto chunkStart = PlanClockNow();
             uint64_t chunkBuilds = 0U;
             size_t chunkCount = 0U;
             while (index < slotCount && chunkCount < kWorkerChunkSize) {
@@ -595,7 +613,7 @@ class DeferredPlanResolver {
                 // of building into batch.Plans[index] and copying ~4 KiB across
                 // a move-assignment. The placeholder already carries the header
                 // fields and decoded State from FillDeferredPlan.
-                const auto started = std::chrono::steady_clock::now();
+                const auto started = PlanClockNow();
                 std::string buildError;
                 bool built = false;
                 try {

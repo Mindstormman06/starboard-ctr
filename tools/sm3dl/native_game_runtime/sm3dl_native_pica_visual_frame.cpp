@@ -30,6 +30,9 @@
 #elif defined(__SSE2__)
 #include <emmintrin.h>
 #endif
+#if defined(__SWITCH__)
+#include <switch/arm/counter.h>
+#endif
 
 namespace Sm3dlNativeGame {
 namespace {
@@ -10253,13 +10256,29 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
         mImpl->HistoryCurrentView = currentView;
     }
 
-    const auto matchingStart = std::chrono::steady_clock::now();
+#if defined(__SWITCH__)
+    const uint64_t matchingStart = timing != nullptr ? armGetSystemTick() : 0U;
     BuildVisualDrawMatching(previous, current, mImpl->Matching, mImpl->MatchingScratch, &preparedViews);
-    const auto analysisStart = std::chrono::steady_clock::now();
+    const uint64_t analysisStart = timing != nullptr ? armGetSystemTick() : 0U;
     mImpl->Transition = AnalyzeVisualTransitionWithMatching(
         previous, current, mImpl->Matching, &mImpl->DrawDeltas, &mImpl->TopTargetDeltas, &preparedViews);
-    const auto finished = std::chrono::steady_clock::now();
     if (timing != nullptr) {
+        const uint64_t finished = armGetSystemTick();
+        timing->MatchingNanoseconds += armTicksToNs(analysisStart - matchingStart);
+        timing->AnalysisNanoseconds += armTicksToNs(finished - analysisStart);
+    }
+#else
+    const auto matchingStart =
+        timing != nullptr ? std::chrono::steady_clock::now()
+                          : std::chrono::steady_clock::time_point{};
+    BuildVisualDrawMatching(previous, current, mImpl->Matching, mImpl->MatchingScratch, &preparedViews);
+    const auto analysisStart =
+        timing != nullptr ? std::chrono::steady_clock::now()
+                          : std::chrono::steady_clock::time_point{};
+    mImpl->Transition = AnalyzeVisualTransitionWithMatching(
+        previous, current, mImpl->Matching, &mImpl->DrawDeltas, &mImpl->TopTargetDeltas, &preparedViews);
+    if (timing != nullptr) {
+        const auto finished = std::chrono::steady_clock::now();
         timing->MatchingNanoseconds += static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 analysisStart - matchingStart)
@@ -10269,6 +10288,7 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                 finished - analysisStart)
                 .count());
     }
+#endif
 
     // Desktop diagnostics: SM3DL_INTERP_UNMATCHED_DUMP=<file> lists, per pair
     // of game frames, the draws of the newer frame that found no partner
@@ -10646,7 +10666,13 @@ bool Sm3dlPicaPreparedVisualTransition::Sample(
     case WholeFrame::None:
         break;
     }
-    const auto samplingStart = std::chrono::steady_clock::now();
+#if defined(__SWITCH__)
+    const uint64_t samplingStart = timing != nullptr ? armGetSystemTick() : 0U;
+#else
+    const auto samplingStart =
+        timing != nullptr ? std::chrono::steady_clock::now()
+                          : std::chrono::steady_clock::time_point{};
+#endif
     if (alpha > 0.0F && alpha < 1.0F && !mImpl->PalettesReady) {
         ShareVisualPaletteMotions(previous, current, mImpl->Matching.PreviousByCurrent, mImpl->Palettes,
                                   mImpl->PaletteScratch);
@@ -10659,11 +10685,16 @@ bool Sm3dlPicaPreparedVisualTransition::Sample(
         ApplyVisualUnmatchedCarry(previous, current, mImpl->Carry, alpha, output);
     }
     if (timing != nullptr) {
+#if defined(__SWITCH__)
+        timing->SamplingNanoseconds +=
+            armTicksToNs(armGetSystemTick() - samplingStart);
+#else
         const auto finished = std::chrono::steady_clock::now();
         timing->SamplingNanoseconds += static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 finished - samplingStart)
                 .count());
+#endif
     }
     return sampled;
 }

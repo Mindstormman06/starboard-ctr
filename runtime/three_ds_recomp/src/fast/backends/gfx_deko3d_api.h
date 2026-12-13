@@ -140,6 +140,9 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
 
     [[nodiscard]] bool SupportsPicaDepthOnlyDraws() const override { return true; }
     [[nodiscard]] bool UsesMinimalPicaDrawView() const noexcept override;
+    [[nodiscard]] bool UsesPicaCompositionSequence() const noexcept override {
+        return false;
+    }
     bool SubmitPicaDraw(const GfxNativePicaDrawView& draw, std::string* error = nullptr) override;
     bool SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView& transfer,
                                    std::string* error = nullptr) override;

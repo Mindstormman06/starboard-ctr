@@ -139,6 +139,7 @@ struct State {
     // emulator test of 2026-12-08 could not read a failed check's reason from the pictures).
     std::string UpdaterLoggedStatus;
     std::atomic<bool> UpdaterCancel{false};
+    bool UpdaterCancelWaitBRelease = false;
     std::atomic<bool> UpdaterRestartRequested{false};
     std::optional<std::chrono::steady_clock::time_point> UpdaterAutoRestartAt;
     std::string SelfNroPath =
@@ -1207,11 +1208,21 @@ bool Sample(Buttons buttons) {
     const bool wasOpen = state.TheMenu.Open();
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     // Pressing B while an update check/download is active cancels it instead of closing the menu.
+    // Keep swallowing B until released so cancelling mid-press never closes the menu on the next frame.
+    if (state.UpdaterCancelWaitBRelease) {
+        if (buttons.B) {
+            buttons.B = false;
+        } else {
+            state.UpdaterCancelWaitBRelease = false;
+        }
+    }
     if (wasOpen && buttons.B && state.Updater != nullptr) {
         const auto phase = state.Updater->Snapshot().Phase;
         if (phase == SwitchUpdaterUiPhase::Checking || phase == SwitchUpdaterUiPhase::Downloading) {
-            state.UpdaterCancel.store(true, std::memory_order_release);
-            state.LogLines.push_back("check_updates=cancel_requested");
+            state.UpdaterCancelWaitBRelease = true;
+            if (!state.UpdaterCancel.exchange(true, std::memory_order_acq_rel)) {
+                state.LogLines.push_back("check_updates=cancel_requested");
+            }
             buttons.B = false;
         }
     }
