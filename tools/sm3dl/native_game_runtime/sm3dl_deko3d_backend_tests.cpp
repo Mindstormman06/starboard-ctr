@@ -705,7 +705,21 @@ void TestTransferAndScanout() {
   Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "unsupported mode is rejected");
   transfer.Flags = 0;
   transfer.InputWidth = 300;
-  Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "larger than the source is rejected");
+  transfer.OutputWidth = 240;
+  // An input larger than the target copies the target, scaled as the whole
+  // input would be (240 of 300 lines -> 192 of 240).
+  plan = PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800);
+  Require(plan.Valid && plan.OutputWidth == 192 && plan.OutputHeight == 400 && plan.SourceWidth == 384,
+          "larger than the source copies the source");
+  // Tomodachi Life: a 2:1 upper transfer (480x400) from its 240x320 lower target.
+  transfer.Flags = 1U << 24U;
+  transfer.InputWidth = 480;
+  transfer.OutputWidth = 240;
+  plan = PlanPicaTransfer(transfer, 240, 320, 2.0F, 2.0F, 480, 640);
+  Require(plan.Valid && plan.Linear && plan.OutputWidth == 120 && plan.OutputHeight == 320 &&
+              plan.SourceWidth == 480 && plan.SourceHeight == 640,
+          "a 2:1 transfer larger than its source reads the whole source");
+  transfer.Flags = 0;
   // Flip: non-linear input without dont-swizzle and without bit 0 = flipped (GL).
   transfer.InputWidth = 240;
   transfer.OutputWidth = 240;

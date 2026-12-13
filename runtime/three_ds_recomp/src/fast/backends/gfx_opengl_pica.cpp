@@ -5367,10 +5367,8 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
         if (source == mNativePica->Targets.end()) {
             throw std::runtime_error("PICA display transfer source is missing");
         }
-        if (transfer.InputWidth > source->first.Width ||
-            transfer.InputHeight > source->first.Height) {
-            throw std::runtime_error("PICA display transfer exceeds its source");
-        }
+        // An input larger than the target copies the target, scaled as the
+        // whole input would be (PlanPicaTransfer, gfx_deko3d_pica_pipeline.h).
 #if !defined(__SWITCH__)
         PicaGlFragmentCount::Transfer(source->second.Width, source->second.Height);
 #endif

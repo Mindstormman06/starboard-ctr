@@ -470,9 +470,11 @@ struct PicaTransferPlan {
     if ((transfer.Flags & 8U) != 0U || (transfer.Flags & 0x10000U) != 0U || scaling > 2U) {
         return fail("PICA display transfer mode is unsupported");
     }
-    if (transfer.InputWidth > sourceNativeWidth || transfer.InputHeight > sourceNativeHeight) {
-        return fail("PICA display transfer exceeds its source");
-    }
+    // An input larger than the target drawn at its address (Tomodachi Life
+    // sends its 480x400 upper transfer from the address of its 240x320 lower
+    // target before it draws the upper screen) copies the target, scaled as
+    // the whole input would be; the hardware copies memory, and the rest of
+    // the display image is left as it is.
     plan.OutputWidth = std::max<uint32_t>(
         1U, static_cast<uint32_t>((static_cast<uint64_t>(transfer.OutputWidth) * sourceNativeWidth +
                                    transfer.InputWidth / 2U) /
