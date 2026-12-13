@@ -1,25 +1,25 @@
 #pragma once
 
-// Watchdog de travamento (diagnóstico; sm3dl_hang_watchdog.cpp).
+// Hang watchdog (diagnostics; sm3dl_hang_watchdog.cpp).
 //
-// Cada thread que importa (jogo, render, planos PICA, áudio) tem um "slot"
-// com a etapa em que está e um contador de progresso. Marcar uma etapa é um
-// store relaxed no slot da própria thread (sem read-modify-write, sem
-// barreira); o progresso é um load + store da dona (quadro do jogo, comando
-// da render thread). Nada disso fica por draw.
+// Each thread that matters (game, render, PICA plans, audio) has a "slot"
+// with the stage it is in and a progress counter. Marking a stage is a
+// relaxed store to the thread's own slot (no read-modify-write, no barrier);
+// progress is a load + store by the owner (game frame, render thread
+// command). None of this happens per draw.
 //
-// No Switch uma thread de serviço (0x3B) acorda a cada ~1 s; se o jogo ou a
-// render thread ficar mais de 3 s sem progresso (com o app em foco), grava
-// UMA vez sdmc:/switch/sm3dl/logs/hang.txt pela API do FS da libnx (sem
-// malloc: o travamento pode ser justamente o lock do malloc), com flush: a
-// etapa e o progresso de cada thread, PC/LR/FP e uma cadeia de retorno de
-// cada thread registrada (pausada por um instante com svcSetThreadActivity,
-// se o NPDM permitir), a última chamada de serviço e os contadores de sync.
-// Quando as threads voltam a andar, acrescenta "recuperou após N ms" e o
-// watchdog se rearma. config/no_hang_watchdog desliga.
+// On the Switch a service thread (0x3B) wakes about once a second; if the
+// game or render thread makes no progress for more than 3 s (with the app in
+// focus), it writes sdmc:/switch/sm3dl/logs/hang.txt ONCE through libnx's FS
+// API (no malloc: the hang may be the malloc lock itself), with a flush: the
+// stage and progress of each thread, PC/LR/FP and a return chain of each
+// registered thread (paused for a moment with svcSetThreadActivity, if the
+// NPDM allows it), the last service call and the sync counters.
+// When the threads move again it appends "recovered after N ms" and the
+// watchdog re-arms. config/no_hang_watchdog turns it off.
 //
-// Fora do Switch só os marcadores existem (iguais, baratos) e a política de
-// detecção, testável no host (sm3dl_hang_watchdog_tests).
+// Outside the Switch only the markers exist (the same, cheap) and the
+// detection policy, testable on the host (sm3dl_hang_watchdog_tests).
 
 #include <atomic>
 #include <cstddef>

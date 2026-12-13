@@ -64,7 +64,7 @@ void TestTrackerReportsOnceAndRecovers() {
     Require(reports == 1, "a stall must be reported exactly once");
     Require(hang.StalledMask == (1U << kGame), "only the game thread was stalled");
     Require(hang.Milliseconds >= 3000 && hang.Milliseconds < 4000, "report after ~3 s");
-    // Volta a andar: "recuperou" uma vez, com a duração do travamento.
+    // Moving again: "recovered" once, with the length of the hang.
     const auto recovered = tracker.Observe(Observe(21000, frames + 1, 21000));
     Require(recovered.Kind == StallTracker::Verdict::Recovered, "recovery not seen");
     Require(recovered.Milliseconds == 11000, "recovered duration");

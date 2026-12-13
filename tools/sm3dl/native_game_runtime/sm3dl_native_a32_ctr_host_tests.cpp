@@ -29,6 +29,10 @@
 
 #include <nlohmann/json.hpp>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace {
 
 using namespace Sm3dlNativeGame;
@@ -74,6 +78,38 @@ void Require(bool condition, std::string_view message) {
     if (!condition) {
         Fail(message);
     }
+}
+
+// What `run` prints to stderr (the first-boot log lines a porter reads);
+// empty where stderr cannot be redirected.
+template <typename Run>
+std::string CaptureStderr(Run&& run) {
+#if defined(_WIN32)
+    run();
+    return {};
+#else
+    std::fflush(stderr);
+    FILE* file = std::tmpfile();
+    const int saved = file != nullptr ? dup(fileno(stderr)) : -1;
+    if (saved < 0) {
+        if (file != nullptr) std::fclose(file);
+        run();
+        return {};
+    }
+    dup2(fileno(file), fileno(stderr));
+    run();
+    std::fflush(stderr);
+    dup2(saved, fileno(stderr));
+    close(saved);
+    std::string text;
+    std::rewind(file);
+    char buffer[512];
+    for (size_t read = 0; (read = std::fread(buffer, 1, sizeof(buffer), file)) > 0;) {
+        text.append(buffer, read);
+    }
+    std::fclose(file);
+    return text;
+#endif
 }
 
 NativeA32CtrHostConfig MakeConfig() {
@@ -940,8 +976,10 @@ void TestUnknownServicesAreLoggedStubs() {
     auto& memory = process.Memory();
     const uint32_t srv = OpenSrv(guest);
     uint32_t ptm = 0;
-    Require(GetServiceHandle(guest, srv, "ptm:u", &ptm) ==
-                    NativeA32HostAction::Resume &&
+    NativeA32HostAction opened{};
+    const std::string openLog = CaptureStderr(
+        [&] { opened = GetServiceHandle(guest, srv, "ptm:u", &ptm); });
+    Require(opened == NativeA32HostAction::Resume &&
                 ptm != 0 &&
                 host.SvcEvents().back().Name ==
                     "SendSyncRequest:srv::GetServiceHandle:ptm:u:stub",
@@ -953,7 +991,10 @@ void TestUnknownServicesAreLoggedStubs() {
     uint32_t header = 0;
     uint32_t result = 1;
     uint32_t cleared = 1;
-    Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume &&
+    NativeA32HostAction stubbed{};
+    const std::string stubLog =
+        CaptureStderr([&] { stubbed = guest.Svc(0, 0x32); });
+    Require(stubbed == NativeA32HostAction::Resume &&
                 guest.State(0).r[0] == 0 &&
                 memory.Read32(0x1FF82080, &header) && header == 0x00050040 &&
                 memory.Read32(0x1FF82084, &result) && result == 0 &&
@@ -962,6 +1003,17 @@ void TestUnknownServicesAreLoggedStubs() {
                     std::string::npos,
             "a stub service request did not answer success with a clean "
             "response");
+#if !defined(_WIN32)
+    Require(openLog.find("srv:GetServiceHandle(\"ptm:u\"): service without "
+                         "HLE -> stub session 0x") != std::string::npos,
+            "the stub session log line is missing: " + openLog);
+    Require(stubLog.find("[ctr-host] IPC without HLE: service=\"stub:ptm:u\" "
+                         "command=0x0005 header=0x00050000 normal=0 "
+                         "translate=0 pc=0x") != std::string::npos &&
+                stubLog.find(" call=1 params=[] -> stub: success\n") !=
+                    std::string::npos,
+            "the stub request log line is missing: " + stubLog);
+#endif
     // Comando sem HLE de um serviço conhecido também vira stub registrado.
     uint32_t apt = 0;
     Require(GetServiceHandle(guest, srv, "APT:U", &apt) ==

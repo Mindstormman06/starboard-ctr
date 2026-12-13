@@ -1335,12 +1335,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                     }
                 } else if (mConfig.StubUnknownServices &&
                            !serviceName.empty()) {
-                    // Serviço sem HLE: sessão stub que registra cada comando.
+                    // A service without HLE: a stub session that logs each command.
                     const uint32_t session =
                         CreateHandle("client_session:stub:" + serviceName);
                     std::fprintf(stderr,
                                  "[ctr-host] srv:GetServiceHandle(\"%s\"): "
-                                 "servico sem HLE -> sessao stub 0x%08x "
+                                 "service without HLE -> stub session 0x%08x "
                                  "(pc=0x%08x thread=%u)\n",
                                  serviceName.c_str(), session, event.Pc,
                                  event.ThreadId);
@@ -1359,7 +1359,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                 } else {
                     std::fprintf(stderr,
                                  "[ctr-host] srv:GetServiceHandle(\"%s\"): "
-                                 "servico sem HLE (pc=0x%08x thread=%u)\n",
+                                 "service without HLE (pc=0x%08x thread=%u)\n",
                                  serviceName.c_str(), event.Pc,
                                  event.ThreadId);
                 }
@@ -1752,9 +1752,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::string& sessionType, uint32_t commandBuffer,
     NativeA32CtrSvcEvent event) {
-    // Guia do primeiro boot de outro título: todo comando IPC sem HLE sai no
-    // stderr (serviço, comando, parâmetros) e recebe "sucesso" com o resto da
-    // resposta zerado. Repetições são resumidas (1, 2, 3, 4, 8, 16, ...).
+    // First-boot guide for another title: every IPC command without HLE is
+    // printed to stderr (service, command, parameters) and answered with
+    // success and the rest of the reply zeroed. Repeats are thinned out
+    // (calls 1, 2, 3, 4, 8, 16, ...).
     const std::string service =
         sessionType.starts_with("client_session:")
             ? sessionType.substr(15U)
@@ -1767,13 +1768,13 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
     const uint64_t count = ++mStubServiceCallCounts[key];
     if (count <= 4U || (count & (count - 1U)) == 0U) {
         std::ostringstream line;
-        line << "[ctr-host] IPC sem HLE: servico=\"" << service
-             << "\" comando=0x" << std::hex << std::setw(4)
+        line << "[ctr-host] IPC without HLE: service=\"" << service
+             << "\" command=0x" << std::hex << std::setw(4)
              << std::setfill('0') << command << " header=0x" << std::setw(8)
-             << header << std::dec << " normais=" << normalWords
-             << " traducao=" << translateWords << " pc=0x" << std::hex
+             << header << std::dec << " normal=" << normalWords
+             << " translate=" << translateWords << " pc=0x" << std::hex
              << event.Pc << std::dec << " thread=" << event.ThreadId
-             << " chamada=" << count << " params=[";
+             << " call=" << count << " params=[";
         for (uint32_t word = 0; word < std::min(normalWords, 8U); ++word) {
             uint32_t value = 0;
             if (!memory.Read32(commandBuffer + 4U + word * 4U, &value)) {
@@ -1782,7 +1783,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
             line << (word == 0U ? "" : ",") << "0x" << std::hex << value
                  << std::dec;
         }
-        line << "] -> stub: sucesso";
+        line << "] -> stub: success";
         std::fprintf(stderr, "%s\n", line.str().c_str());
     }
     bool written = memory.Write32(commandBuffer, (command << 16U) | 0x40U) &&
