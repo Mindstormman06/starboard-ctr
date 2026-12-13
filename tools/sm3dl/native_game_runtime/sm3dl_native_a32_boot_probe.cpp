@@ -897,10 +897,10 @@ int main(int argc, char** argv) {
             const auto& gspStats = gspFrameBoundary.Stats();
             std::fprintf(
                 stderr,
-                "[boot-probe] fronteiras de quadro (%s): %llu em %llu vblanks "
-                "(%.3f/vblank, intervalo %llu..%llu vblanks, histograma "
-                "1/2/3/4/5+ = %llu/%llu/%llu/%llu/%llu); commits GSP "
-                "topo=%llu baixo=%llu (SetBufferSwap=%llu, shared mem=%llu)",
+                "[boot-probe] frame boundaries (%s): %llu in %llu vblanks "
+                "(%.3f/vblank, interval %llu..%llu vblanks, histogram "
+                "1/2/3/4/5+ = %llu/%llu/%llu/%llu/%llu); GSP commits "
+                "top=%llu bottom=%llu (SetBufferSwap=%llu, shared mem=%llu)",
                 Sm3dlNativeGame::FrameBoundarySourceName(
                     frameBoundary->Source()),
                 static_cast<unsigned long long>(stats.Boundaries),

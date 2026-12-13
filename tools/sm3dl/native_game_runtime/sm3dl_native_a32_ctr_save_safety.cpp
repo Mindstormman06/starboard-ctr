@@ -927,7 +927,7 @@ bool CtrSaveJournal::MoveSaveAsideForFormat() {
     // O .format anterior vai junto, ao lado da cópia (format-<data>.format).
     if (std::filesystem::is_regular_file(CtrSaveFormatPath(mDirectory), error))
         CopyBytes(CtrSaveFormatPath(mDirectory), CtrSaveFormatPath(destination));
-    std::fprintf(stderr, "SM3DL_SAVE_FORMAT save anterior movido para %s\n", destination.string().c_str());
+    std::fprintf(stderr, "SM3DL_SAVE_FORMAT previous save moved to %s\n", destination.string().c_str());
     mPending.clear();
     mStranded.clear();
     mBackedUp.clear();
