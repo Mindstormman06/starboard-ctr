@@ -2233,6 +2233,74 @@ void TestAptSoftwareKeyboard() {
 // OpenDirectory, DiskDirectory::Read, entrada de 0x228 bytes); os arquivos do
 // diário de saves (.sm3dl-*) não aparecem e o tamanho é o do arquivo
 // ativo do diário (o mesmo do GetSize).
+// fs:USER CreateDirectory in the save archive on disk (Mario Kart 7 creates
+// its extdata folders), with Azahar's results for each failure.
+void TestFsCreateDirectory() {
+    const auto directory = std::filesystem::temp_directory_path() /
+                           "sm3dl_native_a32_ctr_host_test_create_directory";
+    std::error_code ignored;
+    std::filesystem::remove_all(directory, ignored);
+    const auto save = directory / "save";
+    std::filesystem::create_directories(save);
+    {
+        std::ofstream out(save / "file.bin", std::ios::binary);
+        out << "x";
+    }
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.SaveDataDirectory = save;
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t fs = 0;
+    Require(GetServiceHandle(guest, srv, "fs:USER", &fs) == NativeA32HostAction::Resume && fs != 0,
+            "fs:USER was not opened");
+    constexpr uint32_t command = 0x1FF82080;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write FS command");
+        }
+        guest.State(0).r[0] = fs;
+        Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "an FS request did not resume");
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(command + index * 4U, &value), "cannot read FS reply");
+        return value;
+    };
+    call({0x08010002U, 0x20U, 0U});
+    constexpr uint32_t pathAddress = 0x0FF00200;
+    Require(memory.Write32(pathAddress, 0), "cannot write the empty path");
+    call({0x080C00C2U, 4U, 1U, 1U, (1U << 14U) | 2U, pathAddress});
+    Require(word(1) == 0U, "OpenArchive(SaveData) failed");
+    const uint32_t archiveLow = word(2), archiveHigh = word(3);
+    const auto createDirectory = [&](std::string_view path) {
+        std::vector<uint8_t> bytes(path.begin(), path.end());
+        bytes.push_back(0);
+        Require(memory.WriteBytes(pathAddress, bytes), "cannot write an FS path");
+        const auto size = static_cast<uint32_t>(bytes.size());
+        call({0x08090182U, 0U, archiveLow, archiveHigh, 3U, size, 0U, (size << 14U) | 2U, pathAddress});
+        Require(word(0) == 0x08090040U, "CreateDirectory reply header");
+        return word(1);
+    };
+    Require(createDirectory("/data") == 0U && std::filesystem::is_directory(save / "data"),
+            "CreateDirectory(/data) did not create the directory");
+    Require(createDirectory("/data/ghost") == 0U && std::filesystem::is_directory(save / "data" / "ghost"),
+            "CreateDirectory(/data/ghost) did not create the directory");
+    Require(createDirectory("/data") == 0xC82044B9U, "an existing directory is not DirectoryAlreadyExists");
+    Require(createDirectory("/file.bin") == 0xC82044B9U, "an existing file is not DirectoryAlreadyExists");
+    Require(createDirectory("/a/b") == 0xC8804471U, "a missing parent is not PathNotFound");
+    Require(createDirectory("/file.bin/x") == 0xE0C04702U,
+            "a file in the path is not UnexpectedFileOrDirectory");
+    Require(createDirectory("/../escape") != 0U && !std::filesystem::exists(directory / "escape"),
+            "CreateDirectory left the archive");
+    std::filesystem::remove_all(directory, ignored);
+}
+
 void TestFsOpenDirectory() {
     const auto directory = std::filesystem::temp_directory_path() /
                            "sm3dl_native_a32_ctr_host_test_directory";
@@ -2826,6 +2894,7 @@ int main() {
     TestAptLibraryAppletMiiSelector();
     TestAptSoftwareKeyboard();
     TestFsOpenDirectory();
+    TestFsCreateDirectory();
     TestDeferredDeviceMemory();
     TestDeferredDeviceFailureAndOverwrite();
     TestGpuMemoryWriteOwnership();

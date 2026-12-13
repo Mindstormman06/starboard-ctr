@@ -639,6 +639,11 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::optional<std::string>& sessionType, uint32_t commandBuffer,
         NativeA32CtrSvcEvent event);
+    // fs:USER CreateDirectory in a save or extdata archive on disk.
+    NativeA32HostResult CreateFsDirectory(
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        const std::optional<std::string>& sessionType, uint32_t commandBuffer,
+        NativeA32CtrSvcEvent event);
     bool WriteHidSample(NativeA32Memory& memory, const NativeA32HidState& state,
                         uint64_t sampleTick);
     bool WriteHidAccelerometerSample(NativeA32Memory& memory,

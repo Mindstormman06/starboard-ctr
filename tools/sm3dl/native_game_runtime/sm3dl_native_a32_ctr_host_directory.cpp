@@ -194,6 +194,80 @@ NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
     return {NativeA32HostAction::Resume};
 }
 
+// Azahar SaveDataArchive::CreateDirectory: an existing file or directory
+// gives DirectoryAlreadyExists, a missing parent PathNotFound, a file in the
+// path UnexpectedFileOrDirectory. Mario Kart 7 creates its extdata folders.
+NativeA32HostResult NativeA32CtrHostServices::CreateFsDirectory(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    const std::optional<std::string>& sessionType, uint32_t commandBuffer,
+    NativeA32CtrSvcEvent event) {
+    uint64_t archiveHandle = 0;
+    uint32_t pathType = 0, pathSize = 0, attributes = 0, descriptor = 0, pathAddress = 0;
+    if (!memory.Read64(commandBuffer + 8U, &archiveHandle, nullptr) ||
+        !memory.Read32(commandBuffer + 16U, &pathType) ||
+        !memory.Read32(commandBuffer + 20U, &pathSize) ||
+        !memory.Read32(commandBuffer + 24U, &attributes) ||
+        !memory.Read32(commandBuffer + 28U, &descriptor) ||
+        !memory.Read32(commandBuffer + 32U, &pathAddress) ||
+        (descriptor & 0x3FFU) != 2U || (descriptor >> 14U) != pathSize) {
+        return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                             kFsInvalidPath, "create-directory-path-descriptor");
+    }
+    const auto archive = std::find_if(mArchives.begin(), mArchives.end(),
+        [archiveHandle](const ArchiveRecord& record) { return record.Handle == archiveHandle; });
+    const bool diskArchive = archive != mArchives.end() && mConfig.Filesystem == nullptr &&
+                             !archive->Root.empty() &&
+                             (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+    if (archive != mArchives.end() && !diskArchive) {
+        return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                             kFsNotImplemented, "create-directory-archive-without-disk-backend");
+    }
+    const auto relative = DecodeArchiveRelativePath(memory, pathType, pathSize, pathAddress);
+    uint32_t result = kFsInvalidArchiveHandle;
+    if (archive != mArchives.end()) {
+        result = kFsInvalidPath;
+        if (relative && CtrArchivePathContained(archive->Root, *relative)) {
+            const auto target = archive->Root / *relative;
+            std::error_code error;
+            const auto status = std::filesystem::symlink_status(target, error);
+            if (status.type() != std::filesystem::file_type::not_found) {
+                result = error ? kFsCommandNotAllowed : kFsDirectoryAlreadyExists;
+            } else {
+                bool fileInPath = false;
+                auto prefix = archive->Root;
+                for (const auto& part : relative->parent_path()) {
+                    prefix /= part;
+                    std::error_code partError;
+                    if (std::filesystem::is_regular_file(prefix, partError)) {
+                        fileInPath = true;
+                        break;
+                    }
+                }
+                std::error_code parentError;
+                if (fileInPath) {
+                    result = kFsUnexpectedFileOrDirectory;
+                } else if (!std::filesystem::is_directory(target.parent_path(), parentError)) {
+                    result = kFsPathNotFound;
+                } else {
+                    std::error_code createError;
+                    result = std::filesystem::create_directory(target, createError) && !createError
+                                 ? kResultSuccess : kFsCommandNotAllowed;
+                }
+            }
+        }
+    }
+    if (!memory.Write32(commandBuffer, kFsCreateDirectoryResponse) ||
+        !memory.Write32(commandBuffer + 4U, result)) {
+        return {NativeA32HostAction::Fault, std::nullopt, 0U, "CreateDirectory reply write failed"};
+    }
+    state.r[0] = kResultSuccess;
+    event.Name += ":CreateDirectory:" + DescribeLowPath(memory, pathType, pathSize, pathAddress);
+    event.Detail = result;
+    event.Handled = true;
+    mSvcEvents.push_back(std::move(event));
+    return {NativeA32HostAction::Resume};
+}
+
 NativeA32HostResult NativeA32CtrHostServices::HandleDirectoryRequest(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::optional<std::string>& sessionType, uint32_t commandBuffer,
