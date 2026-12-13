@@ -2954,6 +2954,47 @@ void TestFrdUser() {
     Require(call({0x00030002U, 0U, 0U}) != NativeA32HostAction::Resume, "frd Login without HLE resumed");
 }
 
+// ptm:u: Tomodachi Life reads its step history and total; other titles check
+// the shell and the battery, which the logging stub answered as closed and empty.
+void TestPtmUser() {
+    NativeA32CtrHostConfig config = MakeConfig();
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t ptm = 0;
+    Require(GetServiceHandle(guest, srv, "ptm:u", &ptm) == NativeA32HostAction::Resume && ptm != 0,
+            "ptm:u was not opened");
+    constexpr uint32_t command = 0x1FF82080, steps = 0x0FF00800;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i)
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]), "cannot write ptm command");
+        guest.State(0).r[0] = ptm;
+        Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "a ptm:u request did not resume");
+        uint32_t header = 0, result = 1, value = 0xFFFFFFFFU;
+        Require(memory.Read32(command, &header) && memory.Read32(command + 4U, &result) &&
+                    memory.Read32(command + 8U, &value) && result == 0U,
+                "cannot read the ptm:u reply");
+        return std::make_pair(header, value);
+    };
+    Require(call({0x00060000U}) == std::make_pair(0x00060080U, 1U), "GetShellState is not open");
+    Require(call({0x00070000U}) == std::make_pair(0x00070080U, 5U), "GetBatteryLevel is not full");
+    Require(call({0x00050000U}).second == 0U && call({0x00080000U}).second == 0U, "the battery is charging");
+    Require(call({0x000C0000U}) == std::make_pair(0x000C0080U, 0U), "GetTotalStepCount is not 0");
+    Require(memory.WriteBytes(steps, std::vector<uint8_t>(0x32U, 0xAAU)), "cannot fill the step buffer");
+    Require(call({0x000B00C2U, 24U, 0U, 0U, (48U << 4U) | 0xCU, steps}) ==
+                std::make_pair(0x000B0042U, (48U << 4U) | 0xCU),
+            "GetStepHistory reply");
+    std::vector<uint8_t> history(0x32U);
+    Require(memory.ReadBytes(steps, history) &&
+                std::all_of(history.begin(), history.begin() + 48, [](uint8_t b) { return b == 0U; }) &&
+                history[48] == 0xAAU,
+            "GetStepHistory did not write 24 hours of zero steps");
+}
+
 void TestCfgAzaharDefaultBlocks() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.StubUnknownServices = true;
@@ -3033,6 +3074,7 @@ void TestCfgAzaharDefaultBlocks() {
 int main() {
     TestCfgAzaharDefaultBlocks();
     TestFrdUser();
+    TestPtmUser();
     TestSelfNcchArchive();
     TestErrfFatalErrorIsReported();
     TestGuestStateDump();

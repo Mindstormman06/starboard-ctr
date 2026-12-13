@@ -1,4 +1,4 @@
-// CTR host services: the ndm:u, frd:u, cfg:u, y2r:u and APT:U sessions.
+// CTR host services: the ndm:u, frd:u, ptm:u, cfg:u, y2r:u and APT:U sessions.
 #include "sm3dl_native_a32_ctr_host_internal.h"
 #include "sm3dl_native_a32_ctr_system_archives.h"
 
@@ -188,6 +188,51 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFrdRequest(
     event.Handled = true;
     mSvcEvents.push_back(std::move(event));
     return {NativeA32HostAction::Resume};
+}
+
+// SendSyncRequest on a client session of ptm:u (Azahar ptm.cpp defaults). The
+// logging stub answered 0 for each of these: shell closed and battery empty.
+NativeA32HostResult NativeA32CtrHostServices::HandlePtmRequest(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
+    const uint32_t header = event.Detail;
+    std::optional<uint32_t> value;
+    std::string name;
+    switch (header) {
+    case kPtmGetAdapterStateRequest: name = "GetAdapterState"; value = 0U; break;
+    case kPtmGetShellStateRequest: name = "GetShellState"; value = 1U; break;
+    case kPtmGetBatteryLevelRequest: name = "GetBatteryLevel"; value = kPtmBatteryLevelFull; break;
+    case kPtmGetBatteryChargeStateRequest: name = "GetBatteryChargeState"; value = 0U; break;
+    case kPtmGetPedometerStateRequest: name = "GetPedometerState"; value = 0U; break;
+    case kPtmGetTotalStepCountRequest: name = "GetTotalStepCount"; value = 0U; break;
+    default: break;
+    }
+    if (value && memory.Write32(commandBuffer, (header & 0xFFFF0000U) | 0x80U) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess) && memory.Write32(commandBuffer + 8U, *value)) {
+        state.r[0] = kResultSuccess;
+        event.Name += ":" + name;
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
+    // GetStepHistory(hours, u64 start, mapped write buffer of hours u16): no
+    // steps in any hour (Azahar's default steps per hour is 0).
+    uint32_t hours = 0, descriptor = 0, address = 0;
+    if (header == kPtmGetStepHistoryRequest && memory.Read32(commandBuffer + 4U, &hours) &&
+        memory.Read32(commandBuffer + 16U, &descriptor) && memory.Read32(commandBuffer + 20U, &address) &&
+        hours <= 0x10000U && (descriptor & 0xFU) == 0xCU && (descriptor >> 4U) == hours * 2U &&
+        memory.WriteBytes(address, std::vector<uint8_t>(hours * 2U, 0U)) &&
+        memory.Write32(commandBuffer, kPtmGetStepHistoryResponse) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess) && memory.Write32(commandBuffer + 8U, descriptor) &&
+        memory.Write32(commandBuffer + 12U, address)) {
+        state.r[0] = kResultSuccess;
+        event.Name += ":GetStepHistory:hours=" + std::to_string(hours);
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
+    mSvcEvents.push_back(std::move(event));
+    return {NativeA32HostAction::Wait};
 }
 
 // err:f ThrowFatalError: the title gave up and asks ErrDisp for the fatal error

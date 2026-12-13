@@ -367,6 +367,17 @@ constexpr uint32_t kFrdGetLastResponseResultRequest = 0x00230000U;
 constexpr uint32_t kFrdSetClientSdkVersionRequest = 0x00320042U;
 constexpr uint32_t kFrdMyPresenceSize = 0x12CU;
 constexpr uint32_t kFrdFriendKeySize = 0x10U;
+// ptm:u (Azahar service/ptm): shell open, battery full and not charging,
+// pedometer off, no steps.
+constexpr uint32_t kPtmGetAdapterStateRequest = 0x00050000U;
+constexpr uint32_t kPtmGetShellStateRequest = 0x00060000U;
+constexpr uint32_t kPtmGetBatteryLevelRequest = 0x00070000U;
+constexpr uint32_t kPtmGetBatteryChargeStateRequest = 0x00080000U;
+constexpr uint32_t kPtmGetPedometerStateRequest = 0x00090000U;
+constexpr uint32_t kPtmGetStepHistoryRequest = 0x000B00C2U;
+constexpr uint32_t kPtmGetStepHistoryResponse = 0x000B0042U;
+constexpr uint32_t kPtmGetTotalStepCountRequest = 0x000C0000U;
+constexpr uint32_t kPtmBatteryLevelFull = 5U;
 // ChecksummedMiiData (0x60 bytes) of Azahar's standard Mii, as the Mii
 // selector returns it (sm3dl_native_a32_ctr_host_applet.cpp).
 std::vector<uint8_t> CtrStandardMiiData();
