@@ -154,7 +154,7 @@ NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
         [archiveHandle](const ArchiveRecord& record) { return record.Handle == archiveHandle; });
     const bool diskArchive = archive != mArchives.end() && mConfig.Filesystem == nullptr &&
                              !archive->Root.empty() &&
-                             (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+                             IsCtrFolderArchiveId(archive->Id);
     if (archive != mArchives.end() && !diskArchive) {
         return FailFsRequest(state, memory, commandBuffer, sessionType, event,
                              kFsNotImplemented, "open-directory-archive-without-disk-backend");
@@ -222,7 +222,7 @@ NativeA32HostResult NativeA32CtrHostServices::CreateFsDirectory(
         [archiveHandle](const ArchiveRecord& record) { return record.Handle == archiveHandle; });
     const bool diskArchive = archive != mArchives.end() && mConfig.Filesystem == nullptr &&
                              !archive->Root.empty() &&
-                             (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+                             IsCtrFolderArchiveId(archive->Id);
     if (archive != mArchives.end() && !diskArchive) {
         return FailFsRequest(state, memory, commandBuffer, sessionType, event,
                              kFsNotImplemented, "create-directory-archive-without-disk-backend");
@@ -285,7 +285,7 @@ NativeA32HostResult NativeA32CtrHostServices::DeleteFsDirectory(
         [archiveHandle](const ArchiveRecord& record) { return record.Handle == archiveHandle; });
     const bool diskArchive = archive != mArchives.end() && mConfig.Filesystem == nullptr &&
                              !archive->Root.empty() &&
-                             (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+                             IsCtrFolderArchiveId(archive->Id);
     if (archive != mArchives.end() && !diskArchive) {
         return FailFsRequest(state, memory, commandBuffer, sessionType, event,
                              kFsNotImplemented, "delete-directory-archive-without-disk-backend");
@@ -366,7 +366,7 @@ NativeA32HostResult NativeA32CtrHostServices::RenameFsFile(
                                  kFsNotImplemented, "rename-file-between-archives");
         }
         const bool diskArchive = mConfig.Filesystem == nullptr && !archive->Root.empty() &&
-                                 (archive->Id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(archive->Id));
+                                 IsCtrFolderArchiveId(archive->Id);
         if (!diskArchive) {
             return FailFsRequest(state, memory, commandBuffer, sessionType, event,
                                  kFsNotImplemented, "rename-file-archive-without-disk-backend");

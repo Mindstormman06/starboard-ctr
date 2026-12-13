@@ -281,10 +281,23 @@ inline bool IsCtrExtDataArchiveId(uint32_t id) {
     return id == kFsExtSaveDataArchiveId || id == kFsSharedExtSaveDataArchiveId;
 }
 
+// SDMC (id 9, empty path): the SD card, as Azahar's virtual SD for any title.
+// Folder backend: <save parent>/sdmc/ (CtrSdmcDirectory), created on open.
+constexpr uint32_t kFsSdmcArchiveId = 9U;
+
+// Archives whose files and directories live in a host folder (folder backend).
+inline bool IsCtrFolderArchiveId(uint32_t id) {
+    return id == kFsSaveDataArchiveId || IsCtrExtDataArchiveId(id) || id == kFsSdmcArchiveId;
+}
+
 inline std::filesystem::path CtrExtDataBaseDirectory(const std::filesystem::path& saveDirectory) {
     auto normal = saveDirectory.lexically_normal();
     if (!normal.has_filename()) normal = normal.parent_path();
     return normal.parent_path() / "extdata";
+}
+
+inline std::filesystem::path CtrSdmcDirectory(const std::filesystem::path& saveDirectory) {
+    return CtrExtDataBaseDirectory(saveDirectory).parent_path() / "sdmc";
 }
 
 inline std::filesystem::path CtrExtDataDirectory(const std::filesystem::path& saveDirectory,

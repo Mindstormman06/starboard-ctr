@@ -823,8 +823,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 bool success = false;
                 if (archive->Id == kFsSaveDataArchiveId && mConfig.Filesystem) {
                     success = mConfig.Filesystem->RemoveFile(relative->generic_string(), &removed);
-                } else if (archive->Id == kFsSaveDataArchiveId ||
-                           IsCtrExtDataArchiveId(archive->Id)) {
+                } else if (IsCtrFolderArchiveId(archive->Id)) {
                     // Lexical containment: with a "sdmc:/..." root, canonical
                     // and weakly_canonical prepend the cwd on devkitA64 and
                     // the file erase answered CommandNotAllowed on the Switch.
@@ -890,7 +889,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             if (archive != mArchives.end() &&
                 relativePath.has_value()) {
                 result = kFsBackendFailure;
-                if (archive->Id != kFsSaveDataArchiveId && !IsCtrExtDataArchiveId(archive->Id))
+                if (!IsCtrFolderArchiveId(archive->Id))
                     result = kFsCommandNotAllowed;
                 else if (fileSize > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) result = kFsOutOfRange;
                 else if (mConfig.Filesystem != nullptr) {
@@ -1111,6 +1110,33 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             (descriptor & 0x3FFU) == 2U &&
             (descriptor >> 14U) == pathSize &&
             memory.IsMapped(pathAddress, pathSize);
+        // SDMC: the title's SD folder, created on first open (Azahar opens its
+        // virtual SD for any title). Only in the folder backend.
+        if (validStaticBuffer && archiveId == kFsSdmcArchiveId && pathType == 1U &&
+            mConfig.Filesystem == nullptr && !mConfig.SaveDataDirectory.empty()) {
+            event.Name += ":OpenArchive:SDMC";
+            const auto directory = CtrSdmcDirectory(mConfig.SaveDataDirectory);
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            if (!std::filesystem::is_directory(directory, error) || error) {
+                return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                                     kFsBackendFailure, "sdmc-folder-create-failed");
+            }
+            const uint64_t archiveHandle = mNextArchiveHandle++;
+            mArchives.push_back({archiveHandle, archiveId, directory});
+            uint32_t faultAddress = 0;
+            if (memory.Write32(commandBuffer, kFsOpenArchiveResponse) &&
+                memory.Write32(commandBuffer + 4U, kResultSuccess) &&
+                memory.Write64(commandBuffer + 8U, archiveHandle, &faultAddress)) {
+                state.r[0] = kResultSuccess;
+                event.Handled = true;
+                mSvcEvents.push_back(std::move(event));
+                return {NativeA32HostAction::Resume};
+            }
+            mArchives.pop_back();
+            return FailFsRequest(state, memory, commandBuffer, sessionType, event,
+                                 kFsBackendFailure, "sdmc-reply-failed");
+        }
         // ExtSaveData / SharedExtSaveData: only in the folder backend, one
         // folder per (media, id). 0xF000000B (Play Coins) starts with the
         // default gamecoin.dat, as PTM does on the console/Azahar.

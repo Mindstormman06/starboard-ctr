@@ -625,6 +625,18 @@ void TestSharedExtDataPlayCoins() {
         Require(input.read(disk.data(), 4) && disk[0] == 1 && disk[3] == 4, "extdata write on disk");
     }
 
+    // SDMC (empty path): the title's SD folder beside extdata, created on open;
+    // a file created there lands in <root>/sdmc.
+    Require(memory.Write32(buffer, 0U), "sdmc path");
+    call(fs, {0x080C00C2U, 9U, 1U, 1U, (1U << 14U) | 2U, buffer});
+    const uint32_t sdmc = word(2);
+    Require(word(0) == 0x080C00C0U && word(1) == 0U && sdmc != 0U && std::filesystem::is_directory(root / "sdmc"),
+            "SDMC did not open as the SD folder");
+    Require(memory.Fill(buffer, 16U, 0U) && memory.WriteBytes(buffer, testName), "sdmc file path");
+    call(fs, {0x08080202U, 0U, sdmc, 0U, 3U, 7U, 0U, 4U, 0U, (7U << 14U) | 2U, buffer});
+    Require(word(0) == 0x08080040U && word(1) == 0U && std::filesystem::file_size(root / "sdmc" / "t.bin") == 4U,
+            "SDMC CreateFile did not create the file in the SD folder");
+
     // GetFormatInfo of the existing extdata answers success; of the unknown one, NotFound.
     extPath(0xF000000BU);
     call(fs, {0x084500C2U, 7U, 2U, 12U, (12U << 14U) | 2U, buffer});
