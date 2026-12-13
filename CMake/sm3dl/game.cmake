@@ -577,7 +577,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     set(SM3DL_SWITCH_NRO_NAME
         "Super Mario 3D Land" CACHE STRING
         "Homebrew menu name of the NRO")
-    set(SM3DL_SWITCH_NRO_AUTHOR "sm3dl port" CACHE STRING
+    set(SM3DL_SWITCH_NRO_AUTHOR "Starboard" CACHE STRING
         "Homebrew menu author of the NRO")
     # The homebrew menu's version (at most 15 characters): the build kit
     # puts the source commit in it so a tester's report names the code.

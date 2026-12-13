@@ -1,7 +1,7 @@
 # Licenses and Third-Party Notices
 
-This port is licensed under GPL-3.0-or-later (full text in `LICENSES/GPL-3.0.txt`).
-This codebase originated from TriAevum, by coccofresco and Gustavo Henrique Rocha.
+This port is licensed under GPL-3.0-or-later (full text in [`LICENSES/GPL-3.0.txt`](GPL-3.0.txt)).
+This codebase originated from [TriAevum](https://github.com/coccofresco/TriAevum), by [coccofresco](https://github.com/coccofresco) and [Gustavo Henrique Rocha](https://github.com/GustavoHenriqueRocha).
 
 All license texts and upstream notices are consolidated in this `LICENSES/` directory
 (`LICENSE_SCOPE.md` and `THIRD_PARTY_NOTICES.md` were merged below, and the GPL-3.0
@@ -21,10 +21,10 @@ include `LICENSES/GPL-3.0.txt`, this file and every file named here.
 
 | Component | License | Text |
 | --- | --- | --- |
-| This runtime (TriAevum descendant) | GPL-3.0-or-later | `LICENSES/GPL-3.0.txt` |
-| Azahar PICA and audio subsets | GPL-2.0-or-later | `tools/sm3dl/third_party/azahar_audio/LICENSE.txt` |
-| nihstro subset | BSD-3-Clause | `tools/sm3dl/third_party/azahar_pica/NIHSTRO_LICENSE.txt` |
-| libultraship | MIT | `runtime/three_ds_recomp/LICENSE` |
+| [This runtime (TriAevum descendant)](https://github.com/coccofresco/TriAevum) | GPL-3.0-or-later | `LICENSES/GPL-3.0.txt` |
+| [Azahar](https://github.com/azahar-emu/azahar) PICA and audio subsets | GPL-2.0-or-later | `tools/sm3dl/third_party/azahar_audio/LICENSE.txt` |
+| [nihstro](https://github.com/neobrain/nihstro) subset | BSD-3-Clause | `tools/sm3dl/third_party/azahar_pica/NIHSTRO_LICENSE.txt` |
+| [libultraship](https://github.com/Kenix3/libultraship) | MIT | `runtime/three_ds_recomp/LICENSE` |
 | Dear ImGui | MIT | `LICENSES/third_party/imgui-LICENSE.txt` |
 | nlohmann/json | MIT | `LICENSES/nlohmann-json-MIT.txt` |
 | spdlog | MIT | `LICENSES/third_party/spdlog-LICENSE` |
@@ -33,15 +33,15 @@ include `LICENSES/GPL-3.0.txt`, this file and every file named here.
 | libzip | BSD-3-Clause | `LICENSES/third_party/libzip-LICENSE` |
 | Zstandard | BSD-3-Clause | `LICENSES/zstd-BSD-3-Clause.txt` |
 | Monocypher | BSD-2-Clause or CC0 | `LICENSES/third_party/monocypher-LICENCE.md` |
-| prism | MIT | `LICENSES/third_party/prism-LICENSE` |
+| [prism](https://github.com/KiritoDv/prism-processor) | MIT | `LICENSES/third_party/prism-LICENSE` |
 | thread-pool | MIT | `LICENSES/third_party/threadpool-LICENSE.txt` |
 | stb_image | MIT or public domain | `LICENSES/third_party/stb-LICENSE.txt` |
 | SDL2 | zlib | `LICENSES/SDL2-zlib.txt` |
 | zlib | zlib | `LICENSES/third_party/zlib-LICENSE` |
-| UAM (deko3d's shader compiler, with Mesa code) | zlib and Mesa's MIT license | `LICENSES/third_party/uam-LICENSE` |
-| Mesa EGL and glapi (devkitPro switch-mesa) | Mesa's MIT license | Mesa's license text in `LICENSES/third_party/uam-LICENSE` |
-| libnx | ISC | `LICENSES/third_party/libnx-LICENSE.md` |
-| deko3d | zlib | `LICENSES/third_party/deko3d-LICENSE` |
+| [UAM](https://github.com/devkitPro/uam) (deko3d's shader compiler, with Mesa code) | zlib and Mesa's MIT license | `LICENSES/third_party/uam-LICENSE` |
+| Mesa EGL and glapi ([devkitPro](https://github.com/devkitPro) switch-mesa) | Mesa's MIT license | Mesa's license text in `LICENSES/third_party/uam-LICENSE` |
+| [libnx](https://github.com/switchbrew/libnx) | ISC | `LICENSES/third_party/libnx-LICENSE.md` |
+| [deko3d](https://github.com/devkitPro/deko3d) | zlib | `LICENSES/third_party/deko3d-LICENSE` |
 | libcurl (devkitPro switch-curl, libnx TLS backend) | curl license (MIT/X style) | `LICENSES/third_party/curl-COPYING` |
 | libdrm_nouveau (devkitPro switch-libdrm_nouveau) | MIT | `LICENSES/third_party/libdrm_nouveau-NOTICES.txt` |
 | glad (OpenGL loader) | MIT; Khronos MIT-style notice for `khrplatform.h` | `LICENSES/third_party/glad-LICENSE`, `LICENSES/third_party/glad-khrplatform-NOTICE.txt` |
@@ -556,8 +556,8 @@ updater) must accompany binary distributions of the Switch runtime (`sm3dl.nro`)
 prebuilt Switch runtime archive.
 
 The prebuilt Switch runtime archive and standalone setup bundles also carry the port's own host
-programs — `sm3dl-switch-setup`, `sm3dl-aot-gen` (the game code translator), and
-`starboard-kit-tools` — built from `tools/sm3dl/native_a32_runtime/rust_aot/` in this repository
+programs (`sm3dl-switch-setup`, `sm3dl-aot-gen`, and `starboard-kit-tools`), built from
+[starboard-recomp](https://github.com/starboard-nx/starboard-recomp)
 (GPL-3.0-or-later; the corresponding source is the commit named in the release / archive
 `manifest.json`). They link the Rust standard library statically (MIT OR Apache-2.0, the Rust
 Project Developers) and, in the static Linux build, musl libc (MIT, Rich Felker et al.); the Rust

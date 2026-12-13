@@ -1,7 +1,6 @@
 #pragma once
 
 // Super Mario 3D Land title hook registration for starboard-ctr.
-// Moves directly into sm3dl-switch/src/ when extracting the thin game repo.
 
 #include "ctr_title_profile.h"
 #include "starboard_title_hooks.h"

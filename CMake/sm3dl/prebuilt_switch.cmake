@@ -51,7 +51,7 @@ set(SM3DL_SWITCH_HEAP_MB 0 CACHE STRING
 set(SM3DL_SWITCH_NRO_NAME
     "Super Mario 3D Land" CACHE STRING
     "Homebrew menu name of the NRO")
-set(SM3DL_SWITCH_NRO_AUTHOR "sm3dl port" CACHE STRING
+set(SM3DL_SWITCH_NRO_AUTHOR "Starboard" CACHE STRING
     "Homebrew menu author of the NRO")
 set(SM3DL_SWITCH_NRO_VERSION "0.1.0" CACHE STRING
     "Homebrew menu version of the NRO")

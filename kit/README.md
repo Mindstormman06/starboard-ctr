@@ -5,14 +5,11 @@ Nothing from the game is included in this repository, and nothing is uploaded an
 
 There are two ways to prepare your SD card folder:
 
-1. **Zero-dependency quick setup (`sm3dl-switch-setup`, ~1 second):** uses the standalone native
-   setup binary and dump-free Switch runtime (`sm3dl.nro`, zero game code/assets) to compile your
-   game's native AArch64 plugin (`sm3dl_title_aot.so`) locally without Docker, Podman, Python, or
-   any toolchain download.
+1. **Quick setup (`sm3dl-switch-setup`):** uses the standalone setup binary and dump-free Switch runtime (`sm3dl.nro`, zero game code or assets) to compile your game's native AArch64 plugin (`sm3dl_title_aot.so`) locally without Docker, Podman, Python, or any toolchain download.
 2. **Full container build kit (`kit/build.sh` / `kit\build.cmd`):** runs locally inside a container
    with devkitPro's official Switch toolchain to build from source (static `.nro` or split plugin).
 
-## Quick setup (`sm3dl-switch-setup`, no dependencies)
+## Quick setup (`sm3dl-switch-setup`)
 
 With a release bundle containing `sm3dl-switch-setup` and the dump-free `sm3dl.nro` (or after
 running `bash kit/build-rust-aot.sh --strip` locally):
@@ -21,23 +18,23 @@ running `bash kit/build-rust-aot.sh --strip` locally):
 sm3dl-switch-setup "/path/to/your game.3ds"    # or .cci, .cia, .cxi, or extracted folder
 ```
 
-In about 1 second, it checks your dump locally, translates the game's executable directly to a
-native AArch64 Switch title plugin (`sm3dl_title_aot.so`), extracts `romfs.bin` and the Homebrew
-Menu icon, and writes `sd/switch/sm3dl/` (pass `--out DIR` for a custom folder). Copy `sd/switch`
-to the root of your Switch SD card (merging into `/switch/sm3dl/`) and launch from the Homebrew
-Menu using title override (hold **R** while starting a game).
+It checks your dump locally, translates the game's executable directly to a native AArch64 Switch
+title plugin (`sm3dl_title_aot.so`), extracts `romfs.bin` and the Homebrew Menu icon, and writes
+`sd/switch/sm3dl/` (pass `--out DIR` for a custom folder). Copy `sd/switch` to the root of your
+Switch SD card (merging into `/switch/sm3dl/`) and launch from the Homebrew Menu using title
+override (hold **R** while starting a game).
 
 ## What you need (container build kit)
 
-- A Nintendo Switch that runs homebrew (Atmosphère and the Homebrew Menu).
+- A Nintendo Switch that runs homebrew ([Atmosphère](https://github.com/Atmosphere-NX/Atmosphere) and the [Homebrew Menu](https://github.com/switchbrew/nx-hbmenu)).
 - Your own copy of the game, dumped from your own cartridge or console as a **decrypted** file:
-  `.3ds`/`.cci` (for example GodMode9 on a 3DS: "Dump Cart (decrypted)"), `.cia` (a decrypted
+  `.3ds`/`.cci` (for example [GodMode9](https://github.com/d0k3/GodMode9) on a 3DS: "Dump Cart (decrypted)"), `.cia` (a decrypted
   CIA) or `.cxi`; or a folder with `code.bin`, `exheader.bin`, `romfs.bin` and `exefs/`.
-  Encrypted dumps are refused; this kit has no keys and no decryption. Supported version: see
-  `supported.json` (the European release at first).
+  Encrypted dumps are refused; this kit has no keys and no decryption. Supported versions: see
+  `supported.json` (Europe v0, Japan v0, and North America v0.3.0).
 - A computer with Linux, macOS, or Windows, about 15 GB of free disk space, and 8 GB of memory:
-  - **Linux / macOS:** **Podman** or **Docker**, and **Rust** (`cargo`, from https://rustup.rs): the
-    kit builds the port's translator from `starboard-recomp` once, in under a minute.
+  - **Linux / macOS:** [Podman](https://podman.io) or [Docker](https://www.docker.com), and [Rust](https://rustup.rs) (`cargo`): the
+    kit builds the port's translator from [`starboard-recomp`](https://github.com/starboard-nx/starboard-recomp) once, in under a minute.
   - **Windows:** **Docker Desktop** (with the default WSL2 backend) from PowerShell/Command Prompt,
     or `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman. With **Rust** installed,
     `kit\build.cmd` also builds the translator once and translates the game code on Windows; without
@@ -79,16 +76,12 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 ## How long it takes
 
-- **The first time only:** devkitPro's toolchain and the build container are downloaded and
+- **The first time only:** [devkitPro](https://github.com/devkitPro)'s toolchain and the build container are downloaded and
   prepared (about 1 GB; a few minutes on a fast connection).
-- **The build:** under 10 seconds on a laptop (6-7 seconds with 5 parallel jobs): reading the dump,
-  then the port's own translator (`sm3dl-aot-gen`, built from `starboard-recomp` on the first run, or
-  taken from a downloaded runtime archive) finds the game's functions and translates them straight
-  to AArch64 object files, which are linked with everything of the port itself.
-  This is the default because it runs the game at least as fast as the slow full build (measured
-  in the emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
-  port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
-  has it) add the runtime's compile time (about a third of the old full build).
+- **The build:** reads the dump, then translates the game's functions directly to AArch64 object
+  files (`sm3dl-aot-gen`, built from `starboard-recomp` on the first run or taken from a prebuilt
+  runtime archive) and links them with the Switch runtime. Without a prebuilt runtime archive
+  (`NO_PREBUILT=1`), the container also compiles the runtime and UAM shader compiler from source.
 - **Slower option (same game, compiled through GCC):** `WHOLE_AOT_ASM_MODE=none` compiles all of it as C++
   (about 3,300 CPU-seconds: 12 minutes with 5 jobs, roughly 15 with 4, 8 with 8, 5 with 16; with
   `WHOLE_AOT_COLD_OPT_LEVEL=none` about 6,200 CPU-seconds, 20 minutes with 5 jobs). This option
@@ -105,11 +98,11 @@ open-source dependency sources, about 1 GB total), and:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;
-3. translates them in parallel directly to AArch64 object files using the port's zero-dependency Rust
+3. translates them in parallel directly to AArch64 object files using the port's Rust
    translator (`sm3dl-aot-gen`, the default, no profile download), or with
    `WHOLE_AOT_ASM_MODE=none` to portable C++ via `sm3dl-aot-gen --emit-cpp`;
 4. fetches and verifies the prebuilt Switch runtime archive (`kit/prebuilt.json`, built without any
-   game files) — or builds the runtime and shader compiler (UAM) from the baked dependency sources
+   game files), or builds the runtime and shader compiler (UAM) from the baked dependency sources
    automatically if `NO_PREBUILT=1` is set or no matching release archive is available;
 5. configures and
 6. links the translated game code and runtime into `sm3dl.nro`;
@@ -121,30 +114,29 @@ replace that folder) and start the game from the Homebrew Menu (see "Playing").
 
 ## Build options
 
-- `JOBS=N` — number of parallel translation and compilation jobs (defaults to your CPU threads,
+- `JOBS=N`: number of parallel translation and compilation jobs (defaults to your CPU threads,
   capped at one per 1.5 GB of available memory).
-- `NO_PREBUILT=1` — skip the prebuilt Switch runtime archive and compile the entire runtime and
+- `NO_PREBUILT=1`: skip the prebuilt Switch runtime archive and compile the entire runtime and
   UAM from source inside the container (works offline once the container image is built).
-- `KIT_ALLOW_NO_PROFILE=1` — with `WHOLE_AOT_ASM_MODE=none`: continue compiling C++ shards without a
+- `KIT_ALLOW_NO_PROFILE=1`: with `WHOLE_AOT_ASM_MODE=none`, continue compiling C++ shards without a
   matching PGO profile.
-- `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none` — with `WHOLE_AOT_ASM_MODE=none`: optimisation level
+- `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none`: with `WHOLE_AOT_ASM_MODE=none`, optimisation level
   used for cold shards (defaults to `Og`; set `none` to compile all shards at `-O3`).
-- `WHOLE_AOT_ASM_MODE=all|none` — how the game code is built. `all` (the default): every game
-  function compiled straight to AArch64 ELF64 `.o` object files by the Rust translator (`sm3dl-aot-gen`,
-  seconds total, no profile download). `none`: all game code emitted as portable C++ via
-  `sm3dl-aot-gen --emit-cpp` (12 to 20 minutes, kept for comparison).
-- `KIT_NATIVE_ARM64=0` — on an ARM computer (Apple Silicon, ARM Linux) the kit's container is built from
-  devkitPro's ARM64 image of the same toolchain version and runs natively (the default since 2026-12-08;
-  quicker than emulation); `0` runs the x86-64 image emulated instead. `logs/build-info.txt` names the
-  container. Native and emulated builds have not been compared on hardware yet: please report a difference.
-- `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
+- `WHOLE_AOT_ASM_MODE=all|none`: how the game code is built. `all` (the default) compiles every game
+  function straight to AArch64 ELF64 `.o` object files with `sm3dl-aot-gen`. `none` emits portable
+  C++ via `sm3dl-aot-gen --emit-cpp` (kept for comparison).
+- `KIT_NATIVE_ARM64=0`: on an ARM computer (Apple Silicon, ARM Linux) the kit's container uses
+  devkitPro's ARM64 image natively by default; set `0` to run the x86-64 image under emulation
+  instead. `logs/build-info.txt` records which container was used.
+- `SEND_TO=<SWITCH_IP>`: after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 
-## Updating over Wi-Fi (untested on hardware yet)
+## Updating over Wi-Fi
 
 After you have copied `out/sd/switch` to your SD card once (so `sdmc:/switch/sm3dl/` and your game
-files already exist on the card), later updates only need the new `sm3dl.nro`. You can send it over
-Wi-Fi with devkitPro's `nxlink` inside the kit container instead of removing the SD card:
+files already exist on the card), later updates only need the new `sm3dl.nro`. You can either use
+the in-game updater (**hold L3 + R3 → Update game**) or send `sm3dl.nro` over Wi-Fi with
+devkitPro's `nxlink` inside the kit container:
 
 1. On the Switch, open the Homebrew Menu (title override) and press **Y** to start NetLoader.
 2. On your computer, run:
@@ -165,7 +157,7 @@ Wi-Fi with devkitPro's `nxlink` inside the kit container instead of removing the
    $env:SEND_TO = "192.168.1.50"; kit\build.cmd "C:\path\to\your game.3ds"
    ```
 
-Notes (based on `nx-hbmenu`'s network loader; **not yet tested on console hardware**):
+Notes (`nx-hbmenu` NetLoader):
 
 - `nx-hbmenu` writes relative to `sdmc:/switch/` (`sm3dl/sm3dl.nro` by default) and does **not**
   create folders, so the first installation still goes on the SD card.
@@ -180,9 +172,8 @@ Notes (based on `nx-hbmenu`'s network loader; **not yet tested on console hardwa
 
 - Start the Homebrew Menu from a game's title override (hold R while starting any game): the
   port needs full memory, which the album's applet mode does not provide.
-- After you choose the port, the screen stays black for a few seconds while the Homebrew Menu reads
-  the program (about 100 MB) from the SD card; the port's loading screen appears as soon as it
-  starts and shows each step.
+- After you choose the port, the screen stays black briefly while the Homebrew Menu reads
+  `sm3dl.nro` from the SD card; the loading screen appears as soon as it starts and shows each step.
 - The first time each shader is needed the console compiles it and keeps it on the card
   (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
   is not drawn yet, or, for some shaders, the picture holds until it is ready. The first minutes of
@@ -204,7 +195,7 @@ Hold both sticks (L3 + R3) for half a second in the game. The rows:
   of skipping it when the GPU is short of time.
 - **Shorter input delay**: how soon the picture follows the controller (half is the default).
 - **Sound delay**: shorter values bring the sound closer to the picture, with a risk of crackle.
-- **Check for updates** (split-plugin builds): opt-in one-tap updater. The port makes **zero**
+- **Update game** (split-plugin builds): opt-in one-tap updater. The port makes **zero**
   network connections at boot or during play; only when you select this row does it contact GitHub
   Releases over HTTPS (allowlisted hosts only), check ABI compatibility with your on-card
   `sm3dl_title_aot.so`, download and SHA-256-verify the new dump-free `sm3dl.nro` on SD storage,
@@ -247,19 +238,15 @@ What the kit prints, and what to do:
 ## Known issues
 
 - **The first minutes of each new area:** objects can appear a moment late, and the picture can
-  hold for a moment, while the console compiles shaders for the first time; this happens once per
+  hold briefly, while the console compiles shaders for the first time; this happens once per
   shader (see "Playing").
-- **Only the European release** of the game is supported for now.
 - **Full memory is needed:** start the Homebrew Menu from a game's title override, not from the
   album.
 - **One picture of a dark streak** (Mario's shadow running down a wall at some edges) is the
   game's own and shows on the 3DS too.
-- **The game code's translator is new** (December 2026; it compiles directly to AArch64 object files
-  in seconds): if the game crashes or behaves differently, you can compare against portable C++ by
-  building with `WHOLE_AOT_ASM_MODE=none KIT_ALLOW_NO_PROFILE=1` and noting `logs/build-info.txt` in
-  your report.
-- The port has been tested in an emulator and on one console so far: please report anything that
-  looks, sounds or plays wrong, with the logs (below).
+- **Comparing direct AArch64 vs C++ translation:** if you hit a crash or gameplay bug and want to
+  isolate codegen, you can build with `WHOLE_AOT_ASM_MODE=none KIT_ALLOW_NO_PROFILE=1` and include
+  `logs/build-info.txt` in your issue report.
 
 ## Reporting problems
 
