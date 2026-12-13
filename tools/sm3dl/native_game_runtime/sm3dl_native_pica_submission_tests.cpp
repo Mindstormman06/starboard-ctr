@@ -1129,6 +1129,34 @@ int main() {
                         "cooldown path failed to reuse unchanged resource");
             }
         }
+
+        // Batched framebuffer stamp fast-path: repeated draws to the same color/depth
+        // target, mid-batch target switch, and CPU write detection after EndCommandListBatch.
+        q.BeginCommandListBatch();
+        auto pTargetA = makeDrawAt(0U);
+        auto pTargetB = makeDrawAt(1U);
+        pTargetB.Registers[0x11DU] = 0x2001A000U >> 3U;
+        for (uint32_t i = 0U; i < 4U; ++i) {
+            Require(q.SubmitDrawPacket(pTargetA, &error), error);
+        }
+        Require(q.SubmitDrawPacket(pTargetB, &error), error);
+        Require(q.SubmitDrawPacket(pTargetB, &error), error);
+        q.EndCommandListBatch();
+        const auto targetDraws = q.TakePendingDraws();
+        Require(targetDraws.size() == 6U, "batched target-switch draw count mismatch");
+        Require(!q.RenderTargetWrittenSinceDraw(0x20018000U),
+                "target A must not appear written before guest write");
+        Require(!q.RenderTargetWrittenSinceDraw(0x2001A000U),
+                "target B must not appear written before guest write");
+        const std::array<uint8_t, 4> fbTouch{0x12U, 0x34U, 0x56U, 0x78U};
+        Require(mem.WriteBytes(0x14018000U, fbTouch), "write target A");
+        Require(q.RenderTargetWrittenSinceDraw(0x20018000U),
+                "target A write not detected after mid-batch switch");
+        Require(!q.RenderTargetWrittenSinceDraw(0x2001A000U),
+                "target B falsely marked written after target A write");
+        Require(mem.WriteBytes(0x1401A000U, fbTouch), "write target B");
+        Require(q.RenderTargetWrittenSinceDraw(0x2001A000U),
+                "target B write not detected after EndCommandListBatch");
     }
 
     std::cout << "sm3dl_native_pica_submission_tests: ok\n";

@@ -7573,7 +7573,7 @@ void InterpolateVisualVertexUniforms(
                     bool AnyTexMapped = false;
                 };
                 static thread_local std::vector<TexTaintEntry> taintMemo;
-                static thread_local std::array<TexTaintL1Slot, 8> taintL1{};
+                static thread_local std::array<TexTaintL1Slot, 32> taintL1{};
 
                 std::array<uint64_t, 2> pureRows{};
                 std::array<uint64_t, 2> texRowsMask{};
@@ -7588,7 +7588,7 @@ void InterpolateVisualVertexUniforms(
                 const size_t l1Idx =
                     ((reinterpret_cast<uintptr_t>(progPtr) >> 4U) ^
                      (static_cast<uintptr_t>(currentProgram->MainOffset) * 31U) ^
-                     static_cast<uintptr_t>(current.VertexShader.Uniforms.BooleanMask)) & 7U;
+                     static_cast<uintptr_t>(current.VertexShader.Uniforms.BooleanMask)) & 31U;
                 auto& l1Slot = taintL1[l1Idx];
                 if (l1Slot.ProgPtr == progPtr && l1Slot.SwizPtr == swizPtr &&
                     l1Slot.Entry == currentProgram->MainOffset &&
@@ -9163,9 +9163,8 @@ bool ReadsCameraRows(const Sm3dlPicaVulkanDrawPlan& draw) {
     if (!gNw4cViewMatrixUniforms.load(std::memory_order_relaxed) || !program || !program->UsesWorldProjectionRows)
         return false;
     const RowMask read = RowsReadByDraw(draw);
-    for (size_t row = 0x56U; row <= 0x5CU; ++row)
-        if (((read[row / 64U] >> (row % 64U)) & 1U) == 0U) return false;
-    return true;
+    constexpr uint64_t kCameraRowMaskHigh = ((uint64_t{1} << 7U) - 1ULL) << (0x56U - 64U);
+    return (read[1] & kCameraRowMaskHigh) == kCameraRowMaskHigh;
 }
 
 // The layout an UNPAIRED draw is carried with: its own, or the camera rows (see above).
@@ -9581,6 +9580,8 @@ struct VisualUnmatchedCarry {
         uint32_t Current = 0;
     };
     std::vector<Candidate> Candidates;
+    std::vector<uint64_t> CurrentUnpairedPrograms;
+    std::vector<uint32_t> RenderedTargets;
     Sm3dlPicaVisualUnmatchedStats Stats;
 
     void Clear() {
@@ -9588,6 +9589,8 @@ struct VisualUnmatchedCarry {
         CarryCurrent.clear();
         ParticleCurrent.clear();
         Inserts.clear();
+        CurrentUnpairedPrograms.clear();
+        RenderedTargets.clear();
         Stats = {};
     }
 };
@@ -9653,6 +9656,12 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         bool HasDelta = false;
         VisualAffine Delta{};
     } carryMemo;
+    struct CameraRowsMemo {
+        bool Valid = false;
+        std::array<std::array<float, 4>, 3> PrevView{}, CurView{};
+        bool HasDelta = false;
+        VisualAffine Delta{};
+    } cameraRowsMemo;
     const bool cameraFromRows = gNw4cViewMatrixUniforms.load(std::memory_order_relaxed) &&
                                 (CarryCameraRowsEnabled() || CarryParticlesEnabled());
     for (size_t c = 0; c < current.Draws.size(); ++c) {
@@ -9672,11 +9681,30 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             (cur.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld || CarryTitleUnknownLayer(cur)) &&
             (prev.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld || CarryTitleUnknownLayer(prev)) &&
             cur.State.Framebuffer.ColorPhysicalAddress == topInput) {
-            const auto viewNow = InvertAffine(ReadAffine(cur.VertexShader.Uniforms.Floats, 0x5AU));
+            const auto& prevFloats = prev.VertexShader.Uniforms.Floats;
+            const auto& curFloats = cur.VertexShader.Uniforms.Floats;
+            if (cameraRowsMemo.Valid &&
+                Sm3dlPicaBytesEqualFixed16<48U>(cameraRowsMemo.PrevView.data(), &prevFloats[0x5AU]) &&
+                Sm3dlPicaBytesEqualFixed16<48U>(cameraRowsMemo.CurView.data(), &curFloats[0x5AU])) {
+                if (cameraRowsMemo.HasDelta) {
+                    carry.Candidates.push_back({cameraRowsMemo.Delta, static_cast<uint32_t>(c)});
+                }
+                continue;
+            }
+            bool hasDelta = false;
+            VisualAffine delta{};
+            const auto viewNow = InvertAffine(ReadAffine(curFloats, 0x5AU));
             if (viewNow) {
-                const VisualAffine delta =
-                    MultiplyAffine(ReadAffine(prev.VertexShader.Uniforms.Floats, 0x5AU), *viewNow);
-                if (FiniteAffine(delta)) carry.Candidates.push_back({delta, static_cast<uint32_t>(c)});
+                delta = MultiplyAffine(ReadAffine(prevFloats, 0x5AU), *viewNow);
+                hasDelta = FiniteAffine(delta);
+            }
+            cameraRowsMemo.Valid = true;
+            std::memcpy(cameraRowsMemo.PrevView.data(), &prevFloats[0x5AU], 3U * 16U);
+            std::memcpy(cameraRowsMemo.CurView.data(), &curFloats[0x5AU], 3U * 16U);
+            cameraRowsMemo.HasDelta = hasDelta;
+            cameraRowsMemo.Delta = delta;
+            if (hasDelta) {
+                carry.Candidates.push_back({delta, static_cast<uint32_t>(c)});
             }
             continue;
         }
@@ -9728,14 +9756,29 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     const size_t total = carry.Candidates.size();
     const size_t step = std::max<size_t>(1U, (total + 47U) / 48U);
     size_t bestVotes = 0, best = 0, voters = 0;
-    for (size_t i = 0; i < total; i += step) {
-        ++voters;
-        size_t votes = 0;
-        for (size_t j = 0; j < total; j += step)
-            if (NearAffine(carry.Candidates[i].Delta, carry.Candidates[j].Delta)) ++votes;
-        if (votes > bestVotes) {
-            bestVotes = votes;
-            best = i;
+    if (total > 0U) {
+        bool unanimous = true;
+        const auto& firstDelta = carry.Candidates[0].Delta;
+        for (size_t i = 0; i < total; i += step) {
+            ++voters;
+            if (unanimous && i != 0U &&
+                std::memcmp(&carry.Candidates[i].Delta, &firstDelta, sizeof(VisualAffine)) != 0) {
+                unanimous = false;
+            }
+        }
+        if (unanimous) {
+            best = 0U;
+            bestVotes = voters;
+        } else {
+            for (size_t i = 0; i < total; i += step) {
+                size_t votes = 0;
+                for (size_t j = 0; j < total; j += step)
+                    if (NearAffine(carry.Candidates[i].Delta, carry.Candidates[j].Delta)) ++votes;
+                if (votes > bestVotes) {
+                    bestVotes = votes;
+                    best = i;
+                }
+            }
         }
     }
     gCarryVoteBest = bestVotes;
@@ -9824,7 +9867,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     // flames or smoke are new batches every step), not removed; inserted, the in-between picture showed both
     // steps' batches (doubled smoke and flames, laptop 2026-12-08). Only draws whose program has no unpaired
     // draw now are inserted.
-    std::vector<uint64_t> currentUnpairedPrograms;
+    auto& currentUnpairedPrograms = carry.CurrentUnpairedPrograms;
+    currentUnpairedPrograms.clear();
     for (size_t c = 0; c < current.Draws.size(); ++c) {
         if (!matching.PreviousByCurrent[c] &&
             current.Draws[c].State.Framebuffer.ColorPhysicalAddress == topInput) {
@@ -9837,7 +9881,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     // the NEWER step's contents (a shadow texture, a copy of the picture), so the inserted draw shows the wrong
     // thing: B48, sweep sw87rows, course 0x26's dark band on the grass and 0x51's puff drawn as a gray shape,
     // both in in-between pictures only. Such draws are not inserted.
-    std::vector<uint32_t> renderedTargets;
+    auto& renderedTargets = carry.RenderedTargets;
+    renderedTargets.clear();
     bool renderedTargetsBuilt = false;
     const auto samplesRenderedTarget = [&](const Sm3dlPicaVulkanDrawPlan& draw) {
         bool anyTexture = false;

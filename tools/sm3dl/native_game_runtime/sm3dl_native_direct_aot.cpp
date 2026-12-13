@@ -430,6 +430,8 @@ const Sm3dlRustAotDispatchEntryV1 *FindRustDispatchEntry(
   }
   const uint64_t second = set.Way[1].load(std::memory_order_relaxed);
   if (pc != 0U && static_cast<uint32_t>(second >> 32U) == pc) {
+    set.Way[1].store(first, std::memory_order_relaxed);
+    set.Way[0].store(second, std::memory_order_relaxed);
     const uint32_t index = static_cast<uint32_t>(second);
     return index != 0U ? &plugin->DispatchEntries[index - 1U] : nullptr;
   }
@@ -449,28 +451,22 @@ extern "C" const void *Sm3dlHostRustAotFindEntry(uint32_t pc) noexcept {
     return nullptr;
   }
   const Sm3dlRustAotDispatchEntryV1 *const entry = FindRustDispatchEntry(plugin, pc);
+  if (entry == nullptr) {
+    return nullptr;
+  }
   const void *executePtr =
-      entry != nullptr ? static_cast<const void *>(plugin->PluginBase + entry->ExecuteOffset)
-                       : nullptr;
-  if (pc != 0U && plugin->FastEntryCache != nullptr) {
-    uint32_t lo = 0U;
-    bool ok = true;
-    if (entry != nullptr) {
-      const intptr_t delta =
-          reinterpret_cast<intptr_t>(executePtr) -
-          reinterpret_cast<intptr_t>(plugin->FastEntryCache);
-      if (delta == 0 || (delta & 3) != 0 ||
-          delta < static_cast<intptr_t>(INT32_MIN) ||
-          delta > static_cast<intptr_t>(INT32_MAX)) {
-        ok = false;
-      } else {
-        lo = static_cast<uint32_t>(static_cast<int32_t>(delta));
-        if (entry->OwnerEntry != pc) {
-          lo |= 1U;
-        }
-      }
-    }
-    if (ok) {
+      static_cast<const void *>(plugin->PluginBase + entry->ExecuteOffset);
+  // Only cache direct function entries in FastEntryCache: inline indirect-call
+  // probes reject lo == 0 (external overrides) and (lo & 1) != 0 (mid-function
+  // resumes), so writing those would evict live virtual targets.
+  if (pc != 0U && entry->OwnerEntry == pc && plugin->FastEntryCache != nullptr) {
+    const intptr_t delta =
+        reinterpret_cast<intptr_t>(executePtr) -
+        reinterpret_cast<intptr_t>(plugin->FastEntryCache);
+    if (delta != 0 && (delta & 3) == 0 &&
+        delta >= static_cast<intptr_t>(INT32_MIN) &&
+        delta <= static_cast<intptr_t>(INT32_MAX)) {
+      const uint32_t lo = static_cast<uint32_t>(static_cast<int32_t>(delta));
       auto *fcache = static_cast<RustDispatchCacheSet *>(plugin->FastEntryCache);
       RustDispatchCacheSet &fset = fcache[
           ((pc ^ (pc >> 11U)) >> 2U) & ((1U << kRustDispatchCacheSetBits) - 1U)];
@@ -481,9 +477,6 @@ extern "C" const void *Sm3dlHostRustAotFindEntry(uint32_t pc) noexcept {
         fset.Way[0].store(packed, std::memory_order_relaxed);
       }
     }
-  }
-  if (entry == nullptr) {
-    return nullptr;
   }
   thread_local Sm3dlResolvedDispatchEntry tlsResolved{};
   tlsResolved.Pc = entry->Pc;
@@ -525,14 +518,16 @@ bool ExecuteRustAotPlugin(
     RustSampler().EnsureStarted(plugin);
     ++plugin->HelperCounts[15];
   }
-  const auto *initialEntry =
-      static_cast<const Sm3dlResolvedDispatchEntry *>(Sm3dlHostRustAotFindEntry(pc));
+  const Sm3dlRustAotDispatchEntryV1 *const initialEntry =
+      FindRustDispatchEntry(plugin, pc);
   if (initialEntry == nullptr) {
     return false;
   }
-  // Snapshot initialEntry on the stack before entering RunLoop so any
-  // recursive call to Sm3dlHostRustAotFindEntry cannot overwrite it.
-  const Sm3dlResolvedDispatchEntry entryCopy = *initialEntry;
+  const Sm3dlResolvedDispatchEntry entryCopy{
+      initialEntry->Pc,
+      initialEntry->OwnerEntry,
+      static_cast<const void *>(plugin->PluginBase + initialEntry->ExecuteOffset),
+  };
   const auto sampleStart = sampleProfile
                                ? std::chrono::steady_clock::now()
                                : std::chrono::steady_clock::time_point{};

@@ -22,6 +22,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -131,6 +132,30 @@ struct PicaTextureKey {
     constexpr bool operator==(const PicaTextureKey& other) const noexcept {
         if (ContentHash != other.ContentHash) {
             return false;
+        }
+        if (!std::is_constant_evaluated()) {
+            static_assert(offsetof(PicaTextureKey, PhysicalAddress) == 8U &&
+                          offsetof(PicaTextureKey, Height) == 14U &&
+                          offsetof(PicaTextureKey, Format) == 16U &&
+                          offsetof(PicaTextureKey, WrapT) == 19U &&
+                          offsetof(PicaTextureKey, LodBiasRaw) == 24U &&
+                          offsetof(PicaTextureKey, MaxMipLevel) == 27U);
+            uint64_t a1 = 0U, b1 = 0U;
+            uint32_t a2 = 0U, b2 = 0U, a3 = 0U, b3 = 0U;
+            std::memcpy(&a1, reinterpret_cast<const char*>(this) + 8U, 8U);
+            std::memcpy(&b1, reinterpret_cast<const char*>(&other) + 8U, 8U);
+            std::memcpy(&a2, reinterpret_cast<const char*>(this) + 16U, 4U);
+            std::memcpy(&b2, reinterpret_cast<const char*>(&other) + 16U, 4U);
+            std::memcpy(&a3, reinterpret_cast<const char*>(this) + 24U, 4U);
+            std::memcpy(&b3, reinterpret_cast<const char*>(&other) + 24U, 4U);
+            const uint64_t diff =
+                (a1 ^ b1) |
+                static_cast<uint64_t>((a2 ^ b2) | (a3 ^ b3)) |
+                static_cast<uint64_t>(
+                    (static_cast<uint32_t>(MinLinear) ^ static_cast<uint32_t>(other.MinLinear)) |
+                    (static_cast<uint32_t>(MagLinear) ^ static_cast<uint32_t>(other.MagLinear)) |
+                    (static_cast<uint32_t>(MipLinear) ^ static_cast<uint32_t>(other.MipLinear)));
+            return diff == 0U;
         }
         const uint32_t diff =
             (PhysicalAddress ^ other.PhysicalAddress) |

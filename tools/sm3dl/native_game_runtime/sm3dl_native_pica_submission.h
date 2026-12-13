@@ -1095,6 +1095,14 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     uint32_t mCertCooldownDraws = 0U;
     PendingRenderTargetStamp mPendingColorStamp{};
     PendingRenderTargetStamp mPendingDepthStamp{};
+    bool mLastBatchStampedFbValid = false;
+    uint32_t mLastBatchStampedColor = 0U;
+    uint32_t mLastBatchStampedDepth = 0U;
+    uint16_t mLastBatchStampedWidth = 0U;
+    uint16_t mLastBatchStampedHeight = 0U;
+    decltype(Sm3dlPicaFramebufferState::ColorFormat) mLastBatchStampedColorFormat{};
+    decltype(Sm3dlPicaFramebufferState::DepthFormat) mLastBatchStampedDepthFormat{};
+    size_t mLastBatchDrawCount = 0U;
     // The last generation computed for the color and depth target stamps, with
     // the global write certificate sampled before it (RenderTargetGenerationLocked).
     struct RenderTargetGenerationMemo {

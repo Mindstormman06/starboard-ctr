@@ -1428,6 +1428,10 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawPacket(
     // Construct the PICA packet directly from its source and either copy
     // the composer's already-decoded draw state or leave State uninitialized
     // until DecodeSm3dlPicaDrawState overwrites every field below.
+    if (mStagedDraws.empty() && mCommandListBatchDepth > 0U &&
+        mStagedDraws.capacity() < mLastBatchDrawCount) {
+        mStagedDraws.reserve(mLastBatchDrawCount);
+    }
     const Sm3dlPicaDecodedDrawState* predecoded =
         std::exchange(mNextDrawDecodedState, nullptr);
     if (predecoded != nullptr) {
@@ -1471,6 +1475,10 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawPacketSource(
                                  : RuntimeProfileClock::time_point{};
     // The packet is made from the frontend state right here: the same bytes
     // as the frontend's own packet copied in, one ~11 KiB copy less.
+    if (mStagedDraws.empty() && mCommandListBatchDepth > 0U &&
+        mStagedDraws.capacity() < mLastBatchDrawCount) {
+        mStagedDraws.reserve(mLastBatchDrawCount);
+    }
     const Sm3dlPicaDecodedDrawState* predecoded =
         std::exchange(mNextDrawDecodedState, nullptr);
     if (predecoded != nullptr) {
@@ -1526,6 +1534,10 @@ void Sm3dlNativePicaSubmissionQueue::MoveStagedDrawsToPendingLocked() {
     if (mStagedDraws.empty()) {
         return;
     }
+    const size_t stagedCount = std::min<size_t>(mStagedDraws.size(), 1024U);
+    if (stagedCount > mLastBatchDrawCount) {
+        mLastBatchDrawCount = stagedCount;
+    }
     if (mPendingDraws.empty()) {
         mPendingDraws.swap(mStagedDraws);
     } else {
@@ -1574,6 +1586,7 @@ Sm3dlNativePicaSubmissionQueue::RenderTargetGenerationLocked(
 }
 
 void Sm3dlNativePicaSubmissionQueue::FlushPendingRenderTargetStampsLocked() {
+    mLastBatchStampedFbValid = false;
     if (mPendingColorStamp.Entry != nullptr) {
         mPendingColorStamp.Entry->Generation = RenderTargetGenerationLocked(
             mPendingColorStamp.Address, mPendingColorStamp.ByteCount,
@@ -1932,42 +1945,61 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawLocked(
         mLastKnownColorRenderTarget = colorTarget;
     }
     const auto& framebuffer = submission.State.Framebuffer;
-    const size_t pixels = size_t{framebuffer.Width} * framebuffer.Height;
     const bool batchStamps = mCommandListBatchDepth > 0U;
-    const auto stampTarget = [&](uint32_t address, uint32_t bytesPerPixel,
-                                 CachedRenderTargetStamp& cachedStamp,
-                                 PendingRenderTargetStamp& pendingStamp,
-                                 RenderTargetGenerationMemo& memo) {
-        if (address == 0U || pixels == 0U || bytesPerPixel == 0U) return;
-        const size_t byteCount = pixels * bytesPerPixel;
-        RenderTargetStamp* entry = nullptr;
-        if (cachedStamp.Entry != nullptr && cachedStamp.Address == address) {
-            entry = cachedStamp.Entry;
-        } else {
-            entry = &mRenderTargetStamps[address];
-            cachedStamp = {address, entry};
-        }
-        if (batchStamps) {
-            if (pendingStamp.Entry != nullptr &&
-                (pendingStamp.Address != address ||
-                 pendingStamp.ByteCount != byteCount)) {
-                pendingStamp.Entry->Generation = RenderTargetGenerationLocked(
-                    pendingStamp.Address, pendingStamp.ByteCount, memo);
+    if (batchStamps && mLastBatchStampedFbValid &&
+        mLastBatchStampedColor == colorTarget &&
+        mLastBatchStampedDepth == framebuffer.DepthPhysicalAddress &&
+        mLastBatchStampedWidth == framebuffer.Width &&
+        mLastBatchStampedHeight == framebuffer.Height &&
+        mLastBatchStampedColorFormat == framebuffer.ColorFormat &&
+        mLastBatchStampedDepthFormat == framebuffer.DepthFormat) [[likely]] {
+        // Pending batch render-target stamps already cover this framebuffer.
+    } else {
+        const size_t pixels = size_t{framebuffer.Width} * framebuffer.Height;
+        const auto stampTarget = [&](uint32_t address, uint32_t bytesPerPixel,
+                                     CachedRenderTargetStamp& cachedStamp,
+                                     PendingRenderTargetStamp& pendingStamp,
+                                     RenderTargetGenerationMemo& memo) {
+            if (address == 0U || pixels == 0U || bytesPerPixel == 0U) return;
+            const size_t byteCount = pixels * bytesPerPixel;
+            RenderTargetStamp* entry = nullptr;
+            if (cachedStamp.Entry != nullptr && cachedStamp.Address == address) {
+                entry = cachedStamp.Entry;
+            } else {
+                entry = &mRenderTargetStamps[address];
+                cachedStamp = {address, entry};
             }
-            entry->ByteCount = byteCount;
-            entry->Width = framebuffer.Width;
-            entry->BytesPerPixel = bytesPerPixel;
-            pendingStamp = {address, byteCount, entry};
-            return;
+            if (batchStamps) {
+                if (pendingStamp.Entry != nullptr &&
+                    (pendingStamp.Address != address ||
+                     pendingStamp.ByteCount != byteCount)) {
+                    pendingStamp.Entry->Generation = RenderTargetGenerationLocked(
+                        pendingStamp.Address, pendingStamp.ByteCount, memo);
+                }
+                entry->ByteCount = byteCount;
+                entry->Width = framebuffer.Width;
+                entry->BytesPerPixel = bytesPerPixel;
+                pendingStamp = {address, byteCount, entry};
+                return;
+            }
+            *entry = {byteCount, RenderTargetGenerationLocked(address, byteCount, memo),
+                      framebuffer.Width, bytesPerPixel};
+        };
+        stampTarget(colorTarget, Fast::Renderer3ds::PicaColorFormatBytes(framebuffer.ColorFormat),
+                    mLastColorStamp, mPendingColorStamp, mColorGenerationMemo);
+        stampTarget(framebuffer.DepthPhysicalAddress,
+                    Fast::Renderer3ds::PicaDepthFormatBytes(framebuffer.DepthFormat),
+                    mLastDepthStamp, mPendingDepthStamp, mDepthGenerationMemo);
+        mLastBatchStampedFbValid = batchStamps;
+        if (batchStamps) {
+            mLastBatchStampedColor = colorTarget;
+            mLastBatchStampedDepth = framebuffer.DepthPhysicalAddress;
+            mLastBatchStampedWidth = framebuffer.Width;
+            mLastBatchStampedHeight = framebuffer.Height;
+            mLastBatchStampedColorFormat = framebuffer.ColorFormat;
+            mLastBatchStampedDepthFormat = framebuffer.DepthFormat;
         }
-        *entry = {byteCount, RenderTargetGenerationLocked(address, byteCount, memo),
-                  framebuffer.Width, bytesPerPixel};
-    };
-    stampTarget(colorTarget, Fast::Renderer3ds::PicaColorFormatBytes(framebuffer.ColorFormat),
-                mLastColorStamp, mPendingColorStamp, mColorGenerationMemo);
-    stampTarget(framebuffer.DepthPhysicalAddress,
-                Fast::Renderer3ds::PicaDepthFormatBytes(framebuffer.DepthFormat),
-                mLastDepthStamp, mPendingDepthStamp, mDepthGenerationMemo);
+    }
     if (!mRestoredDisplayTransfersAwaitingTarget.empty()) [[unlikely]] {
         std::lock_guard pendingGuard(mPendingMutex);
         bool pushedAny = false;
@@ -2835,6 +2867,8 @@ bool Sm3dlNativePicaSubmissionQueue::RestoreState(
         mLastDepthStamp = {};
         mPendingColorStamp = {};
         mPendingDepthStamp = {};
+        mLastBatchStampedFbValid = false;
+        mLastBatchDrawCount = 0U;
         mColorGenerationMemo = {};
         mDepthGenerationMemo = {};
         mCommandListBatchDepth = 0U;
