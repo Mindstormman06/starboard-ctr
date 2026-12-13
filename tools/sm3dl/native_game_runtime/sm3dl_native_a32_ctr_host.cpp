@@ -73,6 +73,7 @@ const char* CtrSvcName(uint32_t immediate) {
 // in Azahar; an unmapped address gets the free gap it lies in.
 constexpr uint32_t kCtrMemoryFree = 0U;
 constexpr uint32_t kCtrMemoryIo = 2U;
+constexpr uint32_t kCtrMemoryStatic = 3U;
 constexpr uint32_t kCtrMemoryCode = 4U;
 constexpr uint32_t kCtrMemoryPrivate = 5U;
 constexpr uint32_t kCtrMemoryShared = 6U;
@@ -100,7 +101,11 @@ std::pair<uint32_t, uint32_t> CtrMemoryKind(const NativeA32MemoryRegionInfo& reg
     } else if (name.starts_with("shared_memory:") || name == "ctr_config_memory" ||
                name == "ctr_shared_page") {
         state = kCtrMemoryShared;
-    } else if (name == "ctr_vram" || name == "ctr_dsp_ram") {
+    } else if (name == "ctr_vram") {
+        // The exheader maps VRAM read-only with bit 20 of its end descriptor
+        // set (every title checked), which Azahar maps as Static and read-only.
+        return {1U, kCtrMemoryStatic};
+    } else if (name == "ctr_dsp_ram") {
         state = kCtrMemoryIo;
     }
     return {permissions, state};

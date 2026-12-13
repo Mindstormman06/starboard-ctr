@@ -1389,7 +1389,8 @@ void TestQueryMemory() {
     NativeA32Process process(registry, host);
     std::string error;
     const bool mapped = process.MapRegion({"rodata", 0x00101000, 0x1000, false, false, {}}, &error) &&
-                        process.MapRegion({"data_bss", 0x00102000, 0x1000, true, false, {}}, &error);
+                        process.MapRegion({"data_bss", 0x00102000, 0x1000, true, false, {}}, &error) &&
+                        process.MapRegion({"ctr_vram", 0x1F000000, 0x2000, true, false, {}}, &error);
     Require(mapped, "cannot map rodata and data: " + error);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1406,13 +1407,14 @@ void TestQueryMemory() {
     struct Expected {
         uint32_t Address, Base, Size, Permissions, State;
     };
-    const std::array<Expected, 7> cases{{
+    const std::array<Expected, 8> cases{{
         {0x00100800U, 0x00100000U, 0x1000U, 5U, 4U},           // text: code, read and execute
         {0x00101000U, 0x00101000U, 0x1000U, 1U, 4U},           // rodata: code, read
         {0x00102FFCU, 0x00102000U, 0x1000U, 3U, 5U},           // data: private
         {0x08000800U, 0x08000000U, 0x3000U, 3U, 5U},           // two heap commits, one block,
         {0x08002ABCU, 0x08000000U, 0x3000U, 3U, 5U},           // from either of them
         {0x0FF12000U, 0x0FF10000U, 0x4000U, 3U, 11U},          // the primary stack: locked
+        {0x1F001000U, 0x1F000000U, 0x2000U, 1U, 3U},           // VRAM: static, read only
         {0x0E000000U, 0x08003000U, 0x0FF00000U - 0x08003000U, 0U, 0U},  // free, up to the stacks
     }};
     for (const auto& expected : cases) {
