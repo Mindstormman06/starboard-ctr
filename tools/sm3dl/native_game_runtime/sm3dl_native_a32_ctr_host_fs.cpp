@@ -15,9 +15,9 @@ namespace Sm3dlNativeGame {
 
 namespace {
 
-// gamecoin.dat padrão do extdata compartilhado 0xF000000B, como o PTM do
-// Azahar (default_game_coin): magic 0x4F00, 42 Play Coins, 0 moedas no dia,
-// passos 0/0, data 2014-12-29. 0x14 bytes, little-endian.
+// Default gamecoin.dat of the shared extdata 0xF000000B, as Azahar's PTM
+// (default_game_coin): magic 0x4F00, 42 Play Coins, 0 coins on the day,
+// steps 0/0, date 2014-12-29. 0x14 bytes, little-endian.
 constexpr uint16_t kDefaultPlayCoins = 42U;
 
 bool CreateDefaultPlayCoinsExtData(const std::filesystem::path& directory) {
@@ -30,19 +30,19 @@ bool CreateDefaultPlayCoinsExtData(const std::filesystem::path& directory) {
             data[offset + index] = static_cast<uint8_t>(value >> (8U * index));
     };
     put(0x00, 0x4F00U, 4);           // magic
-    put(0x04, kDefaultPlayCoins, 2); // total de moedas
-    put(0x06, 0U, 2);                // moedas obtidas na data abaixo
-    put(0x08, 0U, 4);                // passos quando ganhou a última moeda
-    put(0x0C, 0U, 4);                // passos do dia da última moeda
-    put(0x10, 2014U, 2);             // ano
-    data[0x12] = 12U;                // mês
-    data[0x13] = 29U;                // dia
+    put(0x04, kDefaultPlayCoins, 2); // total coins
+    put(0x06, 0U, 2);                // coins obtained on the date below
+    put(0x08, 0U, 4);                // steps when the last coin was earned
+    put(0x0C, 0U, 4);                // steps on the day of the last coin
+    put(0x10, 2014U, 2);             // year
+    data[0x12] = 12U;                // month
+    data[0x13] = 29U;                // day
     std::ofstream output(directory / "gamecoin.dat", std::ios::binary | std::ios::trunc);
     output.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
     return static_cast<bool>(output);
 }
 
-// Path binário de ExtSaveData/SharedExtSaveData: u32 mídia, u32 id baixo, u32 id alto.
+// Binary path of ExtSaveData/SharedExtSaveData: u32 media, u32 low id, u32 high id.
 bool ReadExtDataLowPath(NativeA32Memory& memory, uint32_t type, uint32_t size, uint32_t address,
                         uint32_t* media, uint32_t* low, uint32_t* high) {
     return type == 2U && size == 12U && memory.Read32(address, media) &&
@@ -55,9 +55,9 @@ CtrSaveJournal* NativeA32CtrHostServices::SaveJournal() {
     if (mConfig.Filesystem != nullptr || mConfig.SaveDataDirectory.empty()) return nullptr;
     if (!mSaveJournal) {
         mSaveJournal = std::make_shared<CtrSaveJournal>(mConfig.SaveDataDirectory);
-        // Primeiro acesso ao save da execução (OpenArchive, OpenFile, E/S,
-        // GetFormatInfo, restore de savestate): termina troca interrompida
-        // antes de qualquer leitura.
+        // First access to the save in this run (OpenArchive, OpenFile, I/O,
+        // GetFormatInfo, savestate restore): finishes an interrupted swap
+        // before any read.
         mSaveJournal->RecoverOnce();
     }
     return mSaveJournal.get();
@@ -186,12 +186,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
     const bool exefs = *sessionType == kExeFsSectionFileType;
     const bool romfs = *sessionType == "client_session:file:romfs" ||
                        *sessionType == kCtrSystemArchiveFileType || exefs;
-    // Arquivo do save no backend de pasta (NRO do Switch e PC): a E/S passa
-    // pelo diário (sm3dl_native_a32_ctr_save_safety.h). A primeira escrita
-    // copia o arquivo para <nome>.sm3dl-tmp, que recebe as escritas e as
-    // leituras. Confirma o Flush/Close do último handle que escreveu, ou o
-    // ControlArchive; handle só de leitura não confirma; escrita que falha
-    // impede a confirmação. Extdata fica direto.
+    // Save file in the folder backend (Switch NRO and PC): the I/O goes
+    // through the journal (sm3dl_native_a32_ctr_save_safety.h). The first
+    // write copies the file to <name>.sm3dl-tmp, which receives the writes and
+    // the reads. The Flush/Close of the last handle that wrote commits, or
+    // ControlArchive; a read-only handle does not commit; a failed write
+    // prevents the commit. Extdata is written directly.
     CtrSaveJournal* journal = !romfs && !file.FileBackend && *sessionType == "client_session:file:savedata"
                                   ? SaveJournal() : nullptr;
     if (journal != nullptr && !journal->Covers(file.FilePath)) journal = nullptr;
@@ -299,8 +299,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
                                      : !memory.IsWritable(address, length)))) {
             return fail(kInvalidBufferDescriptor, "invalid-mapped-buffer", offset, length);
         }
-        // Azahar ExeFSSectionFile: a seção é lida inteira, de uma vez, do
-        // offset 0; escrita é UnsupportedOpenFlags.
+        // Azahar ExeFSSectionFile: the section is read whole, in one go, from
+        // offset 0; a write is UnsupportedOpenFlags.
         if (exefs && (writing || offset != 0U)) {
             return fail(kFsUnsupportedOpenFlags, writing ? "exefs-write" : "exefs-offset",
                         offset, length);
@@ -431,7 +431,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
     }
     if (event.Detail == kFileFlushRequest) {
         // RootedFilesystemBackendV1::Write flushes before returning success.
-        // Backend de pasta: confirma a transação do save (troca atômica).
+        // Folder backend: commits the save transaction (atomic swap).
         if (journal != nullptr && !journal->Flush(file.FilePath, file.SaveJournalWriter))
             return fail(kFsBackendFailure, "save-commit-failed");
         return reply(kFileFlushResponse, "Flush");
@@ -449,12 +449,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
     return fail(kFsNotImplemented, "unsupported-file-command");
 }
 
-// OpenFileDirectly(archive NCCH 0x2345678A): path do archive = {title id u64,
-// mídia u32, reservado u32}; path do arquivo = 20 bytes {tipo de abertura,
-// índice do conteúdo, tipo do path, nome ExeFS[8]}, todo zero = RomFS do
-// conteúdo 0. Só os system data archives com substituto embutido existem; os
-// outros títulos (ou ExeFS) respondem "não encontrado", como o Azahar sem
-// NAND.
+// OpenFileDirectly(archive NCCH 0x2345678A): archive path = {title id u64,
+// media u32, reserved u32}; file path = 20 bytes {open type, content index,
+// path type, ExeFS name[8]}, all zero = RomFS of content 0. Only the system
+// data archives with a built-in replacement exist; the other titles (or
+// ExeFS) answer "not found", as Azahar without NAND.
 NativeA32HostResult NativeA32CtrHostServices::OpenCtrSystemArchiveRomFs(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     uint32_t commandBuffer, const std::optional<std::string>& sessionType,
@@ -551,7 +550,7 @@ std::optional<std::vector<uint8_t>> ReadCtrExeFsSection(const std::filesystem::p
 NativeA32HostResult NativeA32CtrHostServices::OpenSelfNcchFile(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory, uint32_t commandBuffer,
     NativeA32CtrSvcEvent event, uint32_t pathType, uint32_t pathSize, uint32_t pathAddress) {
-    // Resposta de FS:OpenFile; erro do Azahar devolve handle nulo.
+    // FS:OpenFile reply; an Azahar error returns a null handle.
     const auto reply = [&](uint32_t result, uint32_t handle,
                            const std::string& name) -> NativeA32HostResult {
         if (!memory.Write32(commandBuffer, kFsOpenFileResponse) ||
@@ -576,14 +575,14 @@ NativeA32HostResult NativeA32CtrHostServices::OpenSelfNcchFile(
     uint32_t type = 0;
     std::memcpy(&type, path.data(), sizeof(type));
     switch (type) {
-    case 0U: { // RomFS do título
+    case 0U: { // title RomFS
         const uint32_t handle = OpenTitleRomFsFile();
         return handle != 0U ? reply(kResultSuccess, handle, "RomFS")
                             : reply(kFsRomFsNotFound, 0U, "RomFS:NotFound");
     }
-    case 1U: // .code: o Azahar recusa (só pelo archive 0x2345678E).
+    case 1U: // .code: Azahar refuses (only through archive 0x2345678E).
         return reply(kFsCommandNotAllowed, 0U, "Code:NotAllowed");
-    case 5U: // RomFS do update: o host não tem update instalado.
+    case 5U: // update RomFS: the host has no update installed.
         return reply(kFsRomFsNotFound, 0U, "UpdateRomFS:NotFound");
     case 2U: { // ExeFS
         const auto end = std::find(path.begin() + 4, path.end(), uint8_t{0});
@@ -641,8 +640,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             return {NativeA32HostAction::Resume};
         }
     }
-    // Só respondem sucesso, como no Azahar (fs_user.cpp); o MK7 chama os dois
-    // no boot e cai no err:f se falharem.
+    // They only answer success, as in Azahar (fs_user.cpp); MK7 calls both at
+    // boot and ends up in err:f if they fail.
     if (event.Detail == kFsInitializeWithSdkVersionRequest) {
         uint32_t descriptor = 0;
         if (memory.Read32(commandBuffer + 8U, &descriptor) &&
@@ -826,9 +825,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                     success = mConfig.Filesystem->RemoveFile(relative->generic_string(), &removed);
                 } else if (archive->Id == kFsSaveDataArchiveId ||
                            IsCtrExtDataArchiveId(archive->Id)) {
-                    // Contenção lexical: com raiz "sdmc:/..." canonical e
-                    // weakly_canonical concatenam o cwd no devkitA64 e o
-                    // Erase file respondia CommandNotAllowed no Switch.
+                    // Lexical containment: with a "sdmc:/..." root, canonical
+                    // and weakly_canonical prepend the cwd on devkitA64 and
+                    // the file erase answered CommandNotAllowed on the Switch.
                     std::error_code error;
                     const auto target = archive->Root / *relative;
                     if (CtrArchivePathContained(archive->Root, *relative)) {
@@ -839,7 +838,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                             success = true;
                         } else if (!error && std::filesystem::is_regular_file(status) &&
                                    (journal == nullptr || journal->PrepareDelete(target))) {
-                            // O apagado fica em <save>-backups (PrepareDelete).
+                            // The deleted file is kept in <save>-backups (PrepareDelete).
                             removed = std::filesystem::remove(target, error);
                             success = !error;
                         }
@@ -1035,9 +1034,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                     }
                 } else {
                     const auto filePath = archive->Root / *relativePath;
-                    // Diário antes de olhar o disco: recupera troca
-                    // interrompida e enxerga o .sm3dl-new que ainda não
-                    // entrou (nunca recria o arquivo vazio por cima dele).
+                    // Journal before looking at the disk: recovers an
+                    // interrupted swap and sees the .sm3dl-new that is not
+                    // in place yet (never recreates the empty file over it).
                     auto* journal = archive->Id == kFsSaveDataArchiveId ? SaveJournal() : nullptr;
                     if (journal != nullptr && !journal->Covers(filePath)) journal = nullptr;
                     const auto diskPath = journal != nullptr ? journal->ActivePath(filePath) : filePath;
@@ -1112,9 +1111,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             (descriptor & 0x3FFU) == 2U &&
             (descriptor >> 14U) == pathSize &&
             memory.IsMapped(pathAddress, pathSize);
-        // ExtSaveData / SharedExtSaveData: só no backend de pasta, uma pasta
-        // por (mídia, id). O 0xF000000B (Play Coins) nasce com o gamecoin.dat
-        // padrão, como o PTM faz no console/Azahar.
+        // ExtSaveData / SharedExtSaveData: only in the folder backend, one
+        // folder per (media, id). 0xF000000B (Play Coins) starts with the
+        // default gamecoin.dat, as PTM does on the console/Azahar.
         if (validStaticBuffer && IsCtrExtDataArchiveId(archiveId)) {
             const bool shared = archiveId == kFsSharedExtSaveDataArchiveId;
             event.Name += shared ? ":OpenArchive:SharedExtSaveData:" : ":OpenArchive:ExtSaveData:";
@@ -1171,8 +1170,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 std::filesystem::create_directories(
                     mConfig.SaveDataDirectory, directoryError);
                 openedSaveRoot = !directoryError;
-                // Primeira abertura da execução: termina troca interrompida e
-                // tira de dentro do save a escrita que não foi confirmada.
+                // First open in this run: finishes an interrupted swap and
+                // moves the uncommitted write out of the save.
                 if (openedSaveRoot) {
                     auto* journal = SaveJournal();
                     journal->RecoverOnce();
@@ -1204,7 +1203,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             return FailFsRequest(state, memory, commandBuffer, sessionType, event,
                                  kFsBackendFailure, "save-root-open-failed");
         }
-        // SelfNCCH: o Azahar ignora o caminho (ArchiveFactory_SelfNCCH::Open).
+        // SelfNCCH: Azahar ignores the path (ArchiveFactory_SelfNCCH::Open).
         if (validStaticBuffer && archiveId == kFsSelfNcchArchiveId) {
             const uint64_t archiveHandle = mNextArchiveHandle++;
             mArchives.push_back({archiveHandle, archiveId, {}});
@@ -1264,8 +1263,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             uint32_t result = archive == mArchives.end()
                                   ? kFsInvalidArchiveHandle
                                   : kResultSuccess;
-            // ControlArchive no save (o SM3DL chama ao salvar): confirma as
-            // escritas pendentes do diário.
+            // ControlArchive on the save (SM3DL calls it when saving): commits
+            // the journal's pending writes.
             if (archive != mArchives.end() && archive->Id == kFsSaveDataArchiveId) {
                 if (auto* journal = SaveJournal(); journal != nullptr && !journal->CommitAll())
                     result = kFsBackendFailure;
@@ -1325,9 +1324,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             }
         }
     }
-    // GetFormatInfo de ExtSaveData/SharedExtSaveData (backend de pasta): o
-    // layout pedido no CreateExtSaveData fica em <pasta>.format; extdata sem
-    // esse arquivo (ex.: Play Coins criado pelo host) responde zeros.
+    // GetFormatInfo of ExtSaveData/SharedExtSaveData (folder backend): the
+    // layout requested in CreateExtSaveData is kept in <folder>.format;
+    // extdata without that file (e.g. Play Coins created by the host) answers
+    // zeros.
     if (event.Detail == kFsGetFormatInfoRequest && sessionType == "client_session:fs:USER") {
         uint32_t archiveId = 0, pathType = 0, pathSize = 0, descriptor = 0, pathAddress = 0;
         uint32_t media = 0, low = 0, high = 0;
@@ -1366,8 +1366,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             }
         }
     }
-    // CreateExtSaveData (backend de pasta): ExtSaveDataInfo (u8 mídia, u8, u16,
-    // u64 id, u32), dirs, arquivos, u64 limite, tamanho do ícone + buffer mapeado.
+    // CreateExtSaveData (folder backend): ExtSaveDataInfo (u8 media, u8, u16,
+    // u64 id, u32), dirs, files, u64 limit, icon size + mapped buffer.
     if (event.Detail == kFsCreateExtSaveDataRequest && sessionType == "client_session:fs:USER") {
         std::array<uint32_t, 12> words{};
         bool readable = true;
@@ -1449,23 +1449,23 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             }
         }
     }
-    // GetFormatInfo / FormatSaveData do save do próprio título (Super Mario
-    // 3D Land pergunta se o save está formatado antes de abri-lo e formata
-    // na primeira vez). O formato fica em <save>.format, ao lado da pasta
-    // (CtrSaveFormatPath: sem barra final, nunca dentro do save). O NRO do
-    // Switch usa este mesmo backend de pasta sobre o sdmc.
-    // Diferente do Azahar, de propósito: save legado (pasta com arquivos e
-    // sem .format, como o do Zelda no Switch ou um save importado) responde
-    // um formato sintetizado em vez de NotFormatted, para o jogo nunca ser
-    // levado a formatar; e FormatSaveData move a pasta para
-    // <save>-backups/format-<data> em vez de apagar.
+    // GetFormatInfo / FormatSaveData of the title's own save (Super Mario
+    // 3D Land asks whether the save is formatted before opening it and
+    // formats it the first time). The format is kept in <save>.format, next to
+    // the folder (CtrSaveFormatPath: no trailing slash, never inside the
+    // save). The Switch NRO uses this same folder backend on the sdmc.
+    // Different from Azahar on purpose: a legacy save (folder with files and
+    // without .format, like the Zelda one on the Switch or an imported save)
+    // answers a synthesized format instead of NotFormatted, so the game is
+    // never led to format; and FormatSaveData moves the folder to
+    // <save>-backups/format-<date> instead of deleting it.
     if ((event.Detail == kFsGetFormatInfoRequest ||
          event.Detail == kFsFormatSaveDataRequest) &&
         sessionType == "client_session:fs:USER" && mConfig.Filesystem == nullptr &&
         !mConfig.SaveDataDirectory.empty()) {
         const bool format = event.Detail == kFsFormatSaveDataRequest;
         uint32_t archiveId = 0, pathType = 0, pathSize = 0;
-        std::array<uint32_t, 6> values{};  // tamanho do bloco, dirs, arquivos, buckets x2, duplicado
+        std::array<uint32_t, 6> values{};  // block size, dirs, files, buckets x2, duplicate
         bool readable = memory.Read32(commandBuffer + 4U, &archiveId) &&
                         memory.Read32(commandBuffer + 8U, &pathType) &&
                         memory.Read32(commandBuffer + 12U, &pathSize);
@@ -1476,12 +1476,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             const std::filesystem::path formatPath = CtrSaveFormatPath(mConfig.SaveDataDirectory);
             auto* journal = SaveJournal();
             uint32_t result = kResultSuccess;
-            std::array<uint32_t, 4> info{};  // tamanho total, dirs, arquivos, duplicado
+            std::array<uint32_t, 4> info{};  // total size, dirs, files, duplicate
             std::error_code error;
             if (format) {
                 info = {values[0] * 512U, values[1], values[2], values[5] & 0xFFU};
                 if (!journal->MoveSaveAsideForFormat()) {
-                    result = kFsBackendFailure;  // sem cópia segura, não formata
+                    result = kFsBackendFailure;  // no safe copy, does not format
                 } else {
                     std::filesystem::create_directories(mConfig.SaveDataDirectory, error);
                     std::ofstream output(formatPath, std::ios::trunc);

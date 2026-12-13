@@ -236,10 +236,10 @@ struct NativeA32CtrHostConfig {
     const Sm3dlPicaCompositionDomain* PicaCompositionDomain = nullptr;
     Sm3dlPicaCommandListCompositionProvider* PicaCompositionProvider = nullptr;
     std::filesystem::path SaveDataDirectory;
-    // Seções do ExeFS do próprio título (icon, banner, logo) servidas pelo
-    // archive SelfNCCH (id 3, caminho binário tipo 2): <ExeFsDirectory>/<nome>,
-    // extraídas por tools/ctr/ncch_extract.py. Vazio ou arquivo ausente = seção
-    // inexistente (0xC8804637, como o Azahar sem a seção).
+    // ExeFS sections of the title itself (icon, banner, logo) served by the
+    // SelfNCCH archive (id 3, binary path type 2): <ExeFsDirectory>/<name>,
+    // extracted by tools/ctr/ncch_extract.py. Empty or missing file = section
+    // does not exist (0xC8804637, as Azahar without the section).
     std::filesystem::path ExeFsDirectory;
     bool HeadphonesConnected = false;
     uint8_t SoundOutputMode = 1;
@@ -252,8 +252,8 @@ struct NativeA32CtrHostConfig {
     float GyroscopeRawToDpsCoefficient = 14.375F;
     bool DetailedSvcDiagnostics = false;
     bool ProfileRuntime = false;
-    // Contagem de IPC por nome sem o resto do perfil de runtime (despejo
-    // SM3DL_GUEST_STATE_DUMP, sm3dl_native_a32_guest_state_dump.h).
+    // IPC count per name without the rest of the runtime profile (the
+    // SM3DL_GUEST_STATE_DUMP dump, sm3dl_native_a32_guest_state_dump.h).
     bool CollectIpcNameCounts = false;
     std::array<int16_t, 9> GyroscopeCalibration{
         0, 6700, -6700, 0, 6700, -6700, 0, 6700, -6700,
@@ -329,16 +329,16 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
 
     const std::vector<NativeA32CtrSvcEvent>& SvcEvents() const;
     const std::map<std::string, uint64_t>& IpcNameCounts() const noexcept;
-    // Endereço onde o guest mapeou a memória compartilhada do GSP (fila de
-    // comandos GX em +0x800, interrupções em +0x000); vazio antes do mapa.
+    // Address where the guest mapped the GSP shared memory (GX command queue
+    // at +0x800, interrupts at +0x000); empty before the mapping.
     std::optional<uint32_t> GspSharedMemoryAddress() const noexcept;
     bool CollectsIpcNameCounts() const noexcept {
         return mConfig.ProfileRuntime || mConfig.CollectIpcNameCounts;
     }
     uint64_t SvcEventCount() const noexcept;
     void AdvanceSystemTicks(uint64_t ticks);
-    // Próximo tick em que o host acorda algo: SleepThread, timer do kernel
-    // (CreateTimer/SetTimer) ou prazo de WaitSynchronization com timeout.
+    // Next tick at which the host wakes something: SleepThread, kernel timer
+    // (CreateTimer/SetTimer) or a WaitSynchronization deadline with timeout.
     std::optional<uint64_t> NextSleepWakeTick() const;
     size_t PendingSleepCount() const;
     uint32_t TakePendingDspAudioFrames();
@@ -398,18 +398,18 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         uint32_t commandBuffer, const std::optional<std::string>& sessionType,
         NativeA32CtrSvcEvent event, uint32_t result, std::string_view reason,
         uint64_t offset = 0U, uint64_t length = 0U);
-    // fs:USER OpenFileDirectly do archive NCCH 0x2345678A: RomFS dos system
-    // data archives substitutos (sm3dl_native_a32_ctr_system_archives.h).
-    // words = as 12 palavras do pedido após o cabeçalho.
+    // fs:USER OpenFileDirectly of the NCCH archive 0x2345678A: RomFS of the
+    // replacement system data archives (sm3dl_native_a32_ctr_system_archives.h).
+    // words = the 12 request words after the header.
     NativeA32HostResult OpenCtrSystemArchiveRomFs(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, const std::optional<std::string>& sessionType,
         NativeA32CtrSvcEvent event, const std::array<uint32_t, 12>& words);
-    // Sessão de arquivo da RomFS do título (OpenFileDirectly e SelfNCCH tipo 0).
-    // 0 = RomFS indisponível ou falha do backend.
+    // File session of the title's RomFS (OpenFileDirectly and SelfNCCH type 0).
+    // 0 = RomFS unavailable or backend failure.
     uint32_t OpenTitleRomFsFile();
-    // FS:OpenFile num archive SelfNCCH (id 3), como o Azahar
-    // (file_sys/archive_selfncch.cpp): caminho binário {u32 tipo, char[8]}.
+    // FS:OpenFile in a SelfNCCH archive (id 3), as in Azahar
+    // (file_sys/archive_selfncch.cpp): binary path {u32 type, char[8]}.
     NativeA32HostResult OpenSelfNcchFile(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event, uint32_t pathType,
@@ -430,15 +430,15 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         // FSFILE SetPriority/GetPriority: kept, has no effect on the host.
         uint32_t FilePriority = 0;
         bool FileClosed = false;
-        // Arquivo do save no backend de pasta: identificador deste handle
-        // como escritor no diário (CtrSaveJournal; 0 = ainda não escreveu).
+        // Save file in the folder backend: identifier of this handle as a
+        // writer in the journal (CtrSaveJournal; 0 = has not written yet).
         uint64_t SaveJournalWriter = 0;
         std::shared_ptr<NativeA32CtrFile> FileBackend;
         std::shared_ptr<RomFsBackingFile> RomFsBacking;
         std::optional<uint32_t> MappedAddress;
-        // semaphore:guest (CreateSemaphore): contagem máxima.
+        // semaphore:guest (CreateSemaphore): maximum count.
         int64_t MaximumCount = 0;
-        // timer:guest (CreateTimer/SetTimer): AvailableCount é o sinal,
+        // timer:guest (CreateTimer/SetTimer): AvailableCount is the signal,
         // ResetType 0 = one-shot, 1 = sticky, 2 = pulse.
         bool TimerArmed = false;
         uint64_t TimerNextTick = 0;
@@ -450,8 +450,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         std::shared_ptr<KernelObject> Object;
     };
 
-    // Parâmetro APT pendente para a aplicação (o Wakeup inicial segue em
-    // mAptWakeupPending) e o slot de applet de biblioteca em HLE.
+    // Pending APT parameter for the application (the initial Wakeup stays in
+    // mAptWakeupPending) and the HLE library applet slot.
     struct AptParameter {
         uint32_t Sender = 0;
         uint32_t Destination = 0;
@@ -483,9 +483,9 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         NativeA32Process* Process = nullptr;
         uint32_t ThreadId = 0;
         bool WaitAll = false;
-        // WaitSynchronization1 devolve só r0 (sem índice em r1).
+        // WaitSynchronization1 returns only r0 (no index in r1).
         bool SingleObject = false;
-        // Prazo do timeout (KernelWaitTimeouts); ausente = espera infinita.
+        // Timeout deadline (KernelWaitTimeouts); absent = infinite wait.
         std::optional<uint64_t> DeadlineTick;
     };
 
@@ -526,10 +526,10 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     void AcquireKernelObject(KernelObject& object, uint32_t threadId);
     void WakeSynchronizationWaiters();
     void WakeSleepWaiters();
-    // Timers do kernel vencidos até mSystemTicks: sinaliza, acorda e rearma.
+    // Kernel timers expired by mSystemTicks: signals, wakes and re-arms.
     void FireKernelTimers();
     void SignalKernelTimer(KernelObject& timer);
-    // Esperas com prazo vencido voltam com 0x09401BFE (timeout).
+    // Waits with an expired deadline return 0x09401BFE (timeout).
     void ExpireSynchronizationTimeouts();
     NativeA32HostResult HandleWaitSynchronization(
         uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
@@ -538,7 +538,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     NativeA32HostResult HandleKernelSyncObjectSvc(
         uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
         NativeA32HostContext& context, NativeA32CtrSvcEvent event);
-    // Serviço desconhecido (StubUnknownServices): registra e responde sucesso.
+    // Unknown service (StubUnknownServices): logs and replies with success.
     NativeA32HostResult HandleStubServiceRequest(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::string& sessionType, uint32_t commandBuffer,
@@ -625,8 +625,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
-    // Applet de biblioteca e parâmetros genéricos do APT; nullopt = comando
-    // que não é desta parte (segue no HandleAptRequest).
+    // Library applet and generic APT parameters; nullopt = a command that is
+    // not handled here (continues in HandleAptRequest).
     std::optional<NativeA32HostResult> HandleAptAppletRequest(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, NativeA32CtrSvcEvent& event);
@@ -635,8 +635,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
-    // fs:USER OpenDirectory e a sessão de diretório (Read/Close), só no
-    // backend de pasta (sm3dl_native_a32_ctr_host_directory.cpp).
+    // fs:USER OpenDirectory and the directory session (Read/Close), only in
+    // the folder backend (sm3dl_native_a32_ctr_host_directory.cpp).
     NativeA32HostResult OpenFsDirectory(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::optional<std::string>& sessionType, uint32_t commandBuffer,
@@ -680,11 +680,11 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     std::vector<ArbiterWaiter> mArbiterWaiters;
     std::vector<SynchronizationWaiter> mSynchronizationWaiters;
     std::vector<SleepWaiter> mSleepWaiters;
-    // Timers do kernel criados pelo guest (vazio no SM3DL).
+    // Kernel timers created by the guest (empty in SM3DL).
     std::vector<std::shared_ptr<KernelObject>> mKernelTimers;
-    // Esperas com prazo pendentes (0 no SM3DL: nada a varrer por tick).
+    // Pending waits with a deadline (0 in SM3DL: nothing to scan per tick).
     size_t mTimedSynchronizationWaiters = 0;
-    // Chamadas por "serviço:comando" das sessões stub (resumo do log).
+    // Calls per "service:command" of the stub sessions (log summary).
     std::map<std::string, uint64_t> mStubServiceCallCounts;
     std::vector<ArchiveRecord> mArchives;
     // UnmapMemoryBlock of a mapped shared block: guest memory cannot drop a
@@ -697,9 +697,9 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         std::weak_ptr<KernelObject> Object;
     };
     std::vector<DormantMapping> mDormantMappings;
-    // Diário do save no backend de pasta (sm3dl_native_a32_ctr_save_safety.h):
-    // escrita atômica, backups e recuperação. Uma vez por execução; o restore
-    // de savestate repassa o mesmo objeto.
+    // Save journal in the folder backend (sm3dl_native_a32_ctr_save_safety.h):
+    // atomic write, backups and recovery. Once per run; the savestate restore
+    // passes the same object on.
     std::shared_ptr<CtrSaveJournal> mSaveJournal;
     CtrSaveJournal* SaveJournal();
     uint16_t mNextSlot = 0;

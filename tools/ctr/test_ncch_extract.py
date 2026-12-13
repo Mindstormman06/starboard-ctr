@@ -1,4 +1,4 @@
-"""Testes do extrator de jogos de 3DS (ncch_extract.py) com imagens sintéticas."""
+"""Tests of the 3DS game extractor (ncch_extract.py) with synthetic images."""
 from __future__ import annotations
 
 import struct
@@ -14,11 +14,11 @@ MU = ncch_extract.MEDIA_UNIT
 
 
 def blz(prefix: bytes) -> tuple[bytes, bytes]:
-    """BLZ montado à mão: prefixo sem compressão + 152 zeros comprimidos.
+    """Hand-built BLZ: uncompressed prefix + 152 compressed zeros.
 
-    O decodificador lê de trás para a frente: um flag 0x00 com 8 literais
-    zero, depois um flag 0xFF com 8 referências de 18 bytes à distância 3.
-    Devolve (comprimido, esperado).
+    The decoder reads from back to front: a 0x00 flag with 8 zero literals,
+    then a 0xFF flag with 8 references of 18 bytes at distance 3.
+    Returns (compressed, expected).
     """
     reading_order: list[bytes] = [b"\x00", *([b"\x00"] * 8), b"\xff", *([b"\x00\xf0"] * 8)]
     stream = b"".join(reversed(reading_order))
@@ -86,9 +86,10 @@ class NcchExtractTest(unittest.TestCase):
         self.assertEqual((self.root / "saida/code.bin").read_bytes(), self.prefix)
 
     def test_exefs_sections_for_the_selfncch_archive(self) -> None:
-        # O Mario lê o "icon" (SMDH) pelo archive SelfNCCH depois da tela de
-        # título; o host serve <extract>/exefs/<nome>. Só icon/banner/logo:
-        # o .code nunca vai para lá (o Azahar recusa abrir o .code por ali).
+        # Mario reads the "icon" (SMDH) through the SelfNCCH archive after the
+        # title screen; the host serves <extract>/exefs/<name>. Only
+        # icon/banner/logo: the .code never goes there (Azahar refuses to open
+        # the .code through that path).
         icon = bytes(range(256)) * 54 + bytes(0x36C0 - 256 * 54)
         banner = b"CBMD" + bytes(MU)
         info = self.extract(ncsd(ncch(self.prefix, self.romfs, compressed=True,
@@ -106,7 +107,7 @@ class NcchExtractTest(unittest.TestCase):
         self.assertEqual(info["exefs_sections"], [])
 
     def test_encrypted_content_is_refused(self) -> None:
-        with self.assertRaisesRegex(ncch_extract.ExtractError, "criptografado"):
+        with self.assertRaisesRegex(ncch_extract.ExtractError, "encrypted"):
             self.extract(ncsd(ncch(self.prefix, self.romfs, compressed=True, encrypted=True)))
 
     def test_unknown_format_is_refused(self) -> None:

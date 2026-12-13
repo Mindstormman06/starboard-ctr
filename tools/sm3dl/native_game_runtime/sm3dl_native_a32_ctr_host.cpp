@@ -13,7 +13,7 @@
 namespace Sm3dlNativeGame {
 namespace {
 
-// Nome do SVC no log de "unimplemented" (tabela do kernel CTR / Azahar).
+// SVC name in the "unimplemented" log (table of the CTR kernel / Azahar).
 const char* CtrSvcName(uint32_t immediate) {
     switch (immediate) {
     case 0x02: return "QueryMemory";
@@ -599,7 +599,7 @@ void NativeA32CtrHostServices::AcquireKernelObject(KernelObject& object,
                object.ResetType == 0) {
         --object.AvailableCount;
     } else if (object.Type.starts_with("timer:") && object.ResetType == 0) {
-        // One-shot: a espera que o consome o limpa (sticky e pulse não).
+        // One-shot: the wait that consumes it clears it (sticky and pulse do not).
         object.AvailableCount = 0;
     }
 }
@@ -785,9 +785,9 @@ bool NativeA32CtrHostServices::CloseHandle(uint32_t handle) {
         if (record->Value == handle) {
             const auto object = record->Object;
             mHandles.erase(record);
-            // svcCloseHandle do último handle de um arquivo do save sem
-            // FSFILE_Close: conta como Close (confirma se era o último
-            // escritor da transação; sm3dl_native_a32_ctr_save_safety.h).
+            // svcCloseHandle of the last handle of a save file without
+            // FSFILE_Close: counts as Close (commits if it was the last
+            // writer of the transaction; sm3dl_native_a32_ctr_save_safety.h).
             if (object && object->Type == "client_session:file:savedata" && !object->FileClosed &&
                 object->SaveJournalWriter != 0U &&
                 std::none_of(mHandles.begin(), mHandles.end(),
@@ -1119,8 +1119,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcDispatch(
         const auto* event = mSvcEvents.LastEvent();
         if (mConfig.StubUnknownServices && immediate == 0x32U && event &&
             !event->Handled) {
-            // Serviço com HLE parcial e comando ainda não coberto: no perfil
-            // de outro título vira stub registrado em vez de parar o boot.
+            // Service with partial HLE and a command not covered yet: in
+            // another title's profile it becomes a logged stub instead of
+            // stopping the boot.
             if (const auto sessionType = LookupHandleType(state.r[0]);
                 sessionType.has_value() &&
                 sessionType->starts_with("client_session:")) {
@@ -1346,9 +1347,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         const uint32_t address = kernelAddress && fontBlock ? kCtrSharedFontAddress : state.r[1];
         const uint32_t permissions = state.r[2];
         const uint32_t otherPermissions = state.r[3];
-        // Bloco do applet de biblioteca (APT): vem do heap, então o Azahar
-        // exige other_permissions diferente de DontCare; tamanho 0 (sem
-        // captura) não mapeia nada e dá sucesso.
+        // Library applet block (APT): it comes from the heap, so Azahar
+        // requires other_permissions other than DontCare; size 0 (no
+        // capture) maps nothing and succeeds.
         const bool appletBlock = memoryBlock != nullptr &&
                                  memoryBlock->Object->Type == "shared_memory:applet_capture";
         if (appletBlock && memoryBlock->Object->FileSize == 0 &&
@@ -1376,8 +1377,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             mSvcEvents.push_back(std::move(event));
             return {NativeA32HostAction::Wait};
         }
-        // APT:GetSharedFont: o bloco nasce com a fonte substituta, relocada
-        // para o endereço que o APT devolveu (como no console).
+        // APT:GetSharedFont: the block starts with the replacement font,
+        // relocated to the address that APT returned (as on the console).
         std::vector<uint8_t> initialBytes;
         if (memoryBlock->Object->Type == "shared_memory:apt_font" &&
             !BuildCtrSharedFontMemory(kCtrSharedFontAddress, &initialBytes)) {
@@ -1577,7 +1578,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             return {NativeA32HostAction::Wait};
         }
         if (!mKernelTimers.empty()) {
-            // Timer sem nenhum handle nem espera: o kernel o destrói.
+            // Timer with no handle and no wait: the kernel destroys it.
             std::erase_if(mKernelTimers, [](const auto& timer) {
                 return timer.use_count() == 1;
             });
@@ -1618,7 +1619,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                 mSvcEvents.push_back(std::move(event));
                 return {NativeA32HostAction::Wait};
             }
-            // Um processo só; o id é o do primeiro processo de aplicação.
+            // A single process; the id is that of the first application process.
             state.r[0] = kResultSuccess;
             state.r[1] = kApplicationProcessId;
         } else {
@@ -1641,8 +1642,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         return {NativeA32HostAction::Resume};
     }
     case 0x0C: {
-        // SetThreadPriority(handle r0, priority r1); 0x18-0x3F como no kernel,
-        // 0..0x3F aceitos (o kernel só confere o limite de recurso).
+        // SetThreadPriority(handle r0, priority r1); 0x18-0x3F as in the
+        // kernel, 0..0x3F accepted (the kernel only checks the resource limit).
         event.Name = "SetThreadPriority";
         const uint32_t handle = state.r[0];
         const uint32_t priority = state.r[1];
@@ -1893,7 +1894,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             }
         }
         if (mConfig.StubUnknownServices) {
-            // Outros comandos do srv: (Subscribe, ReceiveNotification...).
+            // Other srv commands: (Subscribe, ReceiveNotification...).
             return HandleStubServiceRequest(state, memory, *sessionType,
                                             commandBuffer, std::move(event));
         }
@@ -1991,10 +1992,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
     uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory, NativeA32HostContext& context,
     NativeA32CtrSvcEvent event) {
-    // 0x24 WaitSynchronization1(handle r0, timeout r3:r2) e
+    // 0x24 WaitSynchronization1(handle r0, timeout r3:r2) and
     // 0x25 WaitSynchronizationN(out r1, handles r1, count r2, all r3,
-    // timeout r4:r0), como o svc.cpp do Azahar. O caminho sem
-    // KernelWaitTimeouts (SM3DL) é o de sempre: toda espera é infinita.
+    // timeout r4:r0), as in Azahar's svc.cpp. The path without
+    // KernelWaitTimeouts (SM3DL) is the usual one: every wait is infinite.
     const bool single = immediate == 0x24U;
     event.Name = single ? "WaitSynchronization1" : "WaitSynchronizationN";
     const uint32_t handlesAddress = state.r[1];
@@ -2076,7 +2077,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
         }
     }
     if (timed && timeoutNanoseconds == 0) {
-        // Consulta: nada pronto, volta na hora com timeout.
+        // Poll: nothing ready, returns at once with timeout.
         state.r[0] = kResultTimeout;
         if (!single) {
             state.r[1] = 0xFFFFFFFFU;
@@ -2112,8 +2113,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
 NativeA32HostResult NativeA32CtrHostServices::HandleKernelSyncObjectSvc(
     uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32HostContext& context, NativeA32CtrSvcEvent event) {
-    // Objetos de sincronização criados pelo guest (o SM3DL só usa eventos e
-    // árbitros; um título da EAD usa mutex, semáforo e timer no boot).
+    // Synchronization objects created by the guest (SM3DL only uses events
+    // and arbiters; an EAD title uses mutex, semaphore and timer at boot).
     const auto resume = [&](uint32_t result) {
         state.r[0] = result;
         event.Handled = true;
@@ -2186,7 +2187,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleKernelSyncObjectSvc(
         if (!object) {
             return unserved();
         }
-        // Semáforos internos do host (srv notification) não têm máximo.
+        // Internal host semaphores (srv notification) have no maximum.
         if (count < 0 ||
             (object->MaximumCount > 0 &&
              object->AvailableCount + count > object->MaximumCount)) {
@@ -2235,8 +2236,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleKernelSyncObjectSvc(
         if (initial < 0 || interval < 0) {
             return resume(kResultOutOfRangeKernel);
         }
-        // NanosecondsToCtrTicks arredonda para no mínimo 1 tick (SleepThread);
-        // aqui 0 significa "sem período" / "agora".
+        // NanosecondsToCtrTicks rounds up to at least 1 tick (SleepThread);
+        // here 0 means "no period" / "now".
         const auto ticksOrZero = [](int64_t nanoseconds) {
             return nanoseconds == 0
                        ? uint64_t{0}
@@ -2250,7 +2251,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleKernelSyncObjectSvc(
             initialTicks > std::numeric_limits<uint64_t>::max() - mSystemTicks
                 ? std::numeric_limits<uint64_t>::max()
                 : mSystemTicks + initialTicks;
-        // Resultado gravado antes: o sinal imediato pode acordar outra thread.
+        // Result stored first: the immediate signal can wake another thread.
         auto result = resume(kResultSuccess);
         if (initial == 0) {
             FireKernelTimers();
@@ -2284,7 +2285,7 @@ void NativeA32CtrHostServices::SignalKernelTimer(KernelObject& timer) {
     timer.AvailableCount = 1;
     WakeSynchronizationWaiters();
     if (timer.ResetType == 2U) {
-        // Pulse: acorda quem já esperava e não fica sinalizado.
+        // Pulse: wakes those already waiting and does not stay signaled.
         timer.AvailableCount = 0;
     }
 }
@@ -2293,7 +2294,7 @@ void NativeA32CtrHostServices::FireKernelTimers() {
     if (mKernelTimers.empty()) {
         return;
     }
-    // Cópia: acordar uma thread não cria timers, mas não dependemos disso.
+    // Copy: waking a thread does not create timers, but we do not depend on that.
     const auto timers = mKernelTimers;
     for (const auto& timer : timers) {
         if (!timer->TimerArmed || timer->TimerNextTick > mSystemTicks) {
@@ -2302,7 +2303,7 @@ void NativeA32CtrHostServices::FireKernelTimers() {
         if (timer->TimerIntervalTicks == 0U) {
             timer->TimerArmed = false;
         } else {
-            // Períodos perdidos num salto do relógio contam como um sinal.
+            // Periods missed in a clock jump count as one signal.
             const uint64_t missed = (mSystemTicks - timer->TimerNextTick) /
                                     timer->TimerIntervalTicks;
             const uint64_t advance = (missed + 1U) * timer->TimerIntervalTicks;
@@ -2428,8 +2429,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFallback(
            << pc << ", raw=0x" << op.raw << std::dec
            << ", reason=" << static_cast<uint32_t>(reason);
     if (reason == sm3dl::recomp::a32::FallbackReason::MissingBlock) {
-        // No ctr_title_boot_probe: nenhuma função do whole-AOT cobre este PC
-        // (função não descoberta/não traduzida, ou salto para dado).
+        // In ctr_title_boot_probe: no whole-AOT function covers this PC
+        // (function not discovered/not translated, or a jump into data).
         detail << " (MissingBlock: no translated code at this PC)";
     }
     return {NativeA32HostAction::Fault, std::nullopt, 0, detail.str()};
@@ -2512,7 +2513,7 @@ void NativeA32CtrHostServices::AdvanceSystemTicks(uint64_t ticks) {
                        ? std::numeric_limits<uint64_t>::max()
                        : mSystemTicks + ticks;
     WakeSleepWaiters();
-    // Ambos são no-op sem timers/prazos (o SM3DL não cria nenhum).
+    // Both are no-ops without timers/deadlines (SM3DL creates none).
     FireKernelTimers();
     ExpireSynchronizationTimeouts();
     if (!mDspAudioRunning || mNextDspAudioFrameTick == 0U ||
@@ -2652,8 +2653,8 @@ bool NativeA32CtrHostServices::SignalVBlank(NativeA32Memory& memory) {
         !SignalPicaInterrupt(memory, Sm3dlPicaInterruptId::Pdc1)) {
         return false;
     }
-    // Depois dos dois PDC: commits de topo e de baixo deste VBlank já
-    // entraram e contam como um quadro só.
+    // After both PDCs: the top and bottom commits of this VBlank are already
+    // in and count as a single frame.
     if (mConfig.FrameBoundary != nullptr) {
         mConfig.FrameBoundary->ObserveVBlank();
     }

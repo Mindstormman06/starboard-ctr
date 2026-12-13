@@ -1,35 +1,36 @@
 #pragma once
 
-// Saves à prova de perda no backend de pasta (PC e NRO do Switch, que usam o
-// mesmo código sobre o devoptab da libnx). Decisões e alternativas rejeitadas:
-// docs/pesquisas/2026-11-05-saves-seguros.md.
+// Loss-proof saves in the folder backend (PC and the Switch NRO, which use the
+// same code on top of the libnx devoptab). Decisions and rejected
+// alternatives: docs/pesquisas/2026-11-05-saves-seguros.md.
 //
-// - Escrita atômica: a primeira escrita de uma transação copia o arquivo para
-//   <nome>.sm3dl-tmp e toda E/S vai para essa cópia. Regra de commit (por
-//   transação e handle): a transação de um arquivo é confirmada quando o
-//   ÚLTIMO handle que escreveu nela dá Flush ou fecha (FSFILE_Close ou
-//   svcCloseHandle), ou no ControlArchive (commit do archive inteiro, como o
-//   commit de save com journaling do 3DS). Handle só de leitura nunca
-//   confirma. Write/SetSize que falha (SD cheio) marca a transação como
-//   falha: ela nunca é instalada; vai para <save>-backups/incompleto-*.
-//   Confirmar = tmp -> <nome>.sm3dl-new -> <nome>. O rename do Horizon
-//   não sobrescreve (EEXIST): o destino vira <nome>.sm3dl-old, o novo
-//   entra, e só então o .old sai; se o rename do novo falha, o .old volta.
-//   A recuperação (primeiro acesso ao save da execução: OpenArchive,
-//   OpenFile, E/S, GetFormatInfo ou restore de savestate) instala o .new,
-//   devolve o .old se o arquivo sumiu e tira de dentro do save o temporário
-//   que não foi confirmado (vai para incompleto-*, nunca é apagado).
-// - Backup rotativo: antes da primeira escrita (ou do DeleteFile) de cada
-//   arquivo numa execução, a versão anterior vai para
-//   <save>-backups/<AAAAMMDD-HHMMSS>/. A cópia é gravada como
-//   <nome>.sm3dl-tmp, conferida (tamanho + checksum contra a origem) e só
-//   então renomeada; cópia que não confere é descartada e não conta como
-//   cópia. A ordem das gerações vem de <save>-backups/.sm3dl-geracoes
-//   (ordem de criação), não da data no nome (o relógio do console pode
-//   voltar). Ficam as últimas kCtrSaveBackupGenerations, sem apagar uma
-//   geração que tenha a única cópia de um arquivo nem a recém-criada.
-// - Formatação sem perda: FormatSaveData move a pasta para
-//   <save>-backups/format-<AAAAMMDD-HHMMSS>/ antes de recriar.
+// - Atomic write: the first write of a transaction copies the file to
+//   <name>.sm3dl-tmp and all I/O goes to that copy. Commit rule (per
+//   transaction and handle): a file's transaction is committed when the LAST
+//   handle that wrote to it does a Flush or closes (FSFILE_Close or
+//   svcCloseHandle), or on ControlArchive (commit of the whole archive, like
+//   the 3DS journaled save commit). A read-only handle never commits. A
+//   Write/SetSize that fails (SD full) marks the transaction as failed: it is
+//   never installed; it goes to <save>-backups/incompleto-*.
+//   Commit = tmp -> <name>.sm3dl-new -> <name>. The Horizon rename does not
+//   overwrite (EEXIST): the destination becomes <name>.sm3dl-old, the new one
+//   goes in, and only then is the .old removed; if the rename of the new one
+//   fails, the .old is put back.
+//   Recovery (first access to the save in the run: OpenArchive, OpenFile,
+//   I/O, GetFormatInfo or savestate restore) installs the .new, puts back the
+//   .old if the file is missing and moves the uncommitted temporary out of
+//   the save (it goes to incompleto-*, it is never deleted).
+// - Rotating backup: before the first write (or DeleteFile) of each file in a
+//   run, the previous version goes to <save>-backups/<YYYYMMDD-HHMMSS>/. The
+//   copy is written as <name>.sm3dl-tmp, verified (size + checksum against
+//   the source) and only then renamed; a copy that does not match is
+//   discarded and does not count as a copy. The order of the generations
+//   comes from <save>-backups/.sm3dl-geracoes (creation order), not from the
+//   date in the name (the console clock can go back). The last
+//   kCtrSaveBackupGenerations are kept, without deleting a generation that
+//   holds the only copy of a file or the one just created.
+// - Lossless formatting: FormatSaveData moves the folder to
+//   <save>-backups/format-<YYYYMMDD-HHMMSS>/ before recreating it.
 
 #include <array>
 #include <cstdint>
@@ -65,20 +66,21 @@ CtrSaveIoTotals TakeCtrSaveIoTotals() noexcept;
 inline constexpr std::string_view kCtrSaveJournalTemporarySuffix = ".sm3dl-tmp";
 inline constexpr std::string_view kCtrSaveJournalCommittedSuffix = ".sm3dl-new";
 inline constexpr std::string_view kCtrSaveJournalPreviousSuffix = ".sm3dl-old";
-// Ordem de criação das gerações (um nome por linha), dentro de <save>-backups.
+// Creation order of the generations (one name per line), inside <save>-backups.
 inline constexpr std::string_view kCtrSaveBackupOrderFile = ".sm3dl-geracoes";
 inline constexpr size_t kCtrSaveBackupGenerations = 20U;
 
-// Layout do Switch. O SM3DL fica EXATAMENTE onde sempre esteve (o argv padrão
-// de sm3dl_native_game.cpp usa o mesmo literal; guarda em test_bug_guards.py).
+// Switch layout. SM3DL stays EXACTLY where it has always been (the default
+// argv of sm3dl_native_game.cpp uses the same literal; guarded in
+// test_bug_guards.py).
 inline constexpr std::string_view kSm3dlSwitchSaveDataDirectory = "sdmc:/switch/sm3dl/savedata";
 inline constexpr std::string_view kSm3dlSwitchTitlesRoot = "sdmc:/switch/sm3dl";
 
-// sdmc:/switch/sm3dl/savedata para o SM3DL; sdmc:/switch/sm3dl/<id de 16
-// dígitos hex>/savedata para qualquer outro título.
+// sdmc:/switch/sm3dl/savedata for SM3DL; sdmc:/switch/sm3dl/<16-hex-digit
+// id>/savedata for any other title.
 std::filesystem::path CtrSwitchSaveDataDirectory(bool sm3dlTitle, std::optional<uint64_t> titleId);
-// A pasta pedida, exceto quando um título que não é o SM3DL cairia dentro da
-// pasta de save do SM3DL (argv padrão do NRO): aí vai para a pasta do título.
+// The requested folder, except when a title other than SM3DL would land in
+// the SM3DL save folder (default NRO argv): then it goes to the title's folder.
 std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::path& requested,
                                                        bool sm3dlTitle,
                                                        std::optional<uint64_t> titleId);
@@ -103,19 +105,19 @@ CtrLegacySaveMigrationResult MigrateLegacyCtrSaveDataIfNeeded(
     const std::filesystem::path& newSaveDirectory,
     const std::filesystem::path& legacySaveDirectory);
 
-// Pasta sem separador final, normalizada só lexicalmente (funciona com
-// "sdmc:/...", que o std::filesystem do devkitA64 trata como relativo).
+// Folder without a trailing separator, normalized only lexically (works with
+// "sdmc:/...", which the devkitA64 std::filesystem treats as relative).
 std::filesystem::path CtrLexicalDirectory(const std::filesystem::path& directory);
-// <pasta>.format, ao lado da pasta (nunca dentro dela, mesmo com '/' final).
+// <folder>.format, next to the folder (never inside it, even with a trailing '/').
 std::filesystem::path CtrSaveFormatPath(const std::filesystem::path& saveDirectory);
-// <pai>/<nome da pasta>-backups (savedata -> savedata-backups).
+// <parent>/<folder name>-backups (savedata -> savedata-backups).
 std::filesystem::path CtrSaveBackupRoot(const std::filesystem::path& saveDirectory);
-// relative (já decodificado, sem '..' nem raiz) fica dentro de root, por
-// comparação lexical; nenhum componente intermediário pode ser symlink (no
-// PC um subdiretório-symlink apontando para fora é recusado). Sem
-// absolute/canonical: com raiz "sdmc:/..." eles concatenam o cwd no Switch.
+// relative (already decoded, without '..' or a root) lies inside root, by
+// lexical comparison; no intermediate component may be a symlink (on the PC
+// a symlinked subdirectory pointing outside is refused). No
+// absolute/canonical: with a "sdmc:/..." root they prepend the cwd on the Switch.
 bool CtrArchivePathContained(const std::filesystem::path& root, const std::filesystem::path& relative);
-// candidate (absoluto ou não) está dentro de root, lexicalmente.
+// candidate (absolute or not) lies inside root, lexically.
 bool CtrPathWithin(const std::filesystem::path& root, const std::filesystem::path& candidate);
 // Moves directory to backupRoot/<name>-<date> (rename, or a checked copy and
 // then removal), and each file <directory><suffix> to <destination><suffix>.
@@ -124,54 +126,55 @@ bool CtrPathWithin(const std::filesystem::path& root, const std::filesystem::pat
 bool CtrMoveDirectoryAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
                            const std::string& name, const std::vector<std::string>& siblingSuffixes,
                            std::filesystem::path* destination);
-// Formato sintetizado de save legado (pasta com arquivos e sem .format):
-// {tamanho, dirs, arquivos, duplicado}. nullopt se a pasta não tem arquivo.
+// Synthesized format of a legacy save (folder with files and without .format):
+// {size, dirs, files, duplicate}. nullopt if the folder has no file.
 std::optional<std::array<uint32_t, 4>> CtrLegacySaveFormatInfo(const std::filesystem::path& saveDirectory);
-// Apaga as gerações mais antigas além de keep, sem apagar uma geração que
-// tenha a única cópia de algum arquivo nem keepGeneration (a recém-criada).
-// Só toca pastas AAAAMMDD-HHMMSS[-n]. Ordem: as que não estão em
-// kCtrSaveBackupOrderFile (anteriores ao arquivo de ordem) por nome, depois
-// as listadas na ordem do arquivo. Sobra de cópia (*.sm3dl-tmp) não conta.
+// Deletes the oldest generations beyond keep, without deleting a generation
+// that holds the only copy of some file or keepGeneration (the one just
+// created). Only touches YYYYMMDD-HHMMSS[-n] folders. Order: those not in
+// kCtrSaveBackupOrderFile (older than the order file) by name, then those
+// listed, in the file's order. Copy leftovers (*.sm3dl-tmp) do not count.
 void PruneCtrSaveBackups(const std::filesystem::path& backupRoot, size_t keep,
                          const std::filesystem::path& keepGeneration = {});
-// Troca destination por source. Tenta rename; se o destino existe e o rename
-// não sobrescreve (Horizon: EEXIST), o destino vira <destino>.sm3dl-old, o
-// source entra e o .old é removido; se o rename do source falha, o .old volta
-// para o lugar. destination nunca fica sem nenhuma das duas versões no disco.
+// Replaces destination with source. Tries rename; if the destination exists
+// and rename does not overwrite (Horizon: EEXIST), the destination becomes
+// <destination>.sm3dl-old, the source goes in and the .old is removed; if the
+// rename of the source fails, the .old is put back. destination is never left
+// without one of the two versions on disk.
 bool ReplaceCtrSaveFile(const std::filesystem::path& source, const std::filesystem::path& destination);
-// Testes no PC: simula o rename do Horizon (destino existente -> EEXIST).
+// Tests on the PC: simulates the Horizon rename (existing destination -> EEXIST).
 void SetCtrSaveRenameFailsOnExistingForTesting(bool enabled) noexcept;
-// Testes: o rename de from para to falha (EIO) quando fault devolve true.
+// Tests: renaming `from` to `to` fails (EIO) when fault returns true.
 void SetCtrSaveRenameFaultForTesting(
     std::function<bool(const std::filesystem::path& from, const std::filesystem::path& to)> fault);
-// Testes: chamado depois de gravar cada cópia (backup ou temporário), antes
-// da conferência; permite estragar a cópia (SD que grava errado).
+// Tests: called after writing each copy (backup or temporary), before the
+// verification; allows corrupting the copy (an SD card that writes wrong data).
 void SetCtrSaveCopyFaultForTesting(std::function<void(const std::filesystem::path& destination)> fault);
 
-// Estado de uma execução sobre uma pasta de save (sobrevive ao restore de
-// savestate: o host repassa o mesmo objeto).
+// State of one run on a save folder (survives a savestate restore: the host
+// passes the same object on).
 class CtrSaveJournal {
   public:
     explicit CtrSaveJournal(std::filesystem::path saveDirectory);
 
     const std::filesystem::path& Directory() const noexcept { return mDirectory; }
-    // file é arquivo do save (e não de extdata/RomFS)?
+    // Is file a save file (and not from extdata/RomFS)?
     bool Covers(const std::filesystem::path& file) const;
-    // Uma vez por execução: termina trocas interrompidas e põe de lado os
-    // temporários não confirmados. O host chama na criação do diário, ou
-    // seja, no primeiro acesso ao save da execução (inclusive restore).
+    // Once per run: finishes interrupted swaps and puts aside the uncommitted
+    // temporaries. The host calls it when the journal is created, that is, on
+    // the first access to the save in the run (including restore).
     void RecoverOnce();
     // Make the session's verified backup of existing save files before the
     // game's first write (e.g. at startup or when the save archive opens, B35),
     // skipping files whose exact bytes are already preserved in the latest
     // backup generation so read-only runs do not churn backup history.
     void PrepareSessionBackup();
-    // Onde ler/escrever agora: o temporário se há escrita pendente; o
-    // .sm3dl-new se a troca desta execução não conseguiu instalá-lo.
+    // Where to read/write now: the temporary if there is a pending write; the
+    // .sm3dl-new if this run's swap could not install it.
     std::filesystem::path ActivePath(const std::filesystem::path& file) const;
-    // Antes de escrever/redimensionar: backup (1x por execução), cópia para o
-    // temporário (1x por transação) e registro do handle como escritor.
-    // writer = identificador do handle (0: o diário atribui um novo).
+    // Before writing/resizing: backup (1x per run), copy to the temporary (1x
+    // per transaction) and registration of the handle as a writer.
+    // writer = handle identifier (0: the journal assigns a new one).
     // coversFromStartTo: the write that opens the transaction starts at offset
     // 0 and ends there. When the file on the card is no larger, that write
     // replaces every byte the copy would bring, so the temporary starts empty
@@ -184,20 +187,20 @@ class CtrSaveJournal {
                     std::optional<uint64_t> coversFromStartTo = std::nullopt,
                     bool* truncateOnOpen = nullptr,
                     std::optional<uint64_t> knownExistingSize = std::nullopt);
-    // Write/SetSize falhou depois do BeginWrite: a transação não é instalada.
+    // Write/SetSize failed after BeginWrite: the transaction is not installed.
     void MarkFailed(const std::filesystem::path& file);
-    // FSFILE_Flush do handle writer: confirma se ele é o único escritor.
+    // FSFILE_Flush of handle writer: commits if it is the only writer.
     bool Flush(const std::filesystem::path& file, uint64_t writer);
-    // FSFILE_Close/svcCloseHandle do handle writer: confirma se era o último.
+    // FSFILE_Close/svcCloseHandle of handle writer: commits if it was the last.
     bool Close(const std::filesystem::path& file, uint64_t writer);
-    // ControlArchive(commit): confirma todas (falha se alguma falhou).
+    // ControlArchive(commit): commits all (fails if any failed).
     bool CommitAll();
-    // Restore de savestate: esquece escritores que não existem mais.
+    // Savestate restore: forgets writers that no longer exist.
     void RetainWriters(const std::set<uint64_t>& writers);
-    // DeleteFile: guarda a versão atual nos backups e descarta a transação.
+    // DeleteFile: keeps the current version in the backups and discards the transaction.
     bool PrepareDelete(const std::filesystem::path& file);
-    // FormatSaveData: confirma o pendente e move a pasta (se tem algo) para
-    // <save>-backups/format-<data>. Falso = não formatar.
+    // FormatSaveData: commits what is pending and moves the folder (if it has
+    // anything) to <save>-backups/format-<date>. False = do not format.
     bool MoveSaveAsideForFormat();
 
   private:
@@ -208,9 +211,9 @@ class CtrSaveJournal {
     std::string Key(const std::filesystem::path& file) const;
     bool Backup(const std::filesystem::path& file, bool beforeDelete);
     std::filesystem::path Generation();
-    // Confirma a transação (ou, se falhou, põe o temporário de lado).
+    // Commits the transaction (or, if it failed, puts the temporary aside).
     bool CommitNow(const std::string& key);
-    // Termina a instalação de um .sm3dl-new que ficou para trás.
+    // Finishes the installation of a .sm3dl-new that was left behind.
     bool InstallStranded(const std::string& key);
 
     std::filesystem::path mDirectory;

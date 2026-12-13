@@ -1,9 +1,9 @@
-// System data archives substitutos (fonte compartilhada, Mii, países, NG word)
-// e a fonte do APT:GetSharedFont. Ver sm3dl_native_a32_ctr_system_archives.h.
+// Replacement system data archives (shared font, Mii, countries, NG word)
+// and the APT:GetSharedFont font. See sm3dl_native_a32_ctr_system_archives.h.
 //
-// DecompressCtrLz11 e RelocateCtrSharedFont adaptam, com checagem de limites,
-// DecompressLZ11 (src/core/hle/service/apt/apt.cpp) e
-// BCFNT::RelocateSharedFont (src/core/hle/service/apt/bcfnt/bcfnt.cpp) do
+// DecompressCtrLz11 and RelocateCtrSharedFont adapt, with bounds checks,
+// DecompressLZ11 (src/core/hle/service/apt/apt.cpp) and
+// BCFNT::RelocateSharedFont (src/core/hle/service/apt/bcfnt/bcfnt.cpp) from
 // Azahar: Copyright 2016 Citra Emulator Project, GPL-2.0-or-later.
 #include "sm3dl_native_a32_ctr_system_archives.h"
 
@@ -13,7 +13,7 @@
 
 namespace Sm3dlNativeGame {
 
-// Gerados no build a partir de third_party/ctr_open_source_archives/data
+// Generated at build time from third_party/ctr_open_source_archives/data
 // (embed_romfs.cmake).
 extern const unsigned char kCtrOpenSourceArchive_shared_font[];
 extern const std::size_t kCtrOpenSourceArchive_shared_font_size;
@@ -29,7 +29,7 @@ namespace {
 uint32_t Load32(std::span<const uint8_t> bytes, size_t offset) {
     uint32_t value = 0;
     std::memcpy(&value, bytes.data() + offset, sizeof(value));
-    return value;  // Host little-endian, como o resto do HLE.
+    return value;  // Host little-endian, like the rest of the HLE.
 }
 
 uint64_t Load64(std::span<const uint8_t> bytes, size_t offset) {
@@ -98,8 +98,8 @@ std::optional<CtrSystemArchive> FindCtrSystemArchive(uint64_t titleId) {
 
 std::optional<std::span<const uint8_t>> FindCtrRomFsRootFile(
     std::span<const uint8_t> romfs, std::u16string_view name) {
-    // Cabeçalho do nível 3: tamanho (0x28), tabelas de hash/metadados de
-    // pastas e arquivos (offset, tamanho) e o offset dos dados.
+    // Level 3 header: size (0x28), hash/metadata tables of directories and
+    // files (offset, size) and the data offset.
     if (romfs.size() < 0x28U || Load32(romfs, 0) != 0x28U) return std::nullopt;
     const uint64_t metaOffset = Load32(romfs, 0x1C);
     const uint64_t metaSize = Load32(romfs, 0x20);
@@ -108,8 +108,8 @@ std::optional<std::span<const uint8_t>> FindCtrRomFsRootFile(
         dataOffset > romfs.size()) {
         return std::nullopt;
     }
-    // Entrada: pai, irmão, offset u64, tamanho u64, próximo do hash,
-    // tamanho do nome, nome UTF-16LE (alinhado a 4).
+    // Entry: parent, sibling, offset u64, size u64, next in hash,
+    // name size, UTF-16LE name (aligned to 4).
     uint64_t entry = 0;
     while (entry + 0x20U <= metaSize) {
         const size_t at = static_cast<size_t>(metaOffset + entry);
@@ -188,8 +188,8 @@ bool DecompressCtrLz11(std::span<const uint8_t> input, std::vector<uint8_t>* out
 
 bool RelocateCtrSharedFont(std::span<uint8_t> memory, uint32_t targetAddress) {
     constexpr size_t kStart = kCtrSharedFontHeaderSize;
-    // CFNT: assinatura, BOM u16, tamanho do cabeçalho u16, versão, tamanho
-    // do arquivo, número de blocos.
+    // CFNT: signature, BOM u16, header size u16, version, file size, block
+    // count.
     if (memory.size() < kStart + 0x14U) return false;
     const auto readOnly = std::span<const uint8_t>(memory);
     const uint16_t headerSize = static_cast<uint16_t>(memory[kStart + 6U] | (memory[kStart + 7U] << 8U));
@@ -208,9 +208,9 @@ bool RelocateCtrSharedFont(std::span<uint8_t> memory, uint32_t targetAddress) {
     const auto magic = [&](size_t at, const char* name) {
         return std::memcmp(memory.data() + at, name, 4U) == 0;
     };
-    // Descobre a base antiga comparando os ponteiros do FINF com a posição
-    // real das primeiras seções (os ponteiros apontam 8 bytes após o
-    // cabeçalho da seção).
+    // Finds the old base by comparing the FINF pointers with the real
+    // position of the first sections (the pointers point 8 bytes after the
+    // section header).
     uint32_t firstCmap = 0, firstCwdh = 0, firstTglp = 0;
     std::optional<std::array<uint32_t, 3>> finfPointers;  // tglp, cwdh, cmap
     if (!walk([&](size_t at, uint32_t size) {
@@ -245,13 +245,13 @@ bool RelocateCtrSharedFont(std::span<uint8_t> memory, uint32_t targetAddress) {
             add(at + 0x18U, false);  // cmap
         } else if (magic(at, "CMAP")) {
             if (size < 0x14U) return false;
-            add(at + 0x10U, true);   // próximo CMAP
+            add(at + 0x10U, true);   // next CMAP
         } else if (magic(at, "CWDH")) {
             if (size < 0x10U) return false;
-            add(at + 0x0CU, true);   // próximo CWDH
+            add(at + 0x0CU, true);   // next CWDH
         } else if (magic(at, "TGLP")) {
             if (size < 0x20U) return false;
-            add(at + 0x1CU, false);  // dados das folhas
+            add(at + 0x1CU, false);  // sheet data
         }
         return true;
     });
@@ -270,8 +270,8 @@ bool BuildCtrSharedFontMemory(uint32_t targetAddress, std::vector<uint8_t>* memo
         return false;
     }
     memory->assign(kCtrSharedFontMemorySize, 0U);
-    Store32(*memory, 0x0U, 2U);  // status: carregada
-    Store32(*memory, 0x4U, 1U);  // região da fonte: JPN/EUR/USA
+    Store32(*memory, 0x0U, 2U);  // status: loaded
+    Store32(*memory, 0x4U, 1U);  // font region: JPN/EUR/USA
     Store32(*memory, 0x8U, static_cast<uint32_t>(font.size()));
     std::copy(font.begin(), font.end(), memory->begin() + kCtrSharedFontHeaderSize);
     (*memory)[kCtrSharedFontHeaderSize + 3U] = 'U';  // CFNT -> CFNU

@@ -1015,8 +1015,9 @@ bool NativeA32WindowSession::RunFrame() {
   gui->StartDraw();
 #endif
   hostStartSteps.Mark("gui_start_draw");
-  // config/fps_counter: FPS dos quadros apresentados (com os interpolados do
-  // fps60) e o pior intervalo da última meia janela, no canto da tela.
+  // config/fps_counter: FPS of the presented frames (with the fps60
+  // interpolated ones) and the worst interval of the last half window, in the
+  // corner of the screen.
   // The settings menu turns it on and off (its row "Show pictures per
   // second"); at start it is what the file says.
   if (guiFrameActive && fpsCounterOn) {
@@ -1593,9 +1594,9 @@ bool NativeA32WindowSession::RunFrame() {
   ++runFrameCount;
   Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::FrameEnd);
   if (guestProfiler.Active()) {
-    // Perfil guest por amostragem de quadros: nos quadros medidos o perfil
-    // recebe todos os blocos; nos outros volta o callback original com o
-    // filtro de ganchos, e o jogo roda na velocidade normal.
+    // Guest profile by frame sampling: in the measured frames the profile
+    // receives all blocks; in the others the original callback with the hook
+    // filter is restored, and the game runs at normal speed.
     const bool sample = guestProfiler.OnHostFrame(runFrameCount);
     if (sample != guestProfilerInstalled && processStorage) {
       guestProfilerInstalled = sample;
@@ -2840,15 +2841,15 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     throw std::runtime_error(
         "native VBlank could not enter the GSP relay queue");
   }
-  // O provedor GSP já contou o VBlank dentro do host; o dos PCs conta aqui
-  // (só estatística de ritmo, não muda o jogo).
+  // The GSP provider already counted the VBlank inside the host; the PC one
+  // counts here (pacing statistics only, it does not change the game).
   if (frameBoundaryProvider != nullptr &&
       frameBoundaryProvider->Source() !=
           Sm3dlNativeGame::CtrFrameBoundarySource::GspPresent) {
     frameBoundaryProvider->ObserveVBlank();
   }
   ++vblankCount;
-  // SM3DL_GUEST_STATE_DUMP=<N>: threads, último SVC e IPC a cada N VBlanks.
+  // SM3DL_GUEST_STATE_DUMP=<N>: threads, last SVC and IPC every N VBlanks.
   if (guestStateDumper != nullptr && guestStateDumper->Due(vblankCount)) {
     const std::string dump = guestStateDumper->Format(
         process, hostServices, vblankCount, inputFrame.Hid.Buttons);

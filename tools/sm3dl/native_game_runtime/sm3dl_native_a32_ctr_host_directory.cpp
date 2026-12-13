@@ -1,15 +1,16 @@
-// fs:USER OpenDirectory e a sessão de diretório (Read/Close).
+// fs:USER OpenDirectory and the directory session (Read/Close).
 //
-// Semântica do Azahar: SaveDataArchive::OpenDirectory (erros por estado do
-// caminho), DiskDirectory::Read (entrada de 0x228 bytes, nome UTF-16 + 8.3 do
-// FileUtil::SplitFilename83) e Service::FS::Directory (IPC). Só o backend de
-// pasta (save e extdata); com NativeA32CtrFilesystem o pedido é falha nomeada.
+// Azahar semantics: SaveDataArchive::OpenDirectory (errors per path state),
+// DiskDirectory::Read (0x228-byte entry, UTF-16 name + 8.3 name from
+// FileUtil::SplitFilename83) and Service::FS::Directory (IPC). Only the
+// folder backend (save and extdata); with NativeA32CtrFilesystem the request
+// is a named failure.
 //
-// O diretório é relido a cada Read, em ordem de nome, e FileOffset guarda
-// quantas entradas já foram entregues: o savestate só precisa do caminho e do
-// cursor. Arquivos do diário de saves (sm3dl_native_a32_ctr_save_safety.h)
-// são do host e não aparecem; o tamanho é o do arquivo ativo do diário, o
-// mesmo que o File:GetSize devolve.
+// The directory is read again on each Read, in name order, and FileOffset
+// holds how many entries were already delivered: the savestate only needs the
+// path and the cursor. Save journal files (sm3dl_native_a32_ctr_save_safety.h)
+// belong to the host and do not appear; the size is that of the journal's
+// active file, the same one that File:GetSize returns.
 
 #include "sm3dl_native_a32_ctr_host.h"
 
@@ -73,7 +74,7 @@ std::u16string NameUtf16(const std::filesystem::path& name) {
     try {
         return name.u16string();
     } catch (const std::exception&) {
-        // Nome do host que não é UTF-8 válido: byte a byte.
+        // Host name that is not valid UTF-8: byte by byte.
         const std::string bytes = name.string();
         return std::u16string(bytes.begin(), bytes.end());
     }
@@ -115,7 +116,7 @@ std::array<uint8_t, kDirectoryEntrySize> EncodeEntry(const DirectoryEntry& entry
     SplitFilename83(narrow, &raw[0x20C], &raw[0x216]);
     raw[0x21C] = entry.Directory ? 1U : 0U;
     raw[0x21D] = !narrow.empty() && narrow[0] == '.' ? 1U : 0U;
-    raw[0x21E] = entry.Directory ? 0U : 1U;  // SD com o bit de arquivo nunca limpo
+    raw[0x21E] = entry.Directory ? 0U : 1U;  // SD with the archive bit never cleared
     for (size_t i = 0; i < 8U; ++i) raw[0x220 + i] = static_cast<uint8_t>(entry.Size >> (i * 8U));
     return raw;
 }
@@ -163,7 +164,8 @@ NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
     uint32_t session = 0;
     if (archive != mArchives.end()) {
         result = kFsInvalidPath;
-        // Sem seguir symlink: nem no meio (CtrArchivePathContained) nem no fim.
+        // Without following symlinks: neither in the middle (CtrArchivePathContained)
+        // nor at the end.
         if (relative && (relative->empty() || CtrArchivePathContained(archive->Root, *relative))) {
             const auto target = relative->empty() ? archive->Root : archive->Root / *relative;
             std::error_code error;
@@ -176,7 +178,7 @@ NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
                 session = CreateHandle(directory);
                 result = kResultSuccess;
             } else {
-                // Arquivo no lugar (ou no meio) do caminho: UnexpectedFileOrDirectory.
+                // A file in place of (or in the middle of) the path: UnexpectedFileOrDirectory.
                 result = FileInArchivePath(archive->Root, *relative) ? kFsUnexpectedFileOrDirectory
                                                                      : kFsPathNotFound;
             }
@@ -456,7 +458,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleDirectoryRequest(
                              kInvalidBufferDescriptor, "directory-read-buffer");
     }
     auto* journal = SaveJournal();
-    // Covers() é só para o que fica dentro do save; a raiz também é dele.
+    // Covers() is only for what lies inside the save; the root also belongs to it.
     if (journal != nullptr && journal->Directory() != CtrLexicalDirectory(directory.FilePath) &&
         !journal->Covers(directory.FilePath))
         journal = nullptr;

@@ -215,8 +215,8 @@ void TestTwoFramesInFlight() {
     Require(stream.MaxFramesInFlight() == 1U, "zero frames in flight means one");
 }
 
-// tour24: o áudio adiado só entra antes da apresentação quando o próximo
-// fim de quadro esperaria o renderer (FrameSlotsFull).
+// tour24: the deferred audio goes in before the presentation only when the
+// next frame end would wait for the renderer (FrameSlotsFull).
 void TestFrameSlotsFull() {
     NativeRenderCommandStream inlineStream(Mode::Inline, 1U);
     Require(!inlineStream.FrameSlotsFull(), "inline stream never waits for a slot");

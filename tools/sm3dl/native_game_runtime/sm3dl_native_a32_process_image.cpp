@@ -125,7 +125,7 @@ ParseNativeA32ProcessImageManifest(const Json& document,
         result.ProcessName = process.at("name").get<std::string>();
         result.EntryAddress = ReadU32(process, "entrypoint");
         result.PageSize = ReadU32(process, "page_size");
-        // Opcional: manifestos antigos (sempre SM3DL) não têm o program id.
+        // Optional: old manifests (always SM3DL) do not have the program id.
         if (const auto titleId = process.find("title_id");
             titleId != process.end() && !titleId->is_null()) {
             if (!titleId->is_number_unsigned()) {

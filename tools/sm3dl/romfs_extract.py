@@ -1,5 +1,5 @@
-# Uso: python3 tools/sm3dl/romfs_extract.py <romfs.bin> <pasta-fora-do-repo>
-# Extrai um romfs.bin (IVFC) do 3DS para uma pasta.
+# Usage: python3 tools/sm3dl/romfs_extract.py <romfs.bin> <folder-outside-the-repo>
+# Extracts a 3DS romfs.bin (IVFC) into a folder.
 import struct, sys, os
 src, out = sys.argv[1], sys.argv[2]
 f = open(src, 'rb'); data = f.read()
@@ -35,4 +35,4 @@ def walk_dir(do, path):
     while c != 0xFFFFFFFF:
         n += walk_dir(c, here); c = dir_entry(c)[0]
     return n
-print('arquivos:', walk_dir(0, out))
+print('files:', walk_dir(0, out))

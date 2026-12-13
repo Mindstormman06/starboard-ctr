@@ -139,8 +139,8 @@ class Sm3dlPicaPhysicalMemoryView {
     bool mHasPhysicalAliases = false;
 };
 
-// Leitor de CMDBUF_JUMP0/1 do frontend sobre esta visão: endereço físico ->
-// palavras e endereço do guest. A visão precisa viver mais que o frontend.
+// Frontend CMDBUF_JUMP0/1 reader over this view: physical address -> words
+// and guest address. The view must outlive the frontend.
 Sm3dlPicaCommandBufferReader MakeSm3dlPicaCommandBufferReader(
     const Sm3dlPicaPhysicalMemoryView& view);
 Sm3dlPicaCommandBufferViewReader MakeSm3dlPicaCommandBufferViewReader(

@@ -556,10 +556,10 @@ bool ExecuteMtx3x4Multiply(
     }
 
     uint32_t exceptionFlags = 0U;
-    // Mtx3x4MultiplyFast: exato (valor e flags) contra o software, para todo
-    // FPSCR sem armadilhas (o caminho em double anterior errava IXC quando a
-    // soma em double não era exata, e UFC/sinal num produto que estoura para
-    // baixo até zero). Os outros modos continuam no software.
+    // Mtx3x4MultiplyFast: exact (value and flags) against the software path,
+    // for every FPSCR without traps (the earlier double path got IXC wrong
+    // when the double sum was not exact, and UFC/sign in a product that
+    // underflows to zero). The other modes stay on the software path.
     if ((state.fpscr & kFpscrExceptionEnableMask) == 0U) {
         Mtx3x4MultiplyFast(left.data(), right.data(), state.fpscr, output.data(),
                            exceptionFlags);
@@ -1090,7 +1090,7 @@ std::string DescribeSm3dlGuestOverrides() {
     for (size_t i = 0; i < Sm3dlGuestOverrideCount(); ++i) {
         char line[160];
         std::snprintf(line, sizeof(line),
-                      "0x%08X nativa=%" PRIu64 " recusou=%" PRIu64 " %s\n",
+                      "0x%08X native=%" PRIu64 " declined=%" PRIu64 " %s\n",
                       table[i].Entry, table[i].Calls, table[i].Declined,
                       table[i].Name);
         text += line;

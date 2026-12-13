@@ -1,4 +1,4 @@
-// Saves à prova de perda no backend de pasta (ver o .h e
+// Loss-proof saves in the folder backend (see the .h and
 // docs/pesquisas/2026-11-05-saves-seguros.md).
 #include "sm3dl_native_a32_ctr_save_safety.h"
 
@@ -77,8 +77,8 @@ bool gRenameFailsOnExisting = false;
 std::function<bool(const std::filesystem::path&, const std::filesystem::path&)> gRenameFault;
 std::function<void(const std::filesystem::path&)> gCopyFault;
 
-// rename com os ganchos de teste: falha injetada (EIO) e a semântica do
-// Horizon (destino existente -> EEXIST).
+// rename with the test hooks: injected failure (EIO) and the Horizon
+// semantics (existing destination -> EEXIST).
 void RenamePath(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& error) {
     error.clear();
     if (gRenameFault && gRenameFault(from, to)) {
@@ -127,7 +127,7 @@ std::string Timestamp() {
     return text;
 }
 
-// base/name, ou base/name-2, -3...: nunca reaproveita uma pasta existente.
+// base/name, or base/name-2, -3...: never reuses an existing folder.
 std::filesystem::path UnusedPath(const std::filesystem::path& base, const std::string& name) {
     std::error_code error;
     auto candidate = base / name;
@@ -136,7 +136,7 @@ std::filesystem::path UnusedPath(const std::filesystem::path& base, const std::s
     return candidate;
 }
 
-// FNV-1a de 64 bits: checksum da conferência das cópias.
+// 64-bit FNV-1a: checksum for verifying the copies.
 uint64_t Checksum(const std::vector<char>& bytes) {
     uint64_t hash = 0xCBF29CE484222325ULL;
     for (const char byte : bytes) {
@@ -153,11 +153,12 @@ bool ReadBytes(const std::filesystem::path& path, std::vector<char>& bytes) {
     return !input.bad();
 }
 
-// Cópia por stream (5 KB por arquivo): não depende do copy_file da libstdc++
-// do devkitA64 (sendfile/permissões) no devoptab. A cópia só vale depois de
-// relida e conferida contra a origem (tamanho + checksum): SD cheio grava
-// uma cópia truncada sem erro visível em todo lugar. Cópia que não confere é
-// apagada (é cópia de um original que continua intacto).
+// Copy through a stream (5 KB per file): does not depend on the devkitA64
+// libstdc++ copy_file (sendfile/permissions) on the devoptab. The copy is
+// only valid after it is read back and verified against the source (size +
+// checksum): a full SD card writes a truncated copy without a visible error
+// everywhere. A copy that does not match is deleted (it is a copy of an
+// original that stays intact).
 bool CopyBytes(const std::filesystem::path& source, const std::filesystem::path& destination) {
     std::vector<char> bytes;
     if (!ReadBytes(source, bytes)) return false;
@@ -180,9 +181,10 @@ bool CopyBytes(const std::filesystem::path& source, const std::filesystem::path&
     return verified;
 }
 
-// fsync antes da troca. No Switch não há o que chamar além do que já foi
-// feito: cada escrita abre, escreve e fecha o arquivo, e o fsFileClose da
-// libnx descarrega no SD. No Windows o fechamento do stream basta.
+// fsync before the swap. On the Switch there is nothing to call beyond what
+// was already done: each write opens, writes and closes the file, and the
+// libnx fsFileClose flushes to the SD card. On Windows closing the stream is
+// enough.
 bool SyncToDisk(const std::filesystem::path& path, bool directory) {
 #if !defined(_WIN32) && !defined(__SWITCH__)
     const int descriptor = ::open(path.c_str(), directory ? (O_RDONLY | O_DIRECTORY) : O_RDONLY);
@@ -197,8 +199,9 @@ bool SyncToDisk(const std::filesystem::path& path, bool directory) {
 #endif
 }
 
-// Cópia de backup: grava <destino>.sm3dl-tmp, confere e só então dá o nome
-// final. Uma queda no meio deixa só o .sm3dl-tmp, que o prune não conta.
+// Backup copy: writes <destination>.sm3dl-tmp, verifies it and only then
+// gives it the final name. A crash in the middle leaves only the
+// .sm3dl-tmp, which the prune does not count.
 bool CopyBackup(const std::filesystem::path& source, std::filesystem::path destination) {
     std::error_code error;
     if (std::filesystem::exists(destination, error))
@@ -229,7 +232,7 @@ bool CopyTree(const std::filesystem::path& source, const std::filesystem::path& 
     return !error;
 }
 
-// Gerações: AAAAMMDD-HHMMSS ou AAAAMMDD-HHMMSS-n. Devolve (data, n).
+// Generations: YYYYMMDD-HHMMSS or YYYYMMDD-HHMMSS-n. Returns (date, n).
 std::optional<std::pair<std::string, unsigned>> ParseGeneration(const std::string& name) {
     const auto digits = [&](size_t from, size_t count) {
         return name.size() >= from + count &&
@@ -243,8 +246,8 @@ std::optional<std::pair<std::string, unsigned>> ParseGeneration(const std::strin
     return std::make_pair(name.substr(0U, 15U), static_cast<unsigned>(std::stoul(name.substr(16U))));
 }
 
-// Arquivos de uma árvore. Sem withJournal, sobras do diário e de cópia
-// interrompida (*.sm3dl-tmp/-new/-old) não contam.
+// Files of a tree. Without withJournal, journal leftovers and leftovers of an
+// interrupted copy (*.sm3dl-tmp/-new/-old) do not count.
 std::set<std::string> FilesIn(const std::filesystem::path& directory, bool withJournal) {
     std::set<std::string> files;
     std::error_code error;
@@ -260,7 +263,7 @@ std::vector<std::string> ReadBackupOrder(const std::filesystem::path& backupRoot
     std::vector<std::string> names;
     std::ifstream input(backupRoot / std::string(kCtrSaveBackupOrderFile));
     for (std::string line; std::getline(input, line);)
-        if (ParseGeneration(line)) names.push_back(line);  // linha cortada por queda não conta
+        if (ParseGeneration(line)) names.push_back(line);  // a line cut by a crash does not count
     return names;
 }
 
@@ -296,8 +299,8 @@ std::optional<std::filesystem::path> FindLatestBackupGeneration(const std::files
     return bestPath;
 }
 
-// Põe os arquivos (de dentro de directory) em <backups>/incompleto-<data>/,
-// com o mesmo caminho relativo. Nunca apaga sem antes ter a cópia conferida.
+// Puts the files (from inside directory) in <backups>/incompleto-<date>/,
+// with the same relative path. Never deletes before having the verified copy.
 void MoveAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
                const std::vector<std::filesystem::path>& files, const char* reason) {
     if (files.empty()) return;
@@ -393,9 +396,10 @@ bool CtrArchivePathContained(const std::filesystem::path& root, const std::files
     const auto target = (base / relative).lexically_normal();
     const auto within = target.lexically_relative(base);
     if (within.empty() || within == "." || *within.begin() == ".." || !target.has_filename()) return false;
-    // Componentes intermediários (entre a raiz e o arquivo) não podem ser
-    // symlink. A raiz em si pode (o usuário pode apontar savedata para outro
-    // disco). No sdmc não existe symlink e o lstat vai direto ao devoptab.
+    // Intermediate components (between the root and the file) cannot be
+    // symlinks. The root itself can (the user can point savedata to another
+    // disk). On sdmc there are no symlinks and lstat goes straight to the
+    // devoptab.
     auto walk = base;
     auto part = within.begin();
     for (auto next = std::next(part); next != within.end(); ++part, ++next) {
@@ -591,7 +595,7 @@ std::optional<std::array<uint32_t, 4>> CtrLegacySaveFormatInfo(const std::filesy
 void PruneCtrSaveBackups(const std::filesystem::path& backupRoot, size_t keep,
                          const std::filesystem::path& keepGeneration) {
     struct Generation {
-        // (posição no arquivo de ordem, ou -1 se não está nele; data; n)
+        // (position in the order file, or -1 if not in it; date; n)
         std::tuple<long, std::string, unsigned> Order;
         std::filesystem::path Path;
         std::set<std::string> Files;
@@ -624,7 +628,7 @@ void PruneCtrSaveBackups(const std::filesystem::path& backupRoot, size_t keep,
                                    generations.end(),
                                    [&](const Generation& later) { return later.Files.contains(file); });
             });
-        if (generations[index].Protected || !coveredLater) {  // recém-criada ou única cópia: fica
+        if (generations[index].Protected || !coveredLater) {  // just created or only copy: kept
             ++index;
             continue;
         }
@@ -642,20 +646,21 @@ bool ReplaceCtrSaveFile(const std::filesystem::path& source, const std::filesyst
     std::error_code error;
     RenamePath(source, destination, error);
     if (error == std::errc::file_exists) {
-        // Horizon: rename por cima de arquivo existente dá EEXIST. Nunca
-        // remover o destino antes do novo entrar: ele vira <destino>.sm3dl-old
-        // e só sai depois; se o rename do novo falha, volta para o lugar.
-        // Queda no meio: a recuperação instala o .new e devolve o .old.
+        // Horizon: rename over an existing file gives EEXIST. Never remove
+        // the destination before the new file is in: it becomes
+        // <destination>.sm3dl-old and is removed only afterwards; if the
+        // rename of the new file fails, it is put back. A crash in the middle:
+        // recovery installs the .new and puts back the .old.
         const auto previous = WithSuffix(destination, kCtrSaveJournalPreviousSuffix);
         std::error_code asideError;
         RenamePath(destination, previous, asideError);
         if (asideError == std::errc::file_exists) {
-            // .old de uma troca anterior: o destino é mais novo que ele.
+            // .old from an earlier swap: the destination is newer than it.
             std::error_code staleError;
             std::filesystem::remove(previous, staleError);
             RenamePath(destination, previous, asideError);
         }
-        if (asideError) return false;  // destino e source intactos
+        if (asideError) return false;  // destination and source intact
         RenamePath(source, destination, error);
         if (error) {
             std::error_code backError;
@@ -710,18 +715,18 @@ void CtrSaveJournal::RecoverOnce() {
         if (HasSuffix(name, kCtrSaveJournalTemporarySuffix)) temporary.push_back(entry->path());
         if (HasSuffix(name, kCtrSaveJournalPreviousSuffix)) previous.push_back(entry->path());
     }
-    // <nome>.sm3dl-new só existe depois que o temporário foi escrito por
-    // inteiro: é a versão confirmada e termina a troca.
+    // <name>.sm3dl-new exists only after the temporary was written in full:
+    // it is the committed version and finishes the swap.
     for (const auto& path : committed) {
         const auto target = WithoutSuffix(path, kCtrSaveJournalCommittedSuffix);
         const bool finished = ReplaceCtrSaveFile(path, target);
-        if (!finished) mStranded.insert(Key(target));  // a E/S lê o .new até instalar
+        if (!finished) mStranded.insert(Key(target));  // the I/O reads the .new until installed
         std::fprintf(stderr, "SM3DL_SAVE_RECOVERED interrupted replace of %s %s\n", target.string().c_str(),
                      finished ? "finished" : "FAILED (reading from .sm3dl-new)");
     }
-    // <nome>.sm3dl-old: versão anterior tirada do lugar por uma troca. Se o
-    // arquivo sumiu (queda entre os dois renames, sem .new), ela volta; se o
-    // arquivo está lá, ele é mais novo e o .old sobrou.
+    // <name>.sm3dl-old: previous version moved out of place by a swap. If the
+    // file is missing (crash between the two renames, no .new), it is put
+    // back; if the file is there, it is newer and the .old is a leftover.
     for (const auto& path : previous) {
         const auto target = WithoutSuffix(path, kCtrSaveJournalPreviousSuffix);
         std::error_code fixError;
@@ -732,8 +737,8 @@ void CtrSaveJournal::RecoverOnce() {
                      present ? "leftover previous version removed" : "previous version restored",
                      fixError ? " (FAILED)" : "");
     }
-    // Temporário sem confirmação: escrita que não chegou ao Flush/Close. O
-    // save continua o anterior; o temporário vai para os backups.
+    // Uncommitted temporary: a write that did not reach Flush/Close. The save
+    // stays the previous one; the temporary goes to the backups.
     MoveAside(mDirectory, mBackupRoot, temporary, "unconfirmed write");
 }
 
@@ -782,12 +787,13 @@ bool CtrSaveJournal::Backup(const std::filesystem::path& file, bool beforeDelete
     const auto source = ActivePath(file);
     std::error_code error;
     if (!std::filesystem::is_regular_file(source, error)) {
-        mBackedUp.insert(key);  // arquivo novo nesta execução: nada a guardar
+        mBackedUp.insert(key);  // file new in this run: nothing to keep
         return true;
     }
     auto destination = Generation() / file.lexically_normal().lexically_relative(mDirectory);
-    // Apagar depois de já ter escrito nesta execução: a geração tem a versão
-    // de antes da execução; a de agora (com o progresso da sessão) vai junto.
+    // Deleting after having already written in this run: the generation has
+    // the version from before the run; the current one (with the session's
+    // progress) goes along with it.
     if (already) destination = WithSuffix(destination, ".apagado");
     if (!CopyBackup(source, destination)) {
         std::fprintf(stderr, "SM3DL_SAVE_BACKUP_FAILED %s -> %s\n", source.string().c_str(),
@@ -797,8 +803,8 @@ bool CtrSaveJournal::Backup(const std::filesystem::path& file, bool beforeDelete
     }
     mBackedUp.insert(key);
     if (!mGenerationRegistered) {
-        // Primeira cópia conferida da execução: entra na ordem e roda o prune
-        // (que nunca apaga esta geração).
+        // First verified copy of the run: enters the order and runs the prune
+        // (which never deletes this generation).
         mGenerationRegistered = true;
         AppendBackupOrder(mBackupRoot, mGeneration.filename().string());
         PruneCtrSaveBackups(mBackupRoot, kCtrSaveBackupGenerations, mGeneration);
@@ -825,11 +831,12 @@ bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& wri
         pending->second.Writers.insert(writer);
         return true;
     }
-    // Versão confirmada que ainda não entrou (rename falhou): termina antes,
-    // senão a nova transação partiria do arquivo antigo e o .new seria
-    // sobrescrito. Se ainda não dá, a escrita falha e o .new fica.
+    // Committed version that is not in place yet (rename failed): finish it
+    // first, otherwise the new transaction would start from the old file and
+    // the .new would be overwritten. If it still fails, the write fails and
+    // the .new stays.
     if (mStranded.contains(key) && !InstallStranded(key)) return false;
-    // Sem backup o save continua protegido pela troca atômica: não bloqueia.
+    // Without a backup the save stays protected by the atomic swap: does not block.
     Backup(file, false);
     const auto temporary = WithSuffix(file, kCtrSaveJournalTemporarySuffix);
     bool exists = false;
@@ -862,7 +869,7 @@ bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& wri
                             ? CopyBytes(file, temporary)
                             : static_cast<bool>(std::ofstream(temporary, std::ios::binary | std::ios::trunc));
     if (!copied) {
-        std::filesystem::remove(temporary, error);  // cópia parcial de um original intacto
+        std::filesystem::remove(temporary, error);  // partial copy of an intact original
         return false;
     }
     mPending[key].Writers.insert(writer);
@@ -884,8 +891,8 @@ bool CtrSaveJournal::CommitNow(const std::string& key) {
     const std::filesystem::path file(key);
     const auto temporary = WithSuffix(file, kCtrSaveJournalTemporarySuffix);
     if (pending->second.Failed) {
-        // Write/SetSize falhou: o temporário tem buraco ou tamanho errado.
-        // Nunca é instalado; o save continua o anterior.
+        // Write/SetSize failed: the temporary has a hole or the wrong size.
+        // It is never installed; the save stays the previous one.
         mPending.erase(pending);
         std::error_code existsError;
         if (std::filesystem::exists(temporary, existsError))
@@ -895,7 +902,7 @@ bool CtrSaveJournal::CommitNow(const std::string& key) {
     const auto committed = WithSuffix(file, kCtrSaveJournalCommittedSuffix);
     if (!SyncToDisk(temporary, false)) return false;
     std::error_code error;
-    RenamePath(temporary, committed, error);  // destino não existe: vale no Horizon
+    RenamePath(temporary, committed, error);  // destination does not exist: works on Horizon
     if (error) return false;
     mPending.erase(pending);
     if (!ReplaceCtrSaveFile(committed, file)) {
@@ -911,7 +918,7 @@ bool CtrSaveJournal::Flush(const std::filesystem::path& file, uint64_t writer) {
     const auto key = Key(file);
     const auto pending = mPending.find(key);
     if (pending == mPending.end() || !pending->second.Writers.contains(writer)) return true;
-    if (pending->second.Writers.size() > 1U) return !pending->second.Failed;  // outro escritor ainda no meio
+    if (pending->second.Writers.size() > 1U) return !pending->second.Failed;  // another writer still in progress
     return CommitNow(key);
 }
 
@@ -943,8 +950,8 @@ bool CtrSaveJournal::PrepareDelete(const std::filesystem::path& file) {
     const auto key = Key(file);
     std::error_code error;
     if (mPending.erase(key) != 0U) std::filesystem::remove(WithSuffix(file, kCtrSaveJournalTemporarySuffix), error);
-    // .new que não entrou: já está no backup (.apagado); não pode voltar na
-    // recuperação depois do DeleteFile.
+    // .new that did not go in: it is already in the backup (.apagado); it
+    // must not come back in recovery after DeleteFile.
     if (mStranded.erase(key) != 0U) std::filesystem::remove(WithSuffix(file, kCtrSaveJournalCommittedSuffix), error);
     return true;
 }
@@ -961,14 +968,14 @@ bool CtrSaveJournal::MoveSaveAsideForFormat() {
     error.clear();
     std::filesystem::rename(mDirectory, destination, error);
     if (error) {
-        // Sem rename de pasta: copia tudo, confere e só então esvazia.
+        // No folder rename: copies everything, verifies and only then empties it.
         if (!CopyTree(mDirectory, destination) || FilesIn(destination, true) != FilesIn(mDirectory, true))
             return false;
         error.clear();
         std::filesystem::remove_all(mDirectory, error);
         if (error) return false;
     }
-    // O .format anterior vai junto, ao lado da cópia (format-<data>.format).
+    // The previous .format goes along, next to the copy (format-<date>.format).
     if (std::filesystem::is_regular_file(CtrSaveFormatPath(mDirectory), error))
         CopyBytes(CtrSaveFormatPath(mDirectory), CtrSaveFormatPath(destination));
     std::fprintf(stderr, "SM3DL_SAVE_FORMAT previous save moved to %s\n", destination.string().c_str());

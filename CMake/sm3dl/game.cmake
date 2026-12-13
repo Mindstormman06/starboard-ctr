@@ -542,9 +542,9 @@ endif()
 unset(_sm3dl_vulkan_hosts)
 sm3dl_target_defaults(sm3dl_native_game NO_WARNING_OVERRIDE)
 if (NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
-    # A sessão da janela guarda um SwitchVsyncClock em todas as plataformas;
-    # fora do Switch o .cpp só tem os stubs (Start() falso). Sem ele o link
-    # Linux falhava (~SwitchVsyncClock indefinido).
+    # The window session holds a SwitchVsyncClock on every platform; outside
+    # the Switch the .cpp has only the stubs (Start() returns false). Without
+    # it the Linux link failed (~SwitchVsyncClock undefined).
     target_sources(sm3dl_native_game PRIVATE
         tools/sm3dl/native_game_runtime/sm3dl_switch_vsync_clock.cpp)
 endif()

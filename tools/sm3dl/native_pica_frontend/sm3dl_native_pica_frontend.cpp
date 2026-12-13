@@ -31,13 +31,13 @@ constexpr uint16_t kPicaIrqRequest = 0x010U;
 constexpr uint16_t kPicaIrqCompare = 0x020U;
 constexpr uint16_t kPicaIrqMask = 0x030U;
 constexpr uint16_t kPicaIrqAutoStop = 0x034U;
-// Canais de command buffer da PICA: SIZEn (unidades de 8 bytes), ADDRn
-// (endereço físico / 8) e JUMPn (qualquer escrita salta para o buffer n).
+// PICA command buffer channels: SIZEn (units of 8 bytes), ADDRn (physical
+// address / 8) and JUMPn (any write jumps to buffer n).
 constexpr uint16_t kPicaCommandBufferSize0 = 0x238U;
 constexpr uint16_t kPicaCommandBufferAddress0 = 0x23AU;
 constexpr uint16_t kPicaCommandBufferJump0 = 0x23CU;
 constexpr uint16_t kPicaCommandBufferJump1 = 0x23DU;
-// Uma lista que salta para si mesma não pode prender o host.
+// A list that jumps to itself must not trap the host.
 constexpr uint32_t kMaximumCommandBufferJumps = 4096U;
 constexpr uint16_t kPicaGeometryShaderBase = 0x280U;
 constexpr uint16_t kPicaVertexShaderBase = 0x2B0U;
@@ -1874,8 +1874,8 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         return true;
     }
 
-    // Endereço e palavras do buffer em execução: começam na lista do GSP e
-    // trocam a cada CMDBUF_JUMP0/1 (o resto do buffer anterior não roda).
+    // Address and words of the running buffer: they start at the GSP list and
+    // change at each CMDBUF_JUMP0/1 (the rest of the previous buffer does not run).
     uint32_t commandListAddress = command.Parameters[0];
     std::span<const uint32_t> commandListWords = submittedListWords;
     const uint32_t commandListSize = command.Parameters[1];
@@ -2648,8 +2648,8 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
         }
     }
     if (pendingJumpChannel.has_value()) {
-        // O salto vale ao fim do pacote que o escreveu (o SM3DL escreve
-        // SIZE0/1, ADDR0/1 e JUMP0 numa só escrita agrupada).
+        // The jump takes effect at the end of the packet that wrote it (SM3DL
+        // writes SIZE0/1, ADDR0/1 and JUMP0 in a single grouped write).
         const uint32_t channel = *pendingJumpChannel;
         pendingJumpChannel.reset();
         if (!PerformCommandBufferJump(channel, jumpCount, commandListWords,

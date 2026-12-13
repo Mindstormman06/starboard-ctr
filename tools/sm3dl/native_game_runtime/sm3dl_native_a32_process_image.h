@@ -42,12 +42,12 @@ struct NativeA32ProcessImageManifest {
     uint64_t RomFsImageFileSize = 0;
     uint64_t RomFsImageOffset = 0;
     uint64_t RomFsImageSize = 0;
-    // Opcional (source.exefs_directory): seções icon/banner/logo do ExeFS para
-    // o archive SelfNCCH. Ausente nos manifestos do SM3DL.
+    // Optional (source.exefs_directory): ExeFS icon/banner/logo sections for
+    // the SelfNCCH archive. Absent in the SM3DL manifests.
     std::filesystem::path ExeFsDirectory;
     std::string ProcessName;
-    // Program id do ExHeader (0x200); ausente nos manifestos antigos do SM3DL.
-    // Escolhe o perfil de título (ctr_title_profile.h).
+    // ExHeader program id (0x200); absent in the old SM3DL manifests.
+    // Selects the title profile (ctr_title_profile.h).
     std::optional<uint64_t> TitleId;
     uint32_t EntryAddress = 0;
     uint32_t PageSize = 0;

@@ -55,7 +55,7 @@ STAGE_BASE = (0x0C0, 0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8)
 CMDL_MATERIALS = 0xBC
 MTOB_FLAGS, MTOB_TEXCOORD, MTOB_MAPPERS, MTOB_PROCTEX, MTOB_FRAGSHADER = 0x18, 0x1C, 0x274, 0x280, 0x288
 FS_STAGES, FS_STAGE_SIZE, FS_TAIL = 0x2C, 0x1C, 0xD4
-# TexCoordConfig -> (tex2 usa coordenada 1, coordenada da textura procedural)
+# TexCoordConfig -> (tex2 uses coordinate 1, coordinate of the procedural texture)
 TEXCOORD_CONFIG = {0: (False, 0), 1: (True, 0), 2: (True, 1), 3: (True, 2), 4: (False, 1), 5: (False, 2)}
 VALID_SOURCES = {0, 1, 2, 3, 4, 5, 6, 0xD, 0xE, 0xF}
 VALID_COLOR_OPERANDS = {0, 1, 2, 3, 4, 5, 8, 9, 0xC, 0xD}
@@ -86,10 +86,10 @@ def _name(d: bytes, at: int) -> str:
 
 def dict_entries(d: bytes, at: int) -> list[tuple[str, int]]:
     if d[at:at + 4] != b'DICT':
-        raise CgfxError(f'DICT esperado em 0x{at:x}')
+        raise CgfxError(f'DICT expected at 0x{at:x}')
     n = _u32(d, at + 8)
     if n > 0x10000:
-        raise CgfxError(f'DICT com {n} entradas')
+        raise CgfxError(f'DICT with {n} entries')
     out = []
     for i in range(1, n + 1):
         node = at + 0xC + i * 0x10
@@ -119,7 +119,7 @@ def iter_szs_archives(root: str):
         with open(root, 'rb') as img:
             head = img.read(0x60)
             if head[:4] != b'IVFC':
-                raise ValueError(f'{root}: não é imagem IVFC RomFS')
+                raise ValueError(f'{root}: not an IVFC RomFS image')
             mhs = struct.unpack_from('<I', head, 0x08)[0]
             bb = struct.unpack_from('<I', head, 0x4C)[0]
             l3 = (0x60 + mhs + (1 << bb) - 1) & ~((1 << bb) - 1)
@@ -163,22 +163,22 @@ def iter_szs_archives(root: str):
 
 def models(d: bytes) -> list[tuple[str, int]]:
     if d[:4] != b'CGFX':
-        raise CgfxError('não é CGFX')
+        raise CgfxError('not CGFX')
     data = struct.unpack_from('<H', d, 6)[0]
     if d[data:data + 4] != b'DATA':
-        raise CgfxError('seção DATA ausente')
+        raise CgfxError('DATA section missing')
     count = _u32(d, data + 8)
     return dict_entries(d, _ptr(d, data + 0xC)) if count else []
 
 
 def model_materials(d: bytes, cmdl: int) -> list[tuple[str, int]]:
     if d[cmdl + 4:cmdl + 8] != b'CMDL':
-        raise CgfxError(f'CMDL esperado em 0x{cmdl:x}')
+        raise CgfxError(f'CMDL expected at 0x{cmdl:x}')
     if not _u32(d, cmdl + CMDL_MATERIALS):
         return []
     mats = dict_entries(d, _ptr(d, cmdl + CMDL_MATERIALS + 4))
     if len(mats) != _u32(d, cmdl + CMDL_MATERIALS):
-        raise CgfxError('nº de materiais do CMDL não bate com o DICT')
+        raise CgfxError('CMDL material count does not match the DICT')
     return mats
 
 
@@ -189,7 +189,7 @@ def validate(source: int, operand: int, combine: int, scale: int) -> list[str]:
         if source >> shift & 0xF not in VALID_SOURCES:
             bad.append('source')
     if source & 0xF000F000 or operand & 0xFF000000 or combine & 0xFFF0FFF0 or scale & 0xFFFCFFFC:
-        bad.append('bits reservados')
+        bad.append('reserved bits')
     for shift in (0, 4, 8):
         if operand >> shift & 0xF not in VALID_COLOR_OPERANDS or operand >> (12 + shift) & 0xF > 7:
             bad.append('operand')
@@ -204,27 +204,27 @@ def material_registers(d: bytes, mtob: int, full_scene: bool = False,
                        lut_abs: dict[tuple[str, str], bool] | None = None) -> tuple[dict[int, int], bool, list[str]]:
     """PICA registers of the material, fragment lighting on, anomalies."""
     if d[mtob + 4:mtob + 8] != b'MTOB':
-        raise CgfxError(f'MTOB esperado em 0x{mtob:x}')
+        raise CgfxError(f'MTOB expected at 0x{mtob:x}')
     anomalies: list[str] = []
     flags = _u32(d, mtob + MTOB_FLAGS)
     fs = _ptr(d, mtob + MTOB_FRAGSHADER)
     if not fs or fs + FS_TAIL + 0x20 > len(d):
-        raise CgfxError('MTOB sem fragment shader')
+        raise CgfxError('MTOB without fragment shader')
     regs: dict[int, int] = {}
     for stage, base in enumerate(STAGE_BASE):
         at = fs + FS_STAGES + stage * FS_STAGE_SIZE
         _, source, header, operand, combine, _, scale = struct.unpack_from('<7I', d, at)
         if header != 0x804F0000 | base:
-            raise CgfxError(f'cabeçalho do estágio {stage} = 0x{header:08x}')
+            raise CgfxError(f'stage {stage} header = 0x{header:08x}')
         anomalies += validate(source, operand, combine, scale)
         regs[base], regs[base + 1], regs[base + 2], regs[base + 4] = source, operand, combine, scale
     tail = struct.unpack_from('<8I', d, fs + FS_TAIL)
     expected = (0x000F0104, 0x000F00FD, 0x000200E0, 0x000201C3)
     if tail[1::2] != expected:
-        raise CgfxError('cabeçalhos de alpha test/buffer: ' + ' '.join(f'{h:08x}' for h in tail[1::2]))
+        raise CgfxError('alpha test/buffer headers: ' + ' '.join(f'{h:08x}' for h in tail[1::2]))
     alpha, buffer = tail[0], tail[4]
     if buffer & ~0xFF00:
-        anomalies.append('0xE0 fora do byte 1')
+        anomalies.append('0xE0 outside byte 1')
     regs[0x0E0] = buffer & 0xFF00
     texture = 0
     for unit in range(3):
@@ -239,7 +239,7 @@ def material_registers(d: bytes, mtob: int, full_scene: bool = False,
         texture |= 1 << 13
     if _u32(d, mtob + MTOB_PROCTEX):
         texture |= 1 << 10 | proc_coord << 8
-        anomalies.append('textura procedural (regs 0xA8.. não emitidos)')
+        anomalies.append('procedural texture (regs 0xA8.. not emitted)')
     regs[0x080] = texture
     if alpha & ~0xFF71:
         anomalies.append('alpha test')
@@ -328,7 +328,7 @@ def scan_code_bin(code_bytes: bytes, lit_configs: set[tuple[tuple[int, int], ...
             eft_off = pos
             break
     if eft_off is None:
-        raise CgfxError('tabela de 28 combiners nw::eft não encontrada em code.bin')
+        raise CgfxError('table of 28 nw::eft combiners not found in code.bin')
 
     for idx in range(28):
         w = struct.unpack_from('<10I', code_bytes, eft_off + idx * 0x28)
@@ -472,13 +472,13 @@ def main() -> int:
         elif arg.startswith('--code-bin='):
             code_bin = arg.split('=', 1)[1]
         elif arg.startswith('--'):
-            print(f'opção desconhecida: {arg}', file=sys.stderr)
+            print(f'unknown option: {arg}', file=sys.stderr)
             return 2
         else:
             pos_args.append(arg)
         idx += 1
     if len(pos_args) != 2:
-        print('uso: cgfx_tev_registers.py <pasta-romfs|romfs.bin> <saida.txt> [--census] [--full-scene] [--code-bin <code.bin>]',
+        print('usage: cgfx_tev_registers.py <romfs-folder|romfs.bin> <output.txt> [--census] [--full-scene] [--code-bin <code.bin>]',
               file=sys.stderr)
         return 2
     root, output = pos_args
@@ -523,10 +523,10 @@ def main() -> int:
                                 at_regs[0x104] = at
                                 record(at_regs, False)
         tev[tev_key(regs)] += 1
-        totals['materiais'] += 1
+        totals['materials'] += 1
         if is_lit:
             tev_lit.add(tev_key(regs))
-            totals['materiais com luz'] += 1
+            totals['lit materials'] += 1
         for item in set(bad):
             anomalies[item] += 1
 
@@ -541,9 +541,9 @@ def main() -> int:
         for inner, blob in content:
             if blob[:4] != b'CGFX':
                 continue
-            totals['arquivos CGFX'] += 1
+            totals['CGFX files'] += 1
             try:
-                totals['modelos'] += scan_cgfx(blob, sink, full_scene=full_scene)
+                totals['models'] += scan_cgfx(blob, sink, full_scene=full_scene)
             except (CgfxError, IndexError, struct.error) as error:
                 errors.append(f'{name}/{inner}: {error}')
     if code_bin is not None:
@@ -556,15 +556,15 @@ def main() -> int:
             f.write(f'm{index:04d} ' + ' '.join(f'{r:x}={v:x}' for r, v in sorted(regs.items())) + '\n')
             if key in lit:
                 luz.write(f'm{index:04d}\n')
-    print(f'{len(unique)} materiais únicos ({len(lit)} com luz de fragmento), {len(errors)} falhas')
+    print(f'{len(unique)} unique materials ({len(lit)} with fragment lighting), {len(errors)} failures')
     if census:
         print(', '.join(f'{k}={v}' for k, v in totals.items()))
-        print(f'programas TEV únicos (só combiners)={len(tev)} (com luz de fragmento={len(tev_lit)})')
-        print(f'TEV + texturas + buffer + alpha test={len(unique)}')
+        print(f'unique TEV programs (combiners only)={len(tev)} (with fragment lighting={len(tev_lit)})')
+        print(f'TEV + textures + buffer + alpha test={len(unique)}')
         stages = collections.Counter(active_stages(dict(zip(
             [b + k for b in STAGE_BASE for k in (0, 1, 2, 4)], key))) for key in tev)
-        print('estágios ativos por programa:', sorted(stages.items()))
-        print('anomalias:', dict(anomalies) or 'nenhuma')
+        print('active stages per program:', sorted(stages.items()))
+        print('anomalies:', dict(anomalies) or 'none')
     for line in errors[:10]:
         print(' ', line)
     return 1 if errors else 0

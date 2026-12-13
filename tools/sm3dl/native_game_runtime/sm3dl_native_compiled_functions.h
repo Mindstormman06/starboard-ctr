@@ -46,16 +46,16 @@ struct Sm3dlWholeAotExternalTarget {
 
 bool Sm3dlWholeAotAvailable() noexcept;
 
-// Substituições nativas de funções guest (sm3dl_native_guest_overrides).
-// Sem efeito quando o build não as compila (módulo whole-AOT pré-compilado).
+// Native overrides of guest functions (sm3dl_native_guest_overrides).
+// No effect when the build does not compile them (precompiled whole-AOT module).
 void SetSm3dlGuestOverridesActive(bool enabled) noexcept;
-// Liga o perfil guest às substituições nativas (Sm3dlGuestOverrideProfileHook
-// em sm3dl_native_guest_overrides.h); sem substituições no build, nada faz.
+// Connects the guest profile to the native overrides (Sm3dlGuestOverrideProfileHook
+// in sm3dl_native_guest_overrides.h); without overrides in the build, does nothing.
 void RegisterSm3dlGuestOverrideProfileHook(
     sm3dl::recomp::a32::BlockEntryCallback callback,
     bool (*forwards)(const void* user, uint32_t first, uint32_t last) noexcept,
     void (*mark)(void* user, uint32_t pc) noexcept) noexcept;
-// Uma linha por substituição: entrada, nome, execuções nativas e recusas.
+// One line per override: entry, name, native runs and declines.
 std::string DescribeSm3dlGuestOverrides();
 std::span<const uint32_t> Sm3dlCompiledFunctionEntryPoints(
     bool includeWholeAot = true,

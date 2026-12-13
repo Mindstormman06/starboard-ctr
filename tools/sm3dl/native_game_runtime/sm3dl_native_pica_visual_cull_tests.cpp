@@ -1,4 +1,4 @@
-// "Piscada" ao girar a câmera rápido com fps60 (native30_interpolated).
+// "Flicker" when turning the camera fast with fps60 (native30_interpolated).
 //
 // The game culls its world pieces with the camera of each guest step. While
 // the camera turns fast, every step adds pieces at one screen edge and drops
@@ -284,9 +284,9 @@ void TestStillCameraIsUnchanged() {
         same = a.Draws[i].BasePlan == b.Draws[i].BasePlan &&
                a.Draws[i].VertexUniforms.has_value() == b.Draws[i].VertexUniforms.has_value();
     }
-    Check(same, "câmera parada: amostra intermediária igual à antiga");
+    Check(same, "still camera: in-between sample equal to the old one");
     Check(fixed.UnmatchedStats().UnmatchedCurrent == 0 && fixed.UnmatchedStats().InsertedPrevious == 0,
-          "câmera parada: nenhum draw sem par");
+          "still camera: no unpaired draw");
 }
 
 } // namespace
@@ -299,30 +299,30 @@ int main() {
     const Sm3dlPicaVisualTransitionOptions exactOnly{.ExactStep = true, .CarryUnmatched = false};
     const Sm3dlPicaVisualTransitionOptions fixed{.ExactStep = true, .CarryUnmatched = true};
     for (const bool precomposed : {false, true}) {
-        const char* mode = precomposed ? "câmera nas linhas do modelo" : "câmera nas linhas de view";
-        std::printf("== %s, giro de %.0f graus por passo\n", mode, kStepDegrees);
+        const char* mode = precomposed ? "camera in the model rows" : "camera in the view rows";
+        std::printf("== %s, turn of %.0f degrees per step\n", mode, kStepDegrees);
         const auto before = Spin(precomposed, false, legacy, 80);
         const auto exact = Spin(precomposed, false, exactOnly, 80);
         Sm3dlPicaVisualUnmatchedStats stats;
         const auto after = Spin(precomposed, false, fixed, 80, &stats);
         const auto shared = Spin(precomposed, true, fixed, 80);
-        Report("antigo (amostra sobre o quadro novo)", before);
-        Report("so exact_step", exact);
+        Report("old (sample over the new frame)", before);
+        Report("exact_step only", exact);
         Report("exact_step + carry_unmatched", after);
-        Report("idem, um programa para todas", shared);
+        Report("same, one program for all", shared);
         Check(before.Missing > 0 && before.Displaced > 0,
-              std::string(mode) + ": o caminho antigo mostra o defeito (buracos e peças deslocadas)");
-        Check(exact.Total() < before.Total(), std::string(mode) + ": exact_step sozinho já reduz");
-        Check(after.Total() == 0, std::string(mode) + ": com a correção nenhuma peça falta ou sai do lugar");
-        Check(stats.CameraMeasured && stats.WithoutCamera == 0, std::string(mode) + ": câmera medida nos draws pareados");
+              std::string(mode) + ": the old path shows the defect (holes and displaced pieces)");
+        Check(exact.Total() < before.Total(), std::string(mode) + ": exact_step alone reduces it");
+        Check(after.Total() == 0, std::string(mode) + ": with the fix no piece is missing or out of place");
+        Check(stats.CameraMeasured && stats.WithoutCamera == 0, std::string(mode) + ": camera measured in the paired draws");
         // B48 (2026-12-08): a previous-only draw whose program also has an unpaired draw in the newer step is
         // taken as a replaced effect batch and not inserted. Pieces leaving the screen that share a program with
         // pieces entering it are then absent from the in-between picture (one refresh); nothing else differs.
         Check(shared.MissingLeaving > 0 && shared.Missing == shared.MissingLeaving && shared.Displaced == 0 &&
                   shared.Extra == 0,
-              std::string(mode) + ": programa único: só as peças que saem faltam no quadro intermediário (B48)");
+              std::string(mode) + ": one program: only leaving pieces are missing in the in-between frame (B48)");
     }
     TestStillCameraIsUnchanged();
-    std::printf("%s\n", gFailures == 0 ? "todos ok" : "FALHOU");
+    std::printf("%s\n", gFailures == 0 ? "all ok" : "FAILED");
     return gFailures == 0 ? 0 : 1;
 }

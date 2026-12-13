@@ -1529,9 +1529,9 @@ class Sm3dlPicaPacketSink {
     virtual void EndCommandListBatch() {}
 };
 
-// Lê um command buffer da PICA pelo endereço FÍSICO (CMDBUF_ADDRn * 8) para
-// CMDBUF_JUMP0/1: devolve as palavras e o endereço do guest onde o buffer
-// está mapeado (atribuição das escritas). False = faixa sem mapa.
+// Reads a PICA command buffer by its PHYSICAL address (CMDBUF_ADDRn * 8) for
+// CMDBUF_JUMP0/1: returns the words and the guest address where the buffer is
+// mapped (attribution of the writes). False = unmapped range.
 using Sm3dlPicaCommandBufferReader = std::function<bool(
     uint32_t physicalAddress, uint32_t byteSize, std::vector<uint32_t>& words,
     uint32_t& guestAddress)>;

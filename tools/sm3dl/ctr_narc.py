@@ -25,7 +25,7 @@ import sys
 
 def yaz0(data: bytes) -> bytes:
     if data[:4] != b'Yaz0':
-        raise ValueError('não é Yaz0')
+        raise ValueError('not Yaz0')
     size = struct.unpack_from('>I', data, 4)[0]
     out = bytearray()
     src = 16
@@ -50,7 +50,7 @@ def yaz0(data: bytes) -> bytes:
                 count += 2
             start = len(out) - distance
             if start < 0:
-                raise ValueError('Yaz0 com referência antes do início')
+                raise ValueError('Yaz0 with a reference before the start')
             if distance >= count:
                 out += out[start:start + count]
             else:
@@ -61,12 +61,12 @@ def yaz0(data: bytes) -> bytes:
 
 def _section(data: bytes, offset: int, magic: bytes) -> tuple[int, int]:
     if data[offset:offset + 4] != magic:
-        raise ValueError(f'esperava {magic!r} em 0x{offset:x}, achei {data[offset:offset + 4]!r}')
+        raise ValueError(f'expected {magic!r} at 0x{offset:x}, found {data[offset:offset + 4]!r}')
     return offset, struct.unpack_from('<I', data, offset + 4)[0]
 
 
 def _names(data: bytes, btnf: int, count: int) -> list[str]:
-    """Nomes completos (com subpastas) na ordem dos ids do BTAF."""
+    """Full names (with subfolders) in the order of the BTAF ids."""
     names = [f'{i:04d}.bin' for i in range(count)]
     table = btnf + 8
     root_dirs = struct.unpack_from('<H', data, table + 6)[0]
@@ -100,12 +100,12 @@ def _names(data: bytes, btnf: int, count: int) -> list[str]:
 
 def narc(data: bytes) -> list[tuple[str, bytes]]:
     if data[:8] != b'NARC\xfe\xff\x00\x01':
-        raise ValueError('não é NARC little-endian')
+        raise ValueError('not a little-endian NARC')
     header_size = struct.unpack_from('<H', data, 0xC)[0]
     btaf, btaf_size = _section(data, header_size, b'BTAF')
     count = struct.unpack_from('<H', data, btaf + 8)[0]
     if btaf + 12 + count * 8 > btaf + btaf_size:
-        raise ValueError('BTAF menor que o nº de arquivos')
+        raise ValueError('BTAF smaller than the file count')
     btnf, btnf_size = _section(data, btaf + btaf_size, b'BTNF')
     gmif, gmif_size = _section(data, btnf + btnf_size, b'GMIF')
     base, end = gmif + 8, gmif + gmif_size
@@ -114,7 +114,7 @@ def narc(data: bytes) -> list[tuple[str, bytes]]:
     for i in range(count):
         start, stop = struct.unpack_from('<II', data, btaf + 12 + i * 8)
         if not start <= stop <= end - base:
-            raise ValueError(f'arquivo {i} fora do GMIF (0x{start:x}..0x{stop:x})')
+            raise ValueError(f'file {i} outside GMIF (0x{start:x}..0x{stop:x})')
         files.append((names[i], data[base + start:base + stop]))
     return files
 
@@ -129,10 +129,10 @@ def open_szs(path: str) -> list[tuple[str, bytes]]:
 
 def kind(name: str, blob: bytes) -> str:
     magic = blob[:4]
-    ext = os.path.splitext(name)[1].lower() or '(sem ext)'
+    ext = os.path.splitext(name)[1].lower() or '(no ext)'
     if len(magic) == 4 and all(0x41 <= c <= 0x5A or 0x61 <= c <= 0x7A for c in magic[:2]):
         return f'{ext} {bytes(c for c in magic if 0x20 < c < 0x7F).decode()}'
-    return f'{ext} (sem magia no início)'
+    return f'{ext} (no magic at the start)'
 
 
 def census(root: str) -> int:
@@ -155,17 +155,17 @@ def census(root: str) -> int:
                 files += 1
                 kinds[kind(inner, blob)] += 1
                 sizes[kind(inner, blob)] += len(blob)
-    print(f'{archives} .szs com NARC, {files} arquivos dentro, {len(errors)} falhas')
+    print(f'{archives} .szs with NARC, {files} files inside, {len(errors)} failures')
     for key, value in kinds.most_common():
         print(f'{value:6d} {sizes[key] / 1e6:9.2f} MB  {key}')
     for line in errors[:10]:
-        print('  falha:', line)
+        print('  failure:', line)
     return 1 if errors else 0
 
 
 def main() -> int:
     if len(sys.argv) < 3 or sys.argv[1] not in ('list', 'extract', 'census'):
-        print(__doc__ or 'uso: ctr_narc.py list|extract|census ...', file=sys.stderr)
+        print(__doc__ or 'usage: ctr_narc.py list|extract|census ...', file=sys.stderr)
         return 2
     if sys.argv[1] == 'census':
         return census(sys.argv[2])
@@ -178,7 +178,7 @@ def main() -> int:
     for name, blob in content:
         target = os.path.realpath(os.path.join(out, name))
         if not target.startswith(out + os.sep):
-            print('nome suspeito ignorado:', name, file=sys.stderr)
+            print('suspicious name ignored:', name, file=sys.stderr)
             continue
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, 'wb') as f:

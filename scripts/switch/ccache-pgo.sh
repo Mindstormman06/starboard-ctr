@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Launcher do ccache para os shards whole-AOT compilados com PGO do GCC.
+# ccache launcher for the whole-AOT shards compiled with GCC PGO.
 #
-# Sem ele o ccache (4.14) nunca guardava esses shards e todo build "use"
-# recompilava os 256:
-# - recusa -fprofile-partial-training ("unsupported compiler option");
-# - com -fprofile-prefix-path procura o .gcda com o nome errado, não acha e
-#   desiste ("no profile data file found").
-# Aqui as flags de PGO saem da linha que o ccache vê e voltam num wrapper do
-# compilador. O conteúdo do wrapper (flags + versão do GCC real) é o que o
-# ccache compara (compiler_check=content), e o .gcda do objeto entra no hash
-# (CCACHE_EXTRAFILES), então um perfil novo invalida só os shards cujo .gcda
-# mudou.
+# Without it ccache (4.14) never stored these shards and every "use" build
+# recompiled all 256:
+# - it refuses -fprofile-partial-training ("unsupported compiler option");
+# - with -fprofile-prefix-path it looks for the .gcda under the wrong name,
+#   does not find it and gives up ("no profile data file found").
+# Here the PGO flags are removed from the command line that ccache sees and
+# are put back in a compiler wrapper. The wrapper's content (flags + version
+# of the real GCC) is what ccache compares (compiler_check=content), and the
+# object's .gcda is added to the hash (CCACHE_EXTRAFILES), so a new profile
+# invalidates only the shards whose .gcda changed.
 #
-#   ccache-pgo.sh <diretório dos .gcda> <compilador> <argumentos...>
-# O diretório de trabalho é a árvore de build (-fprofile-prefix-path), como no
-# Ninja; o .gcda se chama <objeto sem extensão, com / trocado por #>.gcda.
+#   ccache-pgo.sh <directory of the .gcda files> <compiler> <arguments...>
+# The working directory is the build tree (-fprofile-prefix-path), as in
+# Ninja; the .gcda is named
+# <object without extension, with / replaced by #>.gcda.
 set -eu
 profile_dir=$1 compiler=$2
 shift 2

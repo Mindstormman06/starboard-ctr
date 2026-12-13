@@ -33,7 +33,7 @@ const char *ThreadStatusName(NativeA32ThreadStatus status) {
     return "unknown";
 }
 
-// Aspas e barras do nome do evento não quebram a linha.
+// Quotes and slashes in the event name do not break the line.
 std::string Quoted(std::string_view text) {
     std::string out;
     out.reserve(text.size() + 2U);
@@ -124,8 +124,8 @@ std::string GuestStateDumper::Format(const NativeA32Process &process,
            host.GspSharedMemoryAddress().value_or(0U));
     mLastSvcTotal = svcTotal;
 
-    // Último SVC de cada thread (o histórico guarda o último por thread mesmo
-    // quando o anel de eventos recentes já o descartou).
+    // Last SVC of each thread (the history keeps the last one per thread even
+    // when the ring of recent events has already dropped it).
     const auto &events = host.SvcEvents();
     std::vector<const NativeA32CtrSvcEvent *> lastByThread(process.ThreadCount(),
                                                            nullptr);

@@ -258,8 +258,8 @@ def build_manifest(
         raise ValueError("process image collides with the main stack")
 
     process_name = exheader[0:8].split(b"\0", 1)[0].decode("ascii", "strict")
-    # ARM11 local system capabilities: program id. O runtime escolhe o perfil
-    # de título por ele (ctr_title_profile.h); SM3DL = 0x00040000000334/5/600.
+    # ARM11 local system capabilities: program id. The runtime selects the
+    # title profile by it (ctr_title_profile.h); SM3DL = 0x00040000000334/5/600.
     title_id = struct.unpack_from("<Q", exheader, 0x200)[0]
     segments = [
         {
@@ -357,9 +357,9 @@ def build_manifest(
             "priority": exheader[0x20F],
         },
     }
-    # Seções do ExeFS (icon/banner/logo, de tools/ctr/ncch_extract.py) para o
-    # archive SelfNCCH do host. Ausente = chave ausente: o manifesto do SM3DL
-    # não muda.
+    # ExeFS sections (icon/banner/logo, from tools/ctr/ncch_extract.py) for the
+    # host's SelfNCCH archive. Absent = key absent: the SM3DL manifest does not
+    # change.
     if exefs_directory is not None:
         if not exefs_directory.is_dir():
             raise ValueError(f"ExeFS directory does not exist: {exefs_directory}")
@@ -389,7 +389,7 @@ def main() -> int:
     parser.add_argument(
         "--exefs-dir",
         type=Path,
-        help="pasta com as seções icon/banner/logo do ExeFS (archive SelfNCCH)",
+        help="folder with the ExeFS icon/banner/logo sections (SelfNCCH archive)",
     )
     args = parser.parse_args()
 

@@ -88,7 +88,7 @@ NSHARDS=$(find "$SHARDS" -maxdepth 1 -name 'sm3dl_whole_aot_shard_*.cpp' | wc -l
 echo "shards: $NSHARDS in $SHARDS"
 [ -f "$SHARDS/whole_aot_cpp_manifest.json" ] || echo "warning: no whole_aot_cpp_manifest.json (only product mode needs it)"
 
-# --- 1. configurar -----------------------------------------------------------
+# --- 1. configure ------------------------------------------------------------
 LAUNCHER=()
 command -v ccache >/dev/null && LAUNCHER=(-DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache)
 DEPS=()
@@ -101,7 +101,7 @@ if [ -n "$HOST_DEPS" ] && [ -d "$HOST_DEPS" ]; then
   DEPS+=("-DCMAKE_PREFIX_PATH=$HOST_DEPS")
   [ -f "$HOST_DEPS/include/vulkan/vulkan.h" ] && DEPS+=("-DVulkan_INCLUDE_DIR=$HOST_DEPS/include")
 fi
-mkdir -p "$BUILD/sem_registro_a32"   # vazio: sem sm3dl_native_a32_aot (SM3DL)
+mkdir -p "$BUILD/sem_registro_a32"   # empty: no sm3dl_native_a32_aot (SM3DL)
 echo "configuring $BUILD (OPT=$OPT)"
 cmake -S "$REPO" -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
@@ -122,10 +122,10 @@ cmake -S "$REPO" -B "$BUILD" -G Ninja \
   > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
 [ "$CONFIGURE_ONLY" = 1 ] && { echo "configured: $BUILD"; exit 0; }
 
-# --- 2. compilar (nice, -j JOBS, teto de temperatura) --------------------------
+# --- 2. compile (nice, -j JOBS, temperature ceiling) ---------------------------
 temp() { sensors 2>/dev/null | awk '/^(Package id 0|Tctl):/ {gsub(/[+°C]/, "", $2); gsub(/[+°C]/, "", $4); v=($1=="Tctl:")?$2:$4; print int(v); exit}'; }
-# Regera o build.ninja antes (o glob dos shards força um re-run do CMake e o
-# dry-run contaria 0 etapas).
+# Regenerates build.ninja first (the shard glob forces a CMake re-run and the
+# dry run would count 0 steps).
 ninja -C "$BUILD" build.ninja > /dev/null 2>&1 || true
 ETAPAS=$(cd "$BUILD" && ninja -n "$TARGET" | grep -c -E 'Building|Linking' || true)
 echo "steps: $ETAPAS, $JOBS jobs, limit ${LIMITE} °C"
@@ -150,10 +150,10 @@ if ! wait "$PID"; then
 fi
 echo "compiled in $(( $(date +%s) - START )) s: $BUILD/$TARGET"
 
-# --- 3. manifesto do processo -------------------------------------------------
+# --- 3. process manifest ------------------------------------------------------
 OUT="$BUILD/title"
 mkdir -p "$OUT"
-# Seções do ExeFS (ncch_extract.py: <extract>/exefs) para o archive SelfNCCH.
+# ExeFS sections (ncch_extract.py: <extract>/exefs) for the SelfNCCH archive.
 EXEFS_ARGS=()
 [ -d "$(dirname "$ROMFS")/exefs" ] && EXEFS_ARGS=(--exefs-dir "$(dirname "$ROMFS")/exefs")
 KIT_TOOLS="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
@@ -167,7 +167,7 @@ else
     ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} --output "$OUT/process.json"
 fi
 
-# --- 4. rodar -----------------------------------------------------------------
+# --- 4. run -------------------------------------------------------------------
 if [ "$TARGET" != ctr_title_boot_probe ]; then
   echo "manifest: $OUT/process.json"
   exit 0

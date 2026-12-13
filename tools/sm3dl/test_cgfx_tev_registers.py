@@ -1,4 +1,4 @@
-"""Regressão de ctr_narc.py e cgfx_tev_registers.py com bytes sintéticos (sem dados do jogo).
+"""Regression tests of ctr_narc.py and cgfx_tev_registers.py with synthetic bytes (no game data).
 
     python3 -m unittest tools/sm3dl/test_cgfx_tev_registers.py
 """
@@ -85,7 +85,7 @@ def build_narc(files: list[tuple[bytes, bytes]]) -> bytes:
 
 class Yaz0NarcTests(unittest.TestCase):
     def test_yaz0_literal_and_overlapping_backref(self) -> None:
-        # 'a','b' literais; cópia de 6 a distância 2 (sobreposta); cópia longa de 0x13 a distância 1; 'c'
+        # 'a','b' literals; copy of 6 at distance 2 (overlapping); long copy of 0x13 at distance 1; 'c'
         packed = b'Yaz0' + struct.pack('>I', 2 + 6 + 0x13 + 1) + bytes(8)
         packed += bytes([0b11001000]) + b'ab' + bytes([0x40, 0x01]) + bytes([0x00, 0x00, 0x01]) + b'c'
         self.assertEqual(ctr_narc.yaz0(packed), b'ab' * 4 + b'b' * 0x13 + b'c')
@@ -96,7 +96,7 @@ class Yaz0NarcTests(unittest.TestCase):
             ctr_narc.yaz0(packed)
 
     def test_szs_is_narc_not_sarc(self) -> None:
-        # SM3DL: o .szs traz NARC (BTAF/BTNF/GMIF), não SARC.
+        # SM3DL: the .szs holds NARC (BTAF/BTNF/GMIF), not SARC.
         data = build_narc([(b'Modelo.bcmdl', b'CGFX1234'), (b'InitActor.byml', b'YB\x01\x00xyz')])
         packed = b'Yaz0' + struct.pack('>I', len(data)) + bytes(8)
         for k in range(0, len(data), 8):
@@ -129,10 +129,10 @@ class CgfxTevTests(unittest.TestCase):
         self.assertEqual((model, material), ('Modelo', 'Material'))
         self.assertEqual((regs[0xC0], regs[0xC1], regs[0xC2], regs[0xC4]), STAGE0)
         self.assertEqual(regs[0xF8], 0x000F000F)
-        self.assertNotIn(0xC3, regs)  # cor constante fica fora, como no CMB
+        self.assertNotIn(0xC3, regs)  # constant color is left out, as in the CMB
         self.assertEqual(regs[0xE0], 0x900)
         self.assertEqual(regs[0x104], 0x8061)
-        # unidades 0 e 2 com mapper, TexCoordConfig 0110 -> tex2 usa a coordenada 1
+        # units 0 and 2 with a mapper, TexCoordConfig 0110 -> tex2 uses coordinate 1
         self.assertEqual(regs[0x80], 0b101 | 1 << 13)
         self.assertTrue(lit)
         self.assertEqual(bad, [])

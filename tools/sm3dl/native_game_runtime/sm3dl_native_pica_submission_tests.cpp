@@ -687,8 +687,8 @@ int main() {
     }
 
     {
-        // CMDBUF_JUMP lê por endereço físico: FCRAM 0x2000xxxx vira o guest
-        // 0x1400xxxx; fora das regiões ou tamanho torto = falha.
+        // CMDBUF_JUMP reads by physical address: FCRAM 0x2000xxxx becomes the
+        // guest 0x1400xxxx; outside the regions or a misaligned size = failure.
         Sm3dlNativeGame::NativeA32Memory jumpMemory;
         Require(jumpMemory.MapRegion(
                     {"linear", 0x14000000U, 0x2000U, true, false, {}}, &error) &&

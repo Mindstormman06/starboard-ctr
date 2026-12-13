@@ -185,9 +185,10 @@ class RecordingBackend final : public Sm3dl::Renderer::PicaRenderBackend {
 
 } // namespace
 
-// O depth do PICA (formato 3) é D24S8. O SM3DL faz sombra por volumes de
-// stencil e termina com um quad de tela cheia testado no stencil; num D32
-// sem stencil o teste sempre passa e o quad pinta o chão e o céu de cinza.
+// The PICA depth (format 3) is D24S8. SM3DL does shadows with stencil volumes
+// and ends with a full-screen quad tested against the stencil; on a D32
+// without stencil the test always passes and the quad paints the ground and
+// the sky gray.
 void TestPicaDepthFormatKeepsStencil() {
     using Fast::Renderer3ds::ChoosePicaDepthFormat;
     const auto all = [](VkFormat) { return true; };

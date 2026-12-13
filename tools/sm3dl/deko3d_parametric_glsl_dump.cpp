@@ -25,7 +25,7 @@
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "uso: %s <diretório> [arquivo_dvlb_ou_szs ...]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <directory> [dvlb_or_szs_file ...]\n", argv[0]);
         return 2;
     }
     const std::filesystem::path directory(argv[1]);
@@ -40,19 +40,19 @@ int main(int argc, char** argv) {
         std::string error;
         if (!Sm3dlNativeGame::GenerateSm3dlPicaParametricBaseFragmentShader(
                 lighting, integerTex0, generated, &error, procTex, usesLuts)) {
-            std::fprintf(stderr, "base %u: sem programa paramétrico (%s)\n", index, error.c_str());
+            std::fprintf(stderr, "base %u: no parametric program (%s)\n", index, error.c_str());
             continue;
         }
         std::string translated;
         if (!Fast::Renderer3ds::TranslatePicaShaderToOpenGl43(generated.Source, translated, &error)) {
-            std::fprintf(stderr, "base %u: tradução GL 4.3 falhou (%s)\n", index, error.c_str());
+            std::fprintf(stderr, "base %u: GL 4.3 translation failed (%s)\n", index, error.c_str());
             return 1;
         }
         const uint64_t key = Fast::Deko3d::ShaderTextKey(Fast::Deko3d::ShaderStage::Fragment, translated);
         char name[64];
         std::snprintf(name, sizeof(name), "frag_%016llx.glsl", static_cast<unsigned long long>(key));
         std::ofstream(directory / name, std::ios::binary | std::ios::trunc) << translated;
-        std::printf("base %u (luz=%u, luts=%u, textura0 inteira=%u, proctex=%u): %s, %zu bytes\n",
+        std::printf("base %u (light=%u, luts=%u, integer texture0=%u, proctex=%u): %s, %zu bytes\n",
                     index, lighting ? 1U : 0U, usesLuts ? 1U : 0U, integerTex0 ? 1U : 0U,
                     procTex ? 1U : 0U, name, translated.size());
         ++written;
@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path inputPath(argv[argIndex]);
         std::ifstream input(inputPath, std::ios::binary);
         if (!input) {
-            std::fprintf(stderr, "erro ao abrir %s\n", argv[argIndex]);
+            std::fprintf(stderr, "error opening %s\n", argv[argIndex]);
             return 1;
         }
         const std::vector<uint8_t> fileBytes(
@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
         const std::vector<uint8_t> raw =
             Sm3dlNativeGame::DecompressYaz0IfNeeded(fileBytes);
         if (raw.empty() && !fileBytes.empty()) {
-            std::fprintf(stderr, "erro ao descomprimir Yaz0: %s\n", argv[argIndex]);
+            std::fprintf(stderr, "error decompressing Yaz0: %s\n", argv[argIndex]);
             return 1;
         }
         const auto extracted =
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
             if (!Sm3dlNativeGame::GenerateSm3dlPicaVertexShader(
                     entry.Packet, entry.State, generated, &error)) {
                 std::fprintf(stderr,
-                             "aviso: %s@0x%zx dvle[%u] mask=0x%x ignorado (%s)\n",
+                             "warning: %s@0x%zx dvle[%u] mask=0x%x skipped (%s)\n",
                              argv[argIndex], entry.DvlbOffset, entry.DvleIndex,
                              entry.OutputMask, error.c_str());
                 continue;
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
             if (!Fast::Renderer3ds::TranslatePicaShaderToOpenGl43(
                     generated.Source, translated, &error)) {
                 std::fprintf(stderr,
-                             "erro GL 4.3 em %s@0x%zx dvle[%u]: %s\n",
+                             "GL 4.3 error in %s@0x%zx dvle[%u]: %s\n",
                              argv[argIndex], entry.DvlbOffset, entry.DvleIndex,
                              error.c_str());
                 return 1;
@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
         }
     }
     if (argc > 2) {
-        std::printf("vertices gerados: %zu únicos (%zu DVLEs + %zu subconjuntos de UV)\n",
+        std::printf("generated vertex shaders: %zu unique (%zu DVLEs + %zu UV subsets)\n",
                     emittedVertexKeys.size(), primaryDvles, subsetVariants);
     }
     return 0;

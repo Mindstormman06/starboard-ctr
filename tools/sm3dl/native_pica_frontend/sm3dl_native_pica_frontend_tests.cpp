@@ -306,9 +306,9 @@ int main(int argc, char** argv) {
             packet.VertexShader.Program[0] ^= 1;
             Require(!Sm3dlNativeGame::GenerateSm3dlPicaVertexShader(packet, state, rejected, &error, true),
                     "changed program must not fall back to runtime translation");
-            // Fora do modo paramétrico (o executável Vulkan do PC, que é como
-            // outro título roda: Super Mario 3D Land) um programa fora da
-            // família traduzida do SM3DL é traduzido em tempo de execução.
+            // Outside parametric mode (the PC Vulkan executable, which is how
+            // another title runs: Super Mario 3D Land) a program outside the
+            // translated SM3DL family is translated at runtime.
             {
                 Sm3dlNativeGame::Sm3dlPicaGeneratedVertexShader runtimeTranslated;
                 Require(Sm3dlNativeGame::GenerateSm3dlPicaVertexShader(packet, state, runtimeTranslated, &error),
@@ -1449,21 +1449,21 @@ int main(int argc, char** argv) {
                     Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d,
             "PICA IRQ request did not produce the native P3D interrupt");
 
-    // CMDBUF_JUMP0/1 (0x23C/0x23D): a lista enviada pelo GSP salta para outro
-    // buffer (endereço físico = CMDBUF_ADDRn * 8, tamanho = CMDBUF_SIZEn * 8)
-    // e o resto do buffer atual não roda. O SM3DL chama uma sub-rotina assim
-    // (salto 0 para a sub-rotina, que volta com salto 1) e o IRQ de fim de
-    // lista (0x010) só existe no buffer de retorno: sem o salto não há P3D e
-    // a lista nunca conclui.
+    // CMDBUF_JUMP0/1 (0x23C/0x23D): the list sent by the GSP jumps to another
+    // buffer (physical address = CMDBUF_ADDRn * 8, size = CMDBUF_SIZEn * 8)
+    // and the rest of the current buffer does not run. SM3DL calls a
+    // subroutine this way (jump 0 to the subroutine, which returns with jump
+    // 1) and the end-of-list IRQ (0x010) exists only in the return buffer:
+    // without the jump there is no P3D and the list never completes.
     {
         Sm3dlNativeGame::Sm3dlNativePicaFrontend jumpFrontend;
-        // Sub-rotina (físico 0x18001000, 3 pares): marca 0x041, salta para o
-        // retorno (CMDBUF_JUMP1) e a escrita depois do salto não pode rodar.
+        // Subroutine (physical 0x18001000, 3 pairs): marks 0x041, jumps to the
+        // return buffer (CMDBUF_JUMP1) and the write after the jump must not run.
         const std::vector<uint32_t> subroutine{
             0x00000041U, 0x000F0041U,
             0x00000001U, 0x000F023DU,
             0xDEADBEEFU, 0x000F0043U};
-        // Retorno (físico 0x20002000, 3 pares): marca 0x042 e pede o IRQ.
+        // Return buffer (physical 0x20002000, 3 pairs): marks 0x042 and requests the IRQ.
         const std::vector<uint32_t> returnBuffer{
             0x00000042U, 0x000F0042U,
             0x12345678U, 0x000F0020U,
@@ -1485,8 +1485,8 @@ int main(int argc, char** argv) {
                                                               : 0x14002000U;
                 return true;
             });
-        // Lista do GSP: CMDBUF_SIZE0/1, ADDR0/1 e JUMP0 numa escrita agrupada
-        // (como o SM3DL monta) e uma escrita depois do salto que não roda.
+        // GSP list: CMDBUF_SIZE0/1, ADDR0/1 and JUMP0 in one grouped write
+        // (as SM3DL builds it) and a write after the jump that does not run.
         const std::array<uint32_t, 8> callList{
             static_cast<uint32_t>(subroutine.size() * 4U / 8U), 0x804F0238U,
             static_cast<uint32_t>(returnBuffer.size() * 4U / 8U), 0x18001000U / 8U,
@@ -1519,13 +1519,13 @@ int main(int argc, char** argv) {
                     jumpWrite->CommandListAddress == 0x14002000U,
                 "a jumped buffer write is not attributed to its own address");
 
-        // Sem leitor o salto é erro explícito (antes: ignorado em silêncio e
-        // o jogo esperava para sempre um P3D que não vinha).
+        // Without a reader the jump is an explicit error (before: silently
+        // ignored, and the game waited forever for a P3D that never came).
         Sm3dlNativeGame::Sm3dlNativePicaFrontend noReader;
         Require(!noReader.SubmitGspCommand(callSubmit, callList, &error) &&
                     error.find("jump") != std::string::npos,
                 "a PICA command buffer jump without a reader was ignored");
-        // Buffer que salta para si mesmo: o limite de saltos encerra.
+        // Buffer that jumps to itself: the jump limit ends it.
         Sm3dlNativeGame::Sm3dlNativePicaFrontend loopFrontend;
         const std::vector<uint32_t> selfJump{
             0x00000001U, 0x000F023CU};
