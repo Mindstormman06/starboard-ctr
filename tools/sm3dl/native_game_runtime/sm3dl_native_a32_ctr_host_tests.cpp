@@ -1310,6 +1310,70 @@ void TestHostReportsGspFrameBoundaries() {
             "the SetBufferSwap commit did not close a frame at the VBlank");
 }
 
+// A Link Between Worlds around its software keyboard: ReleaseRight,
+// ImportDisplayCaptureInfo, SaveVramSysArea, then RestoreVramSysArea and
+// AcquireRight when the applet has closed.
+void TestGspLibraryAppletCommands() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t gsp = 0;
+    uint32_t other = 0;
+    Require(GetServiceHandle(guest, srv, "gsp::Gpu", &gsp) == NativeA32HostAction::Resume && gsp != 0 &&
+                GetServiceHandle(guest, srv, "gsp::Gpu", &other) == NativeA32HostAction::Resume &&
+                other != 0 && other != gsp,
+            "two gsp::Gpu sessions were not opened");
+    const auto call = [&](uint32_t session, std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(0x1FF82080U + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write a GSP command");
+        }
+        guest.State(0).r[0] = session;
+        return guest.Svc(0, 0x32);
+    };
+    const auto word = [&](uint32_t index) {
+        uint32_t value = 0;
+        Require(memory.Read32(0x1FF82080U + index * 4U, &value), "cannot read a GSP reply");
+        return value;
+    };
+    const auto acquire = [&](uint32_t session) {
+        return call(session, {0x00160042U, 0U, 0U, 0xFFFF8001U}) == NativeA32HostAction::Resume &&
+               word(0) == 0x00160040U && word(1) == 0U;
+    };
+    // Upper screen: buffer 1 shown (RGB565, stride 480); lower screen unset.
+    Require(call(gsp, {0x00050200U, 0U, 1U, 0x18300000U, 0x18346500U, 480U, 2U, 1U, 0U}) ==
+                    NativeA32HostAction::Resume &&
+                word(1) == 0U,
+            "SetBufferSwap of the upper screen failed");
+    Require(acquire(gsp), "AcquireRight failed");
+    Require(call(gsp, {0x00170000U}) == NativeA32HostAction::Resume && word(0) == 0x00170040U &&
+                word(1) == 0U,
+            "ReleaseRight failed");
+    // Released: another session may take the right.
+    Require(acquire(other), "AcquireRight after ReleaseRight failed");
+    Require(call(other, {0x00170000U}) == NativeA32HostAction::Resume && word(1) == 0U,
+            "ReleaseRight of the second session failed");
+    Require(memory.WriteBytes(0x1FF82088U, std::vector<uint8_t>(0x20, 0xAA)) &&
+                call(gsp, {0x00180000U}) == NativeA32HostAction::Resume,
+            "ImportDisplayCaptureInfo failed");
+    const std::array<uint32_t, 10> capture{0x00180240U, 0U, 0x18300000U, 0x18346500U, 2U, 480U, 0U, 0U, 0U, 0U};
+    for (uint32_t index = 0; index < capture.size(); ++index) {
+        Require(word(index) == capture[index],
+                "ImportDisplayCaptureInfo word " + std::to_string(index) + " is " + std::to_string(word(index)));
+    }
+    Require(call(gsp, {0x00190000U}) == NativeA32HostAction::Resume && word(0) == 0x00190040U &&
+                word(1) == 0U,
+            "SaveVramSysArea failed");
+    Require(call(gsp, {0x001A0000U}) == NativeA32HostAction::Resume && word(0) == 0x001A0040U &&
+                word(1) == 0U,
+            "RestoreVramSysArea failed");
+    Require(acquire(gsp), "AcquireRight after the applet failed");
+}
+
 // Super Mario 3D Land: CreateMemoryBlock de uma página do próprio .bss
 // (depois de 3365 SVCs).
 void TestCreateMemoryBlockOfGuestMemory() {
@@ -2359,6 +2423,7 @@ int main() {
     TestFrameBoundaryProviderSelection();
     TestGspFrameBoundaryProvider();
     TestHostReportsGspFrameBoundaries();
+    TestGspLibraryAppletCommands();
     TestSharedPageDateTime();
     TestGuestMutexSemaphoreAndTimeouts();
     TestGuestKernelTimers();

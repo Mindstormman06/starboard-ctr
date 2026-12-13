@@ -800,6 +800,67 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
             return {NativeA32HostAction::Resume};
         }
     }
+    // Around a library applet (Azahar gsp_gpu.cpp) the application gives up
+    // the GPU right, gives the applet its framebuffers
+    // (ImportDisplayCaptureInfo) and saves VRAM; when the applet closes it
+    // restores VRAM and acquires the right again. The HLE applets draw
+    // nothing, so VRAM is left as it is.
+    if (event.Detail == kGspReleaseRightRequest && session != nullptr &&
+        memory.Write32(commandBuffer, kGspReleaseRightResponse) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+        if (mGpuRightOwner == session->Object) {
+            mGpuRightOwner.reset();
+        }
+        state.r[0] = kResultSuccess;
+        event.Name += ":ReleaseRight";
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
+    if (event.Detail == kGspImportDisplayCaptureInfoRequest) {
+        // Per screen (upper, lower): left and right addresses, format and
+        // stride of the framebuffer shown; zeros for a screen never set.
+        std::array<uint32_t, 8> capture{};
+        for (uint32_t screen = 0; screen < 2U; ++screen) {
+            if (const auto framebuffer = Framebuffer(screen)) {
+                capture[screen * 4U] = framebuffer->AddressLeft;
+                capture[screen * 4U + 1U] = framebuffer->AddressRight;
+                capture[screen * 4U + 2U] = framebuffer->Format;
+                capture[screen * 4U + 3U] = framebuffer->Stride;
+            }
+        }
+        bool written =
+            memory.Write32(commandBuffer,
+                           kGspImportDisplayCaptureInfoResponse) &&
+            memory.Write32(commandBuffer + 4U, kResultSuccess);
+        for (size_t word = 0; written && word < capture.size(); ++word) {
+            written = memory.Write32(
+                commandBuffer + 8U + static_cast<uint32_t>(word * 4U),
+                capture[word]);
+        }
+        if (written) {
+            state.r[0] = kResultSuccess;
+            event.Name += ":ImportDisplayCaptureInfo";
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
+    }
+    if ((event.Detail == kGspSaveVramSysAreaRequest ||
+         event.Detail == kGspRestoreVramSysAreaRequest) &&
+        memory.Write32(commandBuffer,
+                       event.Detail == kGspSaveVramSysAreaRequest
+                           ? kGspSaveVramSysAreaResponse
+                           : kGspRestoreVramSysAreaResponse) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+        state.r[0] = kResultSuccess;
+        event.Name += event.Detail == kGspSaveVramSysAreaRequest
+                          ? ":SaveVramSysArea"
+                          : ":RestoreVramSysArea";
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
     if (event.Detail == kGspRegisterInterruptRelayQueueRequest &&
         session != nullptr) {
         uint32_t flags = 0;
