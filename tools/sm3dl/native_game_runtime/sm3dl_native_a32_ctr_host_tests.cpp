@@ -1374,6 +1374,63 @@ void TestGspLibraryAppletCommands() {
     Require(acquire(gsp), "AcquireRight after the applet failed");
 }
 
+std::string Hex(uint32_t value) {
+    char text[9];
+    std::snprintf(text, sizeof(text), "%08x", value);
+    return text;
+}
+
+// Luigi's Mansion walks svcQueryMemory down from 0x0FFFF000 to the first free
+// page below its stack. Blocks: neighbouring regions of one state and
+// permission set are one block; an unmapped address is the free gap.
+void TestQueryMemory() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    std::string error;
+    const bool mapped = process.MapRegion({"rodata", 0x00101000, 0x1000, false, false, {}}, &error) &&
+                        process.MapRegion({"data_bss", 0x00102000, 0x1000, true, false, {}}, &error);
+    Require(mapped, "cannot map rodata and data: " + error);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& state = guest.State(0);
+    for (const auto& [address, size] : {std::pair{0x08000000U, 0x1000U}, std::pair{0x08001000U, 0x2000U}}) {
+        state.r[0] = 3;  // commit
+        state.r[1] = address;
+        state.r[2] = 0;
+        state.r[3] = size;
+        state.r[4] = 3;
+        Require(guest.Svc(0, 0x01) == NativeA32HostAction::Resume && state.r[0] == 0,
+                "ControlMemory of the heap failed");
+    }
+    struct Expected {
+        uint32_t Address, Base, Size, Permissions, State;
+    };
+    const std::array<Expected, 7> cases{{
+        {0x00100800U, 0x00100000U, 0x1000U, 5U, 4U},           // text: code, read and execute
+        {0x00101000U, 0x00101000U, 0x1000U, 1U, 4U},           // rodata: code, read
+        {0x00102FFCU, 0x00102000U, 0x1000U, 3U, 5U},           // data: private
+        {0x08000800U, 0x08000000U, 0x3000U, 3U, 5U},           // two heap commits, one block,
+        {0x08002ABCU, 0x08000000U, 0x3000U, 3U, 5U},           // from either of them
+        {0x0FF12000U, 0x0FF10000U, 0x4000U, 3U, 11U},          // the primary stack: locked
+        {0x0E000000U, 0x08003000U, 0x0FF00000U - 0x08003000U, 0U, 0U},  // free, up to the stacks
+    }};
+    for (const auto& expected : cases) {
+        state.r[0] = 0xFFFFFFFFU;
+        state.r[2] = expected.Address;
+        const auto action = guest.Svc(0, 0x02);
+        Require(action == NativeA32HostAction::Resume && state.r[0] == 0U &&
+                    state.r[1] == expected.Base && state.r[2] == expected.Size &&
+                    state.r[3] == expected.Permissions && state.r[4] == expected.State && state.r[5] == 0U,
+                "QueryMemory(0x" + Hex(expected.Address) + ") gave base 0x" + Hex(state.r[1]) + " size 0x" +
+                    Hex(state.r[2]) + " permissions " + std::to_string(state.r[3]) + " state " +
+                    std::to_string(state.r[4]));
+    }
+    state.r[2] = 0x50000000U;
+    Require(guest.Svc(0, 0x02) == NativeA32HostAction::Resume && state.r[0] == 0xE0E01BF5U,
+            "QueryMemory past the address space did not fail with an invalid address");
+}
+
 // Super Mario 3D Land: CreateMemoryBlock de uma página do próprio .bss
 // (depois de 3365 SVCs).
 void TestCreateMemoryBlockOfGuestMemory() {
@@ -2462,6 +2519,7 @@ int main() {
     TestGspFrameBoundaryProvider();
     TestHostReportsGspFrameBoundaries();
     TestGspLibraryAppletCommands();
+    TestQueryMemory();
     TestSharedPageDateTime();
     TestGuestMutexSemaphoreAndTimeouts();
     TestGuestKernelTimers();

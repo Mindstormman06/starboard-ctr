@@ -142,6 +142,15 @@ struct NativeA32MemoryRegionConfig {
     std::span<const uint8_t> InitialBytes;
 };
 
+// A mapped region as the guest's memory map shows it (svcQueryMemory).
+struct NativeA32MemoryRegionInfo {
+    std::string_view Name;
+    uint32_t BaseAddress = 0;
+    size_t Size = 0;
+    bool Writable = false;
+    bool Executable = false;
+};
+
 class alignas(64) NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
   public:
     NativeA32Memory() = default;
@@ -156,6 +165,9 @@ class alignas(64) NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
     bool IsWritable(uint32_t address, size_t size) const;
     bool IsExecutable(uint32_t address, size_t size) const;
     size_t RegionCount() const;
+    // Every mapped region, by ascending address; the names stay valid until
+    // the next region is mapped.
+    std::vector<NativeA32MemoryRegionInfo> Regions() const;
     uint64_t WriteGeneration() const;
     // Fast global snapshot certificate: returns non-zero mRangeGeneration when
     // per-page write versions are valid and no writable pointers have escaped.

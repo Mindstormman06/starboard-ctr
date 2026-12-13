@@ -393,6 +393,19 @@ size_t NativeA32Memory::RegionCount() const {
     return mRegions.size();
 }
 
+std::vector<NativeA32MemoryRegionInfo> NativeA32Memory::Regions() const {
+    std::vector<NativeA32MemoryRegionInfo> regions;
+    regions.reserve(mRegions.size());
+    for (const auto& region : mRegions) {
+        regions.push_back({region.Name, region.BaseAddress, region.Bytes.size(),
+                           region.Writable, region.Executable});
+    }
+    std::sort(regions.begin(), regions.end(), [](const auto& left, const auto& right) {
+        return left.BaseAddress < right.BaseAddress;
+    });
+    return regions;
+}
+
 uint64_t NativeA32Memory::WriteGeneration() const {
     return mRangeGeneration - mRangeGenerationBias;
 }

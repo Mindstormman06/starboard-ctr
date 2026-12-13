@@ -86,6 +86,7 @@ constexpr uint32_t kApplicationProcessId = 0x28U;
 constexpr uint32_t kFirstThreadId = 0x100U;
 constexpr uint32_t kResultOutOfRangeKernel = 0xD8E007FDU;
 constexpr uint32_t kResultInvalidCombinationKernel = 0xE0E01BEEU;
+constexpr uint32_t kResultInvalidAddress = 0xE0E01BF5U;
 constexpr size_t kResourceThread = 2;
 constexpr uint32_t kMemoryOperationMask = 0xFFU;
 constexpr uint32_t kMemoryOperationCommit = 3U;

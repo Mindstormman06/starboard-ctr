@@ -66,6 +66,91 @@ const char* CtrSvcName(uint32_t immediate) {
     }
 }
 
+
+// svcQueryMemory (Azahar svc.cpp QueryProcessMemory): the block that holds an
+// address, its permissions (read 1, write 2, execute 4) and its memory state.
+// Neighbouring regions with the same state and permissions are one block, as
+// in Azahar; an unmapped address gets the free gap it lies in.
+constexpr uint32_t kCtrMemoryFree = 0U;
+constexpr uint32_t kCtrMemoryIo = 2U;
+constexpr uint32_t kCtrMemoryCode = 4U;
+constexpr uint32_t kCtrMemoryPrivate = 5U;
+constexpr uint32_t kCtrMemoryShared = 6U;
+constexpr uint32_t kCtrMemoryContinuous = 7U;
+constexpr uint32_t kCtrMemoryLocked = 11U;
+constexpr uint64_t kCtrAddressSpaceEnd = 0x40000000ULL;
+
+struct CtrMemoryBlock {
+    uint32_t BaseAddress = 0;
+    uint32_t Size = 0;
+    uint32_t Permissions = 0;
+    uint32_t State = kCtrMemoryFree;
+};
+
+std::pair<uint32_t, uint32_t> CtrMemoryKind(const NativeA32MemoryRegionInfo& region) {
+    const uint32_t permissions = 1U | (region.Writable ? 2U : 0U) | (region.Executable ? 4U : 0U);
+    const std::string_view name = region.Name;
+    uint32_t state = kCtrMemoryPrivate;  // data and bss, heap
+    if (name == "text" || name == "rodata") {
+        state = kCtrMemoryCode;
+    } else if (name == "primary_stack" || name == "tls") {
+        state = kCtrMemoryLocked;
+    } else if (name.starts_with("ctr_linear_heap_")) {
+        state = kCtrMemoryContinuous;
+    } else if (name.starts_with("shared_memory:") || name == "ctr_config_memory" ||
+               name == "ctr_shared_page") {
+        state = kCtrMemoryShared;
+    } else if (name == "ctr_vram" || name == "ctr_dsp_ram") {
+        state = kCtrMemoryIo;
+    }
+    return {permissions, state};
+}
+
+std::optional<CtrMemoryBlock> QueryCtrMemoryBlock(
+    const std::vector<NativeA32MemoryRegionInfo>& regions, uint32_t address) {
+    const auto holds = [address](const NativeA32MemoryRegionInfo& region) {
+        return address >= region.BaseAddress && address - region.BaseAddress < region.Size;
+    };
+    const auto found = std::find_if(regions.begin(), regions.end(), holds);
+    if (found == regions.end()) {
+        if (address >= kCtrAddressSpaceEnd) {
+            return std::nullopt;
+        }
+        uint64_t base = 0U;
+        uint64_t end = kCtrAddressSpaceEnd;
+        for (const auto& region : regions) {
+            const uint64_t regionEnd = static_cast<uint64_t>(region.BaseAddress) + region.Size;
+            if (regionEnd <= address) {
+                base = std::max(base, regionEnd);
+            } else if (region.BaseAddress > address) {
+                end = std::min<uint64_t>(end, region.BaseAddress);
+            }
+        }
+        return CtrMemoryBlock{static_cast<uint32_t>(base), static_cast<uint32_t>(end - base), 0U,
+                              kCtrMemoryFree};
+    }
+    const auto kind = CtrMemoryKind(*found);
+    const size_t index = static_cast<size_t>(found - regions.begin());
+    uint64_t base = found->BaseAddress;
+    uint64_t end = base + found->Size;
+    for (size_t below = index; below > 0U; --below) {
+        const auto& region = regions[below - 1U];
+        if (static_cast<uint64_t>(region.BaseAddress) + region.Size != base || CtrMemoryKind(region) != kind) {
+            break;
+        }
+        base = region.BaseAddress;
+    }
+    for (size_t above = index + 1U; above < regions.size(); ++above) {
+        const auto& region = regions[above];
+        if (region.BaseAddress != end || CtrMemoryKind(region) != kind) {
+            break;
+        }
+        end += region.Size;
+    }
+    return CtrMemoryBlock{static_cast<uint32_t>(base), static_cast<uint32_t>(end - base), kind.first,
+                          kind.second};
+}
+
 } // namespace
 
 detail::NativeA32CtrSvcEventHistory::NativeA32CtrSvcEventHistory(
@@ -726,6 +811,26 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
     switch (immediate) {
     case 0x01:
         return HandleControlMemory(state, memory, std::move(event));
+    case 0x02: {
+        event.Name = "QueryMemory";
+        event.Detail = state.r[2];
+        const auto block = QueryCtrMemoryBlock(memory.Regions(), state.r[2]);
+        if (!block) {
+            state.r[0] = kResultInvalidAddress;
+            event.Name += ":invalid-address";
+        } else {
+            state.r[0] = kResultSuccess;
+            state.r[1] = block->BaseAddress;
+            state.r[2] = block->Size;
+            state.r[3] = block->Permissions;
+            state.r[4] = block->State;
+            state.r[5] = 0U;  // page flags
+            event.Name += ":state=" + std::to_string(block->State);
+        }
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
     case 0x08: {
         event.Name = "CreateThread";
         const uint32_t priority = state.r[0];
