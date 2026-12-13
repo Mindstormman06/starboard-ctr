@@ -1290,6 +1290,17 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         if (mConfig.ResourceCurrentValues[kResourceThread] > 0) {
             --mConfig.ResourceCurrentValues[kResourceThread];
         }
+        // The kernel releases the mutexes of a thread that exits (Azahar's
+        // ReleaseThreadMutexes) and a waiter takes them. Kid Icarus: Uprising
+        // stops a worker that waits on a mutex an exited thread held.
+        for (const auto& record : mHandles) {
+            if (record.Object && record.Object->Type.starts_with("mutex:") &&
+                record.Object->OwnerThreadId == context.ThreadId) {
+                record.Object->OwnerThreadId.reset();
+                record.Object->RecursionCount = 0;
+                record.Object->AvailableCount = 1;
+            }
+        }
         WakeSynchronizationWaiters();
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Terminate};

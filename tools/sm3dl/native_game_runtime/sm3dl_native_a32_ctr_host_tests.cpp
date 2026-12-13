@@ -3594,6 +3594,30 @@ void TestClosedObjectsGiveBackTheirResource() {
     }
 }
 
+// A thread that exits holding a mutex gives it up, even when it locked it more
+// than once: a waiter takes it (Azahar's ReleaseThreadMutexes).
+void TestExitedThreadReleasesItsMutexes() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    guest.State(1).r[1] = 1;
+    Require(guest.Svc(1, 0x13) == NativeA32HostAction::Resume && guest.State(1).r[0] == 0U,
+            "CreateMutex(locked) by thread 1 failed");
+    const uint32_t mutex = guest.State(1).r[1];
+    Require(guest.Wait1(1, mutex, -1) == NativeA32HostAction::Resume, "thread 1 could not lock its mutex again");
+    Require(guest.Wait1(2, mutex, -1) == NativeA32HostAction::Wait, "a held mutex did not park its waiter");
+    Require(guest.Svc(1, 0x09) == NativeA32HostAction::Terminate, "ExitThread did not end thread 1");
+    Require(guest.State(2).r[0] == 0U, "the waiter did not get the mutex of the exited thread");
+    guest.State(2).r[0] = mutex;
+    Require(guest.Svc(2, 0x14) == NativeA32HostAction::Resume && guest.State(2).r[0] == 0U,
+            "the new owner could not release the mutex");
+    guest.State(2).r[0] = mutex;
+    Require(guest.Svc(2, 0x14) == NativeA32HostAction::Fault,
+            "the mutex kept a lock count of the exited thread");
+}
+
 int main() {
     TestCfgAzaharDefaultBlocks();
     TestFrdUser();
@@ -3624,6 +3648,7 @@ int main() {
     TestAptGetSharedFont();
     TestAptSleepCaptureAndCpuLimit();
     TestClosedObjectsGiveBackTheirResource();
+    TestExitedThreadReleasesItsMutexes();
     TestAptWrapUnwrap();
     TestAptLibraryAppletMiiSelector();
     TestAptSoftwareKeyboard();
