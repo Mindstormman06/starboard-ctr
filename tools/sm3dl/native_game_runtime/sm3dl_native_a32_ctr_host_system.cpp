@@ -97,6 +97,21 @@ NativeA32HostResult NativeA32CtrHostServices::HandleNdmRequest(
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Resume};
     }
+    if (event.Detail == kNdmSuspendDaemonsRequest || event.Detail == kNdmResumeDaemonsRequest ||
+        event.Detail == kNdmOverrideDefaultDaemonsRequest) {
+        uint32_t mask = 0;
+        if (memory.Read32(commandBuffer + 4U, &mask) && mask <= 0xFU &&
+            memory.Write32(commandBuffer, event.Detail) && memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+            state.r[0] = kResultSuccess;
+            event.Name += event.Detail == kNdmSuspendDaemonsRequest  ? ":SuspendDaemons:mask="
+                          : event.Detail == kNdmResumeDaemonsRequest ? ":ResumeDaemons:mask="
+                                                                     : ":OverrideDefaultDaemons:mask=";
+            event.Name += std::to_string(mask);
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
+    }
     mSvcEvents.push_back(std::move(event));
     return {NativeA32HostAction::Wait};
 }

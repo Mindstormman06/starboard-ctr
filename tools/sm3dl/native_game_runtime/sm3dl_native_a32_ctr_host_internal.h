@@ -115,6 +115,9 @@ constexpr uint32_t kSrvRegisterClientResponse = 0x00010040U;
 constexpr uint32_t kSrvEnableNotificationRequest = 0x00020000U;
 constexpr uint32_t kSrvEnableNotificationResponse = 0x00020042U;
 constexpr uint32_t kSrvGetServiceHandleRequest = 0x00050100U;
+// Subscribe / Unsubscribe(notification id): no notification is ever published.
+constexpr uint32_t kSrvSubscribeRequest = 0x00090040U;
+constexpr uint32_t kSrvUnsubscribeRequest = 0x000A0040U;
 constexpr uint32_t kSrvGetServiceHandleResponse = 0x00050042U;
 constexpr uint32_t kAptGetLockHandleRequest = 0x00010040U;
 constexpr uint32_t kAptGetLockHandleResponse = 0x000100C2U;
@@ -328,6 +331,9 @@ constexpr uint32_t kGspFlushDataCacheRequest = 0x00080082U;
 constexpr uint32_t kGspFlushDataCacheResponse = 0x00080040U;
 constexpr uint32_t kGspInvalidateDataCacheRequest = 0x00090082U;
 constexpr uint32_t kGspInvalidateDataCacheResponse = 0x00090040U;
+// StoreDataCache(address, size, process handle): the same check as FlushDataCache.
+constexpr uint32_t kGspStoreDataCacheRequest = 0x001F0082U;
+constexpr uint32_t kGspStoreDataCacheResponse = 0x001F0040U;
 constexpr uint32_t kGspSetLcdForceBlackRequest = 0x000B0040U;
 constexpr uint32_t kGspSetLcdForceBlackResponse = 0x000B0040U;
 constexpr uint32_t kDspLoadComponentRequest = 0x001100C2U;
@@ -348,6 +354,10 @@ constexpr uint32_t kDspConvertProcessAddressRequest = 0x000C0040U;
 constexpr uint32_t kDspConvertProcessAddressResponse = 0x000C0080U;
 constexpr uint32_t kDspGetHeadphoneStatusRequest = 0x001F0000U;
 constexpr uint32_t kDspGetHeadphoneStatusResponse = 0x001F0080U;
+// FlushDataCache / InvalidateDataCache(address, size, process handle): the
+// host has no data cache to flush, as in Azahar.
+constexpr uint32_t kDspFlushDataCacheRequest = 0x00130082U;
+constexpr uint32_t kDspInvalidateDataCacheRequest = 0x00140082U;
 constexpr uint32_t kDspRamVirtualAddress = 0x1FF00000U;
 constexpr uint32_t kDspRamArmWindowOffset = 0x00040000U;
 constexpr uint32_t kDspAudioPipe = 2U;
@@ -450,6 +460,11 @@ constexpr uint32_t kNdmSuspendSchedulerRequest = 0x00080040U;
 constexpr uint32_t kNdmSuspendSchedulerResponse = 0x00080040U;
 constexpr uint32_t kNdmResumeSchedulerRequest = 0x00090000U;
 constexpr uint32_t kNdmResumeSchedulerResponse = 0x00090040U;
+// SuspendDaemons, ResumeDaemons, OverrideDefaultDaemons(daemon bit mask, 4 bits):
+// there are no daemons; the mask is checked and the call succeeds.
+constexpr uint32_t kNdmSuspendDaemonsRequest = 0x00060040U;
+constexpr uint32_t kNdmResumeDaemonsRequest = 0x00070040U;
+constexpr uint32_t kNdmOverrideDefaultDaemonsRequest = 0x00140040U;
 
 uint32_t ApplyCirclePadDirections(uint32_t buttons, int16_t x, int16_t y) {
     constexpr int32_t kDirectionThresholdSquared = 40 * 40;

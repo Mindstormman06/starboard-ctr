@@ -292,6 +292,22 @@ NativeA32HostResult NativeA32CtrHostServices::HandleDspRequest(
             }
         }
     }
+    if (event.Detail == kDspFlushDataCacheRequest || event.Detail == kDspInvalidateDataCacheRequest) {
+        uint32_t address = 0, size = 0, descriptor = 0, processHandle = 0;
+        if (memory.Read32(commandBuffer + 4U, &address) && memory.Read32(commandBuffer + 8U, &size) &&
+            memory.Read32(commandBuffer + 12U, &descriptor) &&
+            memory.Read32(commandBuffer + 16U, &processHandle) && descriptor == kCopyHandleDescriptor &&
+            processHandle == kCurrentProcessHandle && (size == 0U || memory.IsMapped(address, size)) &&
+            memory.Write32(commandBuffer, (event.Detail & 0xFFFF0000U) | 0x40U) &&
+            memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+            state.r[0] = kResultSuccess;
+            event.Name += event.Detail == kDspFlushDataCacheRequest ? ":FlushDataCache" : ":InvalidateDataCache";
+            event.Detail = size;
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
+    }
     if (event.Detail == kDspGetHeadphoneStatusRequest &&
         memory.Write32(commandBuffer, kDspGetHeadphoneStatusResponse) &&
         memory.Write32(commandBuffer + 4U, kResultSuccess) &&

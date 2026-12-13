@@ -255,7 +255,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     const auto* session = LookupHandle(state.r[0]);
     if (event.Detail == kGspFlushDataCacheRequest ||
-        event.Detail == kGspInvalidateDataCacheRequest) {
+        event.Detail == kGspInvalidateDataCacheRequest ||
+        event.Detail == kGspStoreDataCacheRequest) {
         uint32_t address = 0;
         uint32_t size = 0;
         uint32_t descriptor = 0;
@@ -268,14 +269,14 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
             processHandle == kCurrentProcessHandle &&
             (size == 0U || memory.IsMapped(address, size)) &&
             memory.Write32(commandBuffer,
-                           event.Detail == kGspFlushDataCacheRequest
-                               ? kGspFlushDataCacheResponse
-                               : kGspInvalidateDataCacheResponse) &&
+                           event.Detail == kGspFlushDataCacheRequest ? kGspFlushDataCacheResponse
+                           : event.Detail == kGspStoreDataCacheRequest ? kGspStoreDataCacheResponse
+                                                                       : kGspInvalidateDataCacheResponse) &&
             memory.Write32(commandBuffer + 4U, kResultSuccess)) {
             state.r[0] = kResultSuccess;
-            event.Name += event.Detail == kGspFlushDataCacheRequest
-                              ? ":FlushDataCache"
-                              : ":InvalidateDataCache";
+            event.Name += event.Detail == kGspFlushDataCacheRequest ? ":FlushDataCache"
+                          : event.Detail == kGspStoreDataCacheRequest ? ":StoreDataCache"
+                                                                      : ":InvalidateDataCache";
             if (mConfig.DetailedSvcDiagnostics) {
                 std::ostringstream cacheRange;
                 cacheRange << ":address=0x" << std::hex << address

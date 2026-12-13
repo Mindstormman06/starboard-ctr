@@ -1412,6 +1412,52 @@ void TestHostReportsGspFrameBoundaries() {
 // A Link Between Worlds around its software keyboard: ReleaseRight,
 // ImportDisplayCaptureInfo, SaveVramSysArea, then RestoreVramSysArea and
 // AcquireRight when the applet has closed.
+// Commands that A Link Between Worlds, Luigi's Mansion and Mario Kart 7 send and
+// that only the logging stub answered: under SM3DL's strict profile (no stub)
+// each is answered by name.
+void TestNamedCacheAndDaemonCommands() {
+    NativeA32CtrHostConfig config = MakeConfig();
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t gsp = 0, dsp = 0, ndm = 0;
+    Require(GetServiceHandle(guest, srv, "gsp::Gpu", &gsp) == NativeA32HostAction::Resume &&
+                GetServiceHandle(guest, srv, "dsp::DSP", &dsp) == NativeA32HostAction::Resume &&
+                GetServiceHandle(guest, srv, "ndm:u", &ndm) == NativeA32HostAction::Resume,
+            "gsp::Gpu, dsp::DSP or ndm:u was not opened");
+    constexpr uint32_t command = 0x1FF82080, data = 0x0FF00400;
+    const auto call = [&](uint32_t session, std::vector<uint32_t> words, std::string_view name) {
+        for (size_t i = 0; i < words.size(); ++i)
+            Require(memory.Write32(command + static_cast<uint32_t>(i * 4U), words[i]), "cannot write a command");
+        guest.State(0).r[0] = session;
+        uint32_t header = 0, result = 1;
+        Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume && memory.Read32(command, &header) &&
+                    memory.Read32(command + 4U, &result) && result == 0U &&
+                    header == ((words[0] & 0xFFFF0000U) | 0x40U) &&
+                    host.SvcEvents().back().Name.find(name) != std::string::npos,
+                std::string(name) + " was not answered by name");
+    };
+    call(gsp, {0x001F0082U, data, 0x100U, 0U, 0xFFFF8001U}, ":StoreDataCache");
+    call(dsp, {0x00130082U, data, 0x100U, 0U, 0xFFFF8001U}, ":FlushDataCache");
+    call(dsp, {0x00140082U, data, 0x100U, 0U, 0xFFFF8001U}, ":InvalidateDataCache");
+    call(ndm, {0x00060040U, 6U}, ":SuspendDaemons:mask=6");
+    call(ndm, {0x00070040U, 1U}, ":ResumeDaemons:mask=1");
+    call(ndm, {0x00140040U, 0xFU}, ":OverrideDefaultDaemons:mask=15");
+    call(srv, {0x00090040U, 0x215U}, ":Subscribe:0x00000215");
+    call(srv, {0x000A0040U, 0x215U}, ":Unsubscribe:0x00000215");
+    // A range the process does not map is not a cache flush.
+    Require(memory.Write32(command, 0x00130082U) && memory.Write32(command + 4U, 0x7FF00000U) &&
+                memory.Write32(command + 8U, 0x100U) && memory.Write32(command + 12U, 0U) &&
+                memory.Write32(command + 16U, 0xFFFF8001U),
+            "cannot write the unmapped flush");
+    guest.State(0).r[0] = dsp;
+    Require(guest.Svc(0, 0x32) != NativeA32HostAction::Resume, "dsp FlushDataCache of unmapped memory resumed");
+}
+
 void TestGspLibraryAppletCommands() {
     NativeA32CtrHostServices host(MakeConfig());
     const sm3dl::recomp::a32::Registry registry{};
@@ -3216,6 +3262,7 @@ int main() {
     TestGspFrameBoundaryProvider();
     TestHostReportsGspFrameBoundaries();
     TestGspLibraryAppletCommands();
+    TestNamedCacheAndDaemonCommands();
     TestQueryMemory();
     TestControlMemoryMapAndFree();
     TestSharedPageDateTime();

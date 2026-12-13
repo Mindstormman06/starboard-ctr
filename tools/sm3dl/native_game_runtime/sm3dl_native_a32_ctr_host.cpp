@@ -1809,6 +1809,18 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                 return {NativeA32HostAction::Resume};
             }
         }
+        uint32_t notification = 0;
+        if ((event.Detail == kSrvSubscribeRequest || event.Detail == kSrvUnsubscribeRequest) &&
+            memory.Read32(commandBuffer + 4U, &notification) &&
+            memory.Write32(commandBuffer, event.Detail) &&
+            memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+            state.r[0] = kResultSuccess;
+            event.Name += event.Detail == kSrvSubscribeRequest ? ":Subscribe:0x" : ":Unsubscribe:0x";
+            AppendHex8(event.Name, notification);
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
         if (event.Detail == kSrvGetServiceHandleRequest) {
             uint32_t nameLow = 0;
             uint32_t nameHigh = 0;
