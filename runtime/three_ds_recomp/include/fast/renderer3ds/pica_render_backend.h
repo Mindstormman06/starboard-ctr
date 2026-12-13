@@ -389,6 +389,13 @@ class PicaRenderBackend {
     [[nodiscard]] virtual bool SupportsPicaDepthOnlyDraws() const {
         return false;
     }
+    // Backends that consume only the native draw state (and ignore Vulkan/GL
+    // temporal, canonical-descriptor, hook-offset, light-binding, and
+    // fragment-feature metadata) return true so the bridge skips populating
+    // those fields per draw.
+    [[nodiscard]] virtual bool UsesMinimalPicaDrawView() const noexcept {
+        return false;
+    }
     virtual bool SubmitPicaDisplayTransfer(
         const PicaDisplayTransferView& transfer,
         std::string* error = nullptr) = 0;

@@ -1064,6 +1064,8 @@ void DrawMenu(State& state, float width, float height) {
             updaterSnap->Phase == SwitchUpdaterUiPhase::Downloading) {
             change = "Updating...";
             close = "Cancel";
+        } else if (updaterSnap->Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart) {
+            change = "Restart";
         } else {
             change = "Update";
         }

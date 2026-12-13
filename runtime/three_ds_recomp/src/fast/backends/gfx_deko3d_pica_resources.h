@@ -424,6 +424,9 @@ class PicaResources {
     DkGpuAddr mConstantGpu = DK_GPU_ADDR_INVALID;
     DescriptorSlots<kMaxImages> mImageSlots{kReservedImages};
     std::unordered_map<PicaSamplerKey, uint32_t, PicaSamplerKeyHash> mSamplers;
+    bool mLastSamplerValid = false;
+    PicaSamplerKey mLastSamplerKey{};
+    uint32_t mLastSamplerSlot = kNearestSampler;
     std::vector<DkMemBlock> mImageSlabs;
     SlabPool mImageSlabPool{kImageSlabBytes};
     struct GeometrySlabInfo {

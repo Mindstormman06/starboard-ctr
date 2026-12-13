@@ -139,6 +139,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     void SetNativePicaGeometryCacheEnabled(bool enabled) noexcept override;
 
     [[nodiscard]] bool SupportsPicaDepthOnlyDraws() const override { return true; }
+    [[nodiscard]] bool UsesMinimalPicaDrawView() const noexcept override;
     bool SubmitPicaDraw(const GfxNativePicaDrawView& draw, std::string* error = nullptr) override;
     bool SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView& transfer,
                                    std::string* error = nullptr) override;
@@ -476,6 +477,10 @@ extern std::atomic<bool> gGrassEnabled;
 void GrassObserveDraw(const GfxNativePicaDrawView& draw, uint64_t frame);
 void GrassEndFrame(uint64_t frame);
 } // namespace Deko3d
+
+inline bool GfxRenderingAPIDeko3d::UsesMinimalPicaDrawView() const noexcept {
+    return !Deko3d::gGrassEnabled.load(std::memory_order_relaxed);
+}
 
 } // namespace Fast
 #endif

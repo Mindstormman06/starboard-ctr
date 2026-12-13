@@ -1240,6 +1240,68 @@ int main() {
                     depthOnlyCap.TextureCount == 0U && depthOnlyCap.LutEntries == 0U,
                 "plain depth-only prepass draw should omit fragment uniforms, textures and LUTs");
     }
+    // Minimal draw-view backends (e.g. deko3d) skip Vulkan/GL-only metadata
+    // while preserving shader sources/identities, uniforms, geometry, textures,
+    // composition domain/layer, and clearing stale full-view fields on switch.
+    {
+        struct CaptureMinimalBackend final : Sm3dl::Renderer::PicaRenderBackend {
+            bool Minimal = true;
+            bool UsesMinimalPicaDrawView() const noexcept override { return Minimal; }
+            std::string_view VsSource;
+            std::string_view FsSource;
+            uint64_t VsId = 0U;
+            uint64_t FsId = 0U;
+            size_t VsUboBytes = 0U;
+            size_t FsUboBytes = 0U;
+            uint64_t CanonicalPipelineId = 999U;
+            size_t VertexArtifactsSize = 999U;
+            bool FragmentLightingEnabled = true;
+            Sm3dl::Renderer::PicaCompositionDomain Domain =
+                Sm3dl::Renderer::PicaCompositionDomain::Unknown;
+            Sm3dl::Renderer::PicaCompositionLayer Layer =
+                Sm3dl::Renderer::PicaCompositionLayer::Unknown;
+            bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
+                                std::string*) override {
+                VsSource = draw.VertexShaderSource;
+                FsSource = draw.FragmentShaderSource;
+                VsId = draw.VertexShaderSourceIdentity.Id;
+                FsId = draw.FragmentShaderSourceIdentity.Id;
+                VsUboBytes = draw.VertexUniformBytes.size();
+                FsUboBytes = draw.FragmentUniformBytes.size();
+                CanonicalPipelineId = draw.CanonicalPipelineId;
+                VertexArtifactsSize = draw.VertexArtifacts.size();
+                FragmentLightingEnabled = draw.FragmentFeatures.FragmentLightingEnabled;
+                Domain = draw.CompositionDomain;
+                Layer = draw.Composition.Layer;
+                return true;
+            }
+            bool ClearPicaRenderTarget(uint64_t, uint32_t,
+                                       std::string*) override { return true; }
+            bool SubmitPicaMemoryFill(
+                const Sm3dl::Renderer::PicaMemoryFillView&,
+                std::string*) override { return true; }
+            bool SubmitPicaDisplayTransfer(
+                const Sm3dl::Renderer::PicaDisplayTransferView&,
+                std::string*) override { return true; }
+        } minCap;
+        auto minPlan = firstPlan;
+        minPlan.CanonicalIdentity.PipelineId = 0x12345678ULL;
+        minPlan.FragmentFeatures.FragmentLightingEnabled = true;
+        minCap.Minimal = false;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, minPlan, &error), error);
+        Require(minCap.CanonicalPipelineId == 0x12345678ULL && minCap.FragmentLightingEnabled,
+                "full draw view should populate canonical and fragment-feature metadata");
+        minCap.Minimal = true;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, minPlan, &error), error);
+        Require(!minCap.VsSource.empty() && !minCap.FsSource.empty() &&
+                    minCap.VsUboBytes == Fast::Sm3dl::kPicaPackedVertexUniformSize &&
+                    minCap.FsUboBytes == Fast::Sm3dl::kPicaPackedFragmentUniformSize &&
+                    minCap.CanonicalPipelineId == 0U && minCap.VertexArtifactsSize == 0U &&
+                    !minCap.FragmentLightingEnabled &&
+                    minCap.Domain == Sm3dl::Renderer::PicaCompositionDomain::Scene &&
+                    minCap.Layer == Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld,
+                "minimal draw view should preserve native fields and clear full-view metadata");
+    }
     std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;
 }

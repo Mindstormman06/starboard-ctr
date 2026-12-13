@@ -217,6 +217,9 @@ void PicaResources::Shutdown() noexcept {
     }
     mLuts.clear();
     mSamplers.clear();
+    mLastSamplerValid = false;
+    mLastSamplerKey = {};
+    mLastSamplerSlot = kNearestSampler;
     ClearGeometryCache();
     mVertexLayouts.clear();
     for (DkMemBlock slab : mImageSlabs) {
@@ -287,7 +290,13 @@ void PicaResources::WriteImageDescriptor(uint32_t slot, const DkImage& image, bo
 }
 
 uint32_t PicaResources::SamplerSlot(const PicaSamplerKey& key) {
+    if (mLastSamplerValid && mLastSamplerKey == key) {
+        return mLastSamplerSlot;
+    }
     if (const auto found = mSamplers.find(key); found != mSamplers.end()) {
+        mLastSamplerValid = true;
+        mLastSamplerKey = key;
+        mLastSamplerSlot = found->second;
         return found->second;
     }
     const auto slot = static_cast<uint32_t>(mSamplers.size());
@@ -317,6 +326,9 @@ uint32_t PicaResources::SamplerSlot(const PicaSamplerKey& key) {
     dkSamplerDescriptorInitialize(&descriptor, &sampler);
     std::memcpy(&mSamplerDescriptors[slot], &descriptor, sizeof(descriptor));
     mSamplers.emplace(key, slot);
+    mLastSamplerValid = true;
+    mLastSamplerKey = key;
+    mLastSamplerSlot = slot;
     mStats.Samplers = mSamplers.size();
     mDescriptorWritten = true;
     return slot;

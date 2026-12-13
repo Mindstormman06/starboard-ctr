@@ -233,6 +233,7 @@ struct PackedUniformScratch {
     bool HasTemporalVertexProgram = false;
     bool HasUberFragmentShader = false;
     bool HasLightingLut = false;
+    bool HasFullViewFields = false;
     bool InUse = false;
 };
 
@@ -255,7 +256,7 @@ bool WithSm3dlPicaVulkanDrawView(
     uint64_t renderTargetNamespace,
     const Sm3dlPicaVulkanDrawOverrides* overrides,
     Sm3dlPicaVulkanDrawBridgeTiming* timing, bool fragmentState,
-    Consume&& consume) {
+    bool minimalView, Consume&& consume) {
     using Clock = std::chrono::steady_clock;
     auto phaseStart =
         timing != nullptr ? Clock::now() : Clock::time_point{};
@@ -425,24 +426,56 @@ bool WithSm3dlPicaVulkanDrawView(
     draw.CompositionDomain =
         SameValueEnum<Sm3dl::Renderer::PicaCompositionDomain>(
             plan.CompositionDomain);
-    draw.Composition = {
-        SameValueEnum<Sm3dl::Renderer::PicaCompositionLayer>(
-            plan.Composition.Layer),
-        SameValueEnum<Sm3dl::Renderer::PicaCompositionProvenance>(
-            plan.Composition.Provenance),
-        plan.Composition.SourcePc,
-        plan.Composition.NativeValue,
-        plan.Composition.NativeProjectedShadow,
-        plan.Composition.NativeActorGeometry,
-        plan.Composition.NativeActorIdentity,
-        plan.Composition.IsolatedLighting,
-        plan.Composition.TemporalIdentity,
-    };
+    if (minimalView) {
+        draw.Composition.Layer =
+            SameValueEnum<Sm3dl::Renderer::PicaCompositionLayer>(
+                plan.Composition.Layer);
+        if (scratch.HasFullViewFields) [[unlikely]] {
+            draw.Composition = {};
+            draw.Composition.Layer =
+                SameValueEnum<Sm3dl::Renderer::PicaCompositionLayer>(
+                    plan.Composition.Layer);
+            draw.LightBinding = {};
+            draw.CanonicalDescriptorSchemaVersion = 0U;
+            draw.CanonicalVertexProgramId = 0U;
+            draw.CanonicalFragmentProgramId = 0U;
+            draw.CanonicalRasterStateId = 0U;
+            draw.CanonicalPipelineId = 0U;
+            draw.CanonicalDynamicStateId = 0U;
+            draw.CanonicalFullRegisterStateId = 0U;
+            draw.VertexArtifacts = {};
+            if (scratch.HasTemporalVertexProgram) {
+                draw.TemporalVertexProgram = {};
+                scratch.LastTemporalProgramPtr = nullptr;
+                scratch.LastTemporalProgramId = 0U;
+                scratch.HasTemporalVertexProgram = false;
+            }
+            draw.FragmentShaderHooks = {};
+            draw.UberFragmentShaderHooks = {};
+            draw.FragmentFeatures = {};
+            scratch.HasFullViewFields = false;
+        }
+    } else {
+        draw.Composition = {
+            SameValueEnum<Sm3dl::Renderer::PicaCompositionLayer>(
+                plan.Composition.Layer),
+            SameValueEnum<Sm3dl::Renderer::PicaCompositionProvenance>(
+                plan.Composition.Provenance),
+            plan.Composition.SourcePc,
+            plan.Composition.NativeValue,
+            plan.Composition.NativeProjectedShadow,
+            plan.Composition.NativeActorGeometry,
+            plan.Composition.NativeActorIdentity,
+            plan.Composition.IsolatedLighting,
+            plan.Composition.TemporalIdentity,
+        };
+    }
     const bool hasCustomLightBinding =
-        (overrides != nullptr && overrides->LightBinding != nullptr)
-            ? !overrides->LightBinding->IsDefault()
-            : (!plan.HasKnownDefaultLightBinding() &&
-               !plan.LightBinding.IsDefault());
+        !minimalView &&
+        ((overrides != nullptr && overrides->LightBinding != nullptr)
+             ? !overrides->LightBinding->IsDefault()
+             : (!plan.HasKnownDefaultLightBinding() &&
+                !plan.LightBinding.IsDefault()));
     if (hasCustomLightBinding) {
         draw.LightBinding =
             overrides != nullptr && overrides->LightBinding != nullptr
@@ -458,89 +491,106 @@ bool WithSm3dlPicaVulkanDrawView(
             }
         }
     } clearLightBinding{hasCustomLightBinding, &draw};
-    draw.CanonicalDescriptorSchemaVersion =
-        plan.CanonicalIdentity.SchemaVersion;
-    draw.CanonicalVertexProgramId =
-        plan.CanonicalIdentity.VertexProgramId;
-    draw.CanonicalFragmentProgramId =
-        plan.CanonicalIdentity.FragmentProgramId;
-    draw.CanonicalRasterStateId = plan.CanonicalIdentity.RasterStateId;
-    draw.CanonicalPipelineId = plan.CanonicalIdentity.PipelineId;
-    draw.CanonicalDynamicStateId = plan.CanonicalIdentity.DynamicStateId;
-    draw.CanonicalFullRegisterStateId =
-        plan.CanonicalIdentity.FullRegisterStateId;
+    if (!minimalView) {
+        draw.CanonicalDescriptorSchemaVersion =
+            plan.CanonicalIdentity.SchemaVersion;
+        draw.CanonicalVertexProgramId =
+            plan.CanonicalIdentity.VertexProgramId;
+        draw.CanonicalFragmentProgramId =
+            plan.CanonicalIdentity.FragmentProgramId;
+        draw.CanonicalRasterStateId = plan.CanonicalIdentity.RasterStateId;
+        draw.CanonicalPipelineId = plan.CanonicalIdentity.PipelineId;
+        draw.CanonicalDynamicStateId = plan.CanonicalIdentity.DynamicStateId;
+        draw.CanonicalFullRegisterStateId =
+            plan.CanonicalIdentity.FullRegisterStateId;
+    }
     draw.VertexShaderKey = plan.VertexShader.StateKey;
     draw.VertexShaderSource = plan.ResolvedVertexShaderSource();
     draw.VertexShaderSourceIdentity = plan.VertexShader.SourceIdentity;
-    // Immutable title-owned family: the backend selects the effective program
-    // after applying typed instrumentation, never by a scene/material identity.
-    draw.VertexArtifacts = TitleVertexArtifacts();
-    if (const auto* temporalProgram = plan.VertexShader.TemporalProgram.get();
-        temporalProgram != nullptr) {
-        if (!scratch.HasTemporalVertexProgram ||
-            scratch.LastTemporalProgramPtr != temporalProgram ||
-            scratch.LastTemporalProgramId != temporalProgram->InstanceId) {
-            draw.TemporalVertexProgram = {
-                temporalProgram->Hooks,
-                temporalProgram->PreviousRegisterState,
-                temporalProgram->PreviousMainBody,
-            };
-            scratch.LastTemporalProgramPtr = temporalProgram;
-            scratch.LastTemporalProgramId = temporalProgram->InstanceId;
-            scratch.HasTemporalVertexProgram = true;
+    if (!minimalView) {
+        // Immutable title-owned family: the backend selects the effective program
+        // after applying typed instrumentation, never by a scene/material identity.
+        draw.VertexArtifacts = TitleVertexArtifacts();
+        if (const auto* temporalProgram = plan.VertexShader.TemporalProgram.get();
+            temporalProgram != nullptr) {
+            if (!scratch.HasTemporalVertexProgram ||
+                scratch.LastTemporalProgramPtr != temporalProgram ||
+                scratch.LastTemporalProgramId != temporalProgram->InstanceId) {
+                draw.TemporalVertexProgram = {
+                    temporalProgram->Hooks,
+                    temporalProgram->PreviousRegisterState,
+                    temporalProgram->PreviousMainBody,
+                };
+                scratch.LastTemporalProgramPtr = temporalProgram;
+                scratch.LastTemporalProgramId = temporalProgram->InstanceId;
+                scratch.HasTemporalVertexProgram = true;
+            }
+        } else if (scratch.HasTemporalVertexProgram) {
+            draw.TemporalVertexProgram = {};
+            scratch.LastTemporalProgramPtr = nullptr;
+            scratch.LastTemporalProgramId = 0U;
+            scratch.HasTemporalVertexProgram = false;
         }
-    } else if (scratch.HasTemporalVertexProgram) {
-        draw.TemporalVertexProgram = {};
-        scratch.LastTemporalProgramPtr = nullptr;
-        scratch.LastTemporalProgramId = 0U;
-        scratch.HasTemporalVertexProgram = false;
     }
     if (!replaceFragmentShader) {
         draw.FragmentShaderKey = plan.FragmentShader.StateKey;
         draw.FragmentShaderSource = plan.ResolvedFragmentShaderSource();
         draw.FragmentShaderSourceIdentity =
             plan.FragmentShader.SourceIdentity;
-        draw.FragmentShaderHooks = plan.FragmentShader.Hooks;
+        if (!minimalView) {
+            draw.FragmentShaderHooks = plan.FragmentShader.Hooks;
+        }
         if (plan.SharedUberFragmentShaderSource != nullptr) {
             draw.UberFragmentShaderKey = plan.UberFragmentShader.StateKey;
             draw.UberFragmentShaderSource = *plan.SharedUberFragmentShaderSource;
             draw.UberFragmentShaderSourceIdentity =
                 plan.UberFragmentShader.SourceIdentity;
-            draw.UberFragmentShaderHooks = plan.UberFragmentShader.Hooks;
+            if (!minimalView) {
+                draw.UberFragmentShaderHooks = plan.UberFragmentShader.Hooks;
+            }
             scratch.HasUberFragmentShader = true;
         } else if (scratch.HasUberFragmentShader) {
             draw.UberFragmentShaderKey = 0U;
             draw.UberFragmentShaderSource = {};
             draw.UberFragmentShaderSourceIdentity = {};
-            draw.UberFragmentShaderHooks = {};
+            if (!minimalView) {
+                draw.UberFragmentShaderHooks = {};
+            }
             scratch.HasUberFragmentShader = false;
         }
     } else {
         draw.FragmentShaderKey = 0U;
         draw.FragmentShaderSource = {};
         draw.FragmentShaderSourceIdentity = {};
-        draw.FragmentShaderHooks = {};
+        if (!minimalView) {
+            draw.FragmentShaderHooks = {};
+        }
         if (scratch.HasUberFragmentShader) {
             draw.UberFragmentShaderKey = 0U;
             draw.UberFragmentShaderSource = {};
             draw.UberFragmentShaderSourceIdentity = {};
-            draw.UberFragmentShaderHooks = {};
+            if (!minimalView) {
+                draw.UberFragmentShaderHooks = {};
+            }
             scratch.HasUberFragmentShader = false;
         }
     }
-    draw.FragmentFeatures.SurfaceColorResponse = plan.FragmentFeatures.SurfaceColorResponse;
-    draw.FragmentFeatures.SchemaVersion =
-        plan.FragmentFeatures.FragmentLighting.Available()
-            ? Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion
-            : Sm3dl::Renderer::kPicaFragmentFeatureLegacySchemaVersion;
-    draw.FragmentFeatures.FragmentLightingEnabled =
-        plan.FragmentFeatures.FragmentLightingEnabled;
-    draw.FragmentFeatures.FogEnabled =
-        plan.FragmentFeatures.FogEnabled;
-    draw.FragmentFeatures.FogFlip = plan.FragmentFeatures.FogFlip;
-    draw.FragmentFeatures.FogMode = plan.FragmentFeatures.FogMode;
-    draw.FragmentFeatures.FragmentLighting =
-        plan.FragmentFeatures.FragmentLighting;
+    if (!minimalView) {
+        draw.FragmentFeatures.SurfaceColorResponse = plan.FragmentFeatures.SurfaceColorResponse;
+        draw.FragmentFeatures.SchemaVersion =
+            plan.FragmentFeatures.FragmentLighting.Available()
+                ? Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion
+                : Sm3dl::Renderer::kPicaFragmentFeatureLegacySchemaVersion;
+        draw.FragmentFeatures.FragmentLightingEnabled =
+            plan.FragmentFeatures.FragmentLightingEnabled;
+        draw.FragmentFeatures.FogEnabled =
+            plan.FragmentFeatures.FogEnabled;
+        draw.FragmentFeatures.FogFlip = plan.FragmentFeatures.FogFlip;
+        draw.FragmentFeatures.FogMode = plan.FragmentFeatures.FogMode;
+        draw.FragmentFeatures.FragmentLighting =
+            plan.FragmentFeatures.FragmentLighting;
+        scratch.HasFullViewFields = true;
+    }
     draw.VertexUniformBytes = vertexUniforms;
     draw.FragmentUniformBytes = fragmentUniforms;
     draw.VertexBindings =
@@ -713,6 +763,7 @@ bool SubmitSm3dlPicaVulkanDrawPlan(
     Sm3dlPicaVulkanDrawBridgeTiming* timing) {
     return WithSm3dlPicaVulkanDrawView(
         plan, error, renderTargetNamespace, overrides, timing, true,
+        renderingApi.UsesMinimalPicaDrawView(),
         [&](const Sm3dl::Renderer::PicaDrawView& draw) {
             return renderingApi.SubmitPicaDraw(draw, error);
         });
@@ -728,7 +779,7 @@ bool PrepareSm3dlPicaVulkanSequenceDraw(
     // Preserve the same texture identities, payloads and TEV/uniform state as
     // submission, including opaque and non-alpha-tested transparent draws.
     return WithSm3dlPicaVulkanDrawView(
-        plan, error, renderTargetNamespace, overrides, nullptr, true,
+        plan, error, renderTargetNamespace, overrides, nullptr, true, false,
         [&](const Sm3dl::Renderer::PicaDrawView& draw) {
             return renderingApi.PreparePicaSequenceDraw(draw, error);
         });
