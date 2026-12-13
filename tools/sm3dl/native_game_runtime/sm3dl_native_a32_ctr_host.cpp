@@ -805,10 +805,37 @@ bool NativeA32CtrHostServices::CloseHandle(uint32_t handle) {
                     journal->Close(object->FilePath, object->SaveJournalWriter);
                 object->FileClosed = true;
             }
+            // The last handle of an object without other holders destroys it.
+            if (object && object.use_count() == 1) {
+                ReleaseObjectResource(*object);
+            }
             return true;
         }
     }
     return false;
+}
+
+// The kernel gives an object's resource limit count back when the object is
+// destroyed (Azahar's Event, Mutex, Semaphore and Timer destructors). Majora's
+// Mask 3D opens ir:USER again and again and creates events each time: without
+// this, CreateEvent fails once the event limit is used up.
+void NativeA32CtrHostServices::ReleaseObjectResource(const KernelObject& object) {
+    std::optional<size_t> resource;
+    if (object.Type == "event:guest") {
+        resource = kResourceEvent;
+    } else if (object.Type == "mutex:guest") {
+        resource = kResourceMutex;
+    } else if (object.Type == "semaphore:guest" || object.Type == "semaphore:srv_notification") {
+        resource = kResourceSemaphore;
+    } else if (object.Type == "timer:guest") {
+        resource = kResourceTimer;
+    }
+    if (resource) {
+        auto& current = mConfig.ResourceCurrentValues[*resource];
+        if (current > 0U) {
+            --current;
+        }
+    }
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleResourceLimitValues(
@@ -1590,8 +1617,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         }
         if (!mKernelTimers.empty()) {
             // Timer with no handle and no wait: the kernel destroys it.
-            std::erase_if(mKernelTimers, [](const auto& timer) {
-                return timer.use_count() == 1;
+            std::erase_if(mKernelTimers, [this](const auto& timer) {
+                if (timer.use_count() != 1) {
+                    return false;
+                }
+                ReleaseObjectResource(*timer);
+                return true;
             });
         }
         state.r[0] = kResultSuccess;

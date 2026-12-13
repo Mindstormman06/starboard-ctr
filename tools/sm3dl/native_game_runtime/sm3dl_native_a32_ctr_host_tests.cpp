@@ -3540,6 +3540,60 @@ void TestCfgAzaharDefaultBlocks() {
             "cfg block 0x000B0000 was served with the wrong size");
 }
 
+// Closing the last handle of an event, mutex, semaphore or timer gives its
+// resource limit count back.
+void TestClosedObjectsGiveBackTheirResource() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    const auto create = [&](uint32_t svc, uint32_t r1, uint32_t r2) -> std::optional<uint32_t> {
+        guest.State(0).r[1] = r1;
+        guest.State(0).r[2] = r2;
+        if (guest.Svc(0, svc) != NativeA32HostAction::Resume || guest.State(0).r[0] != 0U) {
+            return std::nullopt;
+        }
+        return guest.State(0).r[1];
+    };
+    const auto close = [&](uint32_t handle) {
+        guest.State(0).r[0] = handle;
+        return guest.Svc(0, 0x23) == NativeA32HostAction::Resume && guest.State(0).r[0] == 0U;
+    };
+    struct Kind {
+        uint32_t Svc;
+        uint32_t R1;
+        uint32_t R2;
+        uint32_t Limit;
+        const char* Name;
+    };
+    // MakeConfig limits: 0x20 events, 0x20 mutexes, 8 semaphores, 8 timers.
+    for (const Kind kind : {Kind{0x17, 0, 0, 0x20, "event"}, Kind{0x13, 0, 0, 0x20, "mutex"},
+                            Kind{0x15, 0, 1, 8, "semaphore"}, Kind{0x1A, 0, 0, 8, "timer"}}) {
+        const std::string name = kind.Name;
+        std::vector<uint32_t> handles;
+        for (uint32_t i = 0; i < kind.Limit; ++i) {
+            const auto handle = create(kind.Svc, kind.R1, kind.R2);
+            Require(handle.has_value(), "cannot create " + name + " " + std::to_string(i));
+            handles.push_back(*handle);
+        }
+        Require(!create(kind.Svc, kind.R1, kind.R2), name + " past the resource limit was created");
+        Require(close(handles.back()), "cannot close the " + name);
+        handles.pop_back();
+        const auto again = create(kind.Svc, kind.R1, kind.R2);
+        Require(again.has_value(), "closing the last " + name + " handle did not give its count back");
+        handles.push_back(*again);
+        for (const uint32_t handle : handles) {
+            Require(close(handle), "cannot close the " + name);
+        }
+        for (uint32_t i = 0; i < kind.Limit; ++i) {
+            const auto handle = create(kind.Svc, kind.R1, kind.R2);
+            Require(handle.has_value(), "the " + name + " count did not come back to 0");
+            Require(close(*handle), "cannot close the " + name);
+        }
+    }
+}
+
 int main() {
     TestCfgAzaharDefaultBlocks();
     TestFrdUser();
@@ -3569,6 +3623,7 @@ int main() {
     TestCreateMemoryBlockOfGuestMemory();
     TestAptGetSharedFont();
     TestAptSleepCaptureAndCpuLimit();
+    TestClosedObjectsGiveBackTheirResource();
     TestAptWrapUnwrap();
     TestAptLibraryAppletMiiSelector();
     TestAptSoftwareKeyboard();

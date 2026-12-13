@@ -537,6 +537,9 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     bool IsHandleType(uint32_t handle, const char* type) const;
     std::optional<std::string> LookupHandleType(uint32_t handle) const;
     bool CloseHandle(uint32_t handle);
+    // Gives back the resource limit count of a guest-created event, mutex,
+    // semaphore or timer whose last reference went.
+    void ReleaseObjectResource(const KernelObject& object);
     bool IsKernelObjectReady(const KernelObject& object, uint32_t threadId,
                              const NativeA32Process& process) const;
     void AcquireKernelObject(KernelObject& object, uint32_t threadId);
