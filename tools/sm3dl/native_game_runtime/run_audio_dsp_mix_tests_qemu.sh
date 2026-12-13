@@ -23,6 +23,11 @@ if [[ -z "$json" ]]; then
         if [[ -f "$candidate/nlohmann/json.hpp" ]]; then json="$candidate"; break; fi
     done
 fi
+if [[ -z "$json" ]]; then
+    # An empty -I would take the next argument (-c) as its directory.
+    echo "nlohmann/json.hpp not found: set NLOHMANN_JSON_INCLUDE to the folder that contains nlohmann/" >&2
+    exit 2
+fi
 mkdir -p "$out"
 
 audio="$root/tools/sm3dl/third_party/azahar_audio"
