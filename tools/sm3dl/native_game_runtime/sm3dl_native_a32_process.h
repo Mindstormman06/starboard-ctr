@@ -209,6 +209,12 @@ class NativeA32Process {
     size_t ThreadCount() const;
     // The thread the last Run call ran last (0: the primary thread).
     uint32_t CurrentThreadId() const noexcept { return mCurrentThreadId; }
+    // svcSleepThread(0): the next thread selection runs another ready thread
+    // of the same priority before `threadId` (the 3DS kernel puts a yielding
+    // thread at the end of its priority's queue).
+    void YieldThread(uint32_t threadId) noexcept { mYieldingThread = threadId; }
+    // The thread the next selection runs (std::nullopt: none is ready).
+    std::optional<uint32_t> NextReadyThreadId() const;
     const sm3dl::recomp::a32::GuestState* ThreadState(uint32_t threadId) const;
     sm3dl::recomp::a32::GuestState* ThreadState(uint32_t threadId);
     NativeA32ThreadStatus ThreadStatus(uint32_t threadId) const;
@@ -266,6 +272,7 @@ class NativeA32Process {
     uint32_t mPrimaryThreadEntryAddress = 0;
     uint32_t mPrimaryThreadArgument = 0;
     uint32_t mCurrentThreadId = 0;
+    std::optional<uint32_t> mYieldingThread;
     uint32_t mTlsBaseAddress = 0;
     size_t mTlsSize = 0;
     size_t mNextTlsOffset = 0;

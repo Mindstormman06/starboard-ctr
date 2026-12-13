@@ -1250,6 +1250,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             return {NativeA32HostAction::Wait};
         } else {
             event.Name += ":yield=" + std::to_string(nanoseconds);
+            // Another ready thread of the same priority runs first.
+            context.Process.YieldThread(context.ThreadId);
         }
         event.Handled = true;
         mSvcEvents.push_back(std::move(event));

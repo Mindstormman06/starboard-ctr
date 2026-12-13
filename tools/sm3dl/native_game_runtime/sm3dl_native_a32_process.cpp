@@ -455,9 +455,9 @@ uint32_t NativeA32Process::DispatchBlockBudget(uint32_t requested) const {
                                        : requested;
 }
 
-bool NativeA32Process::SelectReadyThread() {
+std::optional<uint32_t> NativeA32Process::NextReadyThreadId() const {
     if (!HasReadyThread()) {
-        return false;
+        return std::nullopt;
     }
     uint32_t selectedId = 0;
     uint32_t selectedPriority = std::numeric_limits<uint32_t>::max();
@@ -471,7 +471,40 @@ bool NativeA32Process::SelectReadyThread() {
             selectedPriority = thread.Priority;
         }
     }
-    mCurrentThreadId = selectedId;
+    if (mYieldingThread == selectedId) {
+        // svcSleepThread(0) of the selected thread: the next ready thread of
+        // the same priority after it (by id, wrapping) runs instead. Without
+        // this a thread that polls with SleepThread(0) kept a woken thread of
+        // its own priority from ever running (Majora's Mask 3D's main thread
+        // waited on a loader thread of priority 0x30 forever).
+        const auto after = [&](uint32_t id) {
+            return id - selectedId - 1U;  // 0 for the id right after selectedId
+        };
+        std::optional<uint32_t> next;
+        const auto consider = [&](uint32_t id, NativeA32ThreadStatus status,
+                                  uint32_t priority) {
+            if (id != selectedId && status == NativeA32ThreadStatus::Ready &&
+                priority == selectedPriority &&
+                (!next || after(id) < after(*next))) {
+                next = id;
+            }
+        };
+        consider(0U, mPrimaryThreadStatus, mPrimaryThreadPriority);
+        for (const auto& thread : mSecondaryThreads) {
+            consider(thread.Id, thread.Status, thread.Priority);
+        }
+        if (next) selectedId = *next;
+    }
+    return selectedId;
+}
+
+bool NativeA32Process::SelectReadyThread() {
+    const auto selected = NextReadyThreadId();
+    mYieldingThread.reset();
+    if (!selected) {
+        return false;
+    }
+    mCurrentThreadId = *selected;
     CurrentThreadStatus() = NativeA32ThreadStatus::Running;
     return true;
 }
@@ -1239,6 +1272,7 @@ bool NativeA32Process::RestoreState(const nlohmann::json& state,
         mPrimaryThreadArgument =
             state.at("primary_thread_argument").get<uint32_t>();
         mCurrentThreadId = currentThreadId;
+        mYieldingThread.reset();
         mTlsBaseAddress = tlsBaseAddress;
         mTlsSize = tlsSize;
         mNextTlsOffset = nextTlsOffset;

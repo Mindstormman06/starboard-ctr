@@ -627,6 +627,47 @@ void TestPrioritySchedulerAndTls(bool testScheduler = true) {
            "foreground-priority service work must complete before host yield");
     Expect(process.DispatchBlockBudget(1'000'000U) == 1'000'000U,
            "foreground service work must retain its full dispatch budget");
+
+    // svcSleepThread(0) yields to the next ready thread of its own priority.
+    const auto ready = static_cast<uint32_t>(Sm3dlNativeGame::NativeA32ThreadStatus::Ready);
+    const auto waiting = static_cast<uint32_t>(Sm3dlNativeGame::NativeA32ThreadStatus::Waiting);
+    auto equal = grown;
+    equal["primary_thread_status"] = ready;
+    equal["primary_thread_priority"] = 0x30U;
+    for (auto& thread : equal["secondary_threads"]) {
+        thread["priority"] = 0x38U;
+        thread["status"] = waiting;
+    }
+    const uint32_t loader = equal["secondary_threads"][2]["id"].get<uint32_t>();
+    const uint32_t later = equal["secondary_threads"][5]["id"].get<uint32_t>();
+    equal["secondary_threads"][2]["priority"] = 0x30U;
+    equal["secondary_threads"][2]["status"] = ready;
+    equal["secondary_threads"][5]["priority"] = 0x30U;
+    equal["secondary_threads"][5]["status"] = ready;
+    Expect(process.RestoreState(equal, &error) && process.NextReadyThreadId() == 0U,
+           "the primary thread runs first among threads of its priority");
+    process.YieldThread(0U);
+    Expect(process.NextReadyThreadId() == loader,
+           "SleepThread(0) of the primary thread runs the next ready thread of its priority");
+    process.YieldThread(loader);
+    Expect(process.NextReadyThreadId() == 0U,
+           "a yield of a thread that is not selected changes nothing");
+    process.YieldThread(0U);
+    equal["secondary_threads"][2]["status"] = waiting;
+    Expect(process.RestoreState(equal, &error), error.c_str());
+    process.YieldThread(0U);
+    Expect(process.NextReadyThreadId() == later, "the yield skips threads that are not ready");
+    equal["secondary_threads"][5]["priority"] = 0x31U;
+    Expect(process.RestoreState(equal, &error), error.c_str());
+    process.YieldThread(0U);
+    Expect(process.NextReadyThreadId() == 0U,
+           "a yield never runs a thread of lower priority");
+    equal["secondary_threads"][5]["priority"] = 0x1AU;
+    Expect(process.RestoreState(equal, &error) && process.NextReadyThreadId() == later,
+           "a higher-priority ready thread runs first without a yield");
+    process.YieldThread(later);
+    Expect(process.NextReadyThreadId() == later,
+           "a yield leaves a thread that has no peer of its priority running");
 }
 
 void TestProcessStateRoundTrip() {
