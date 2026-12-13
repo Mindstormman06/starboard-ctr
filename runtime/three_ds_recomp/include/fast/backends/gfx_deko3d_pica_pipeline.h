@@ -467,7 +467,9 @@ struct PicaTransferPlan {
         return fail("PICA display transfer is incomplete");
     }
     const uint32_t scaling = (transfer.Flags >> 24U) & 3U;
-    if ((transfer.Flags & 8U) != 0U || (transfer.Flags & 0x10000U) != 0U || scaling > 2U) {
+    // Bit 16 (block_32) is ignored, as Azahar (regs_external.h: unimplemented):
+    // the copy reads the host target, whatever its guest tiling.
+    if ((transfer.Flags & 8U) != 0U || scaling > 2U) {
         return fail("PICA display transfer mode is unsupported");
     }
     // An input larger than the target drawn at its address (Tomodachi Life

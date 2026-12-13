@@ -102,6 +102,14 @@ int main() {
     std::array<uint8_t, 2> output{};
     Require(memory.ReadBytes(0x10001000U, output) && output == redRgba4,
             "tiled-to-linear RGBA4 transfer changed the first texel");
+    // Bit 16 (block_32) is ignored, as Azahar: the same copy as 8x8 tiles.
+    Require(memory.WriteBytes(0x10001000U, std::array<uint8_t, 2>{}) &&
+                Sm3dlNativeGame::ExecuteSm3dlPicaDisplayTransfer(
+                    {0x10000000U, 0x10001000U, 0x00080008U, 0x00080008U,
+                     0x00014400U},
+                    memory, &error) &&
+                memory.ReadBytes(0x10001000U, output) && output == redRgba4,
+            "a block_32 transfer was rejected or copied differently: " + error);
 
     Require(Sm3dlNativeGame::ExecuteSm3dlPicaMemoryFill(
                 {0x10001100U, 0x1000110CU, 0x00332211U, 0x0101U},

@@ -76,8 +76,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             throw std::runtime_error(
                 "native PICA display transfer is incomplete");
         }
+        // Bit 16 (block_32) is ignored, as Azahar (regs_external.h: unimplemented).
         if ((transfer.Flags & 8U) != 0U ||
-            (transfer.Flags & 0x10000U) != 0U ||
             ((transfer.Flags >> 24U) & 3U) > 2U) {
             throw std::runtime_error(
                 "native PICA display transfer mode is unsupported");

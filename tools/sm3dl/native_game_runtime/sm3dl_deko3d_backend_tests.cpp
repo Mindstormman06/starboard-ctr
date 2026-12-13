@@ -703,6 +703,8 @@ void TestTransferAndScanout() {
           "2:1 linear reads twice as much");
   transfer.Flags = 8U;
   Require(!PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "unsupported mode is rejected");
+  transfer.Flags = 0x10000U; // block_32: ignored, as Azahar
+  Require(PlanPicaTransfer(transfer, 240, 400, 2.0F, 2.0F, 480, 800).Valid, "a block_32 transfer is planned");
   transfer.Flags = 0;
   transfer.InputWidth = 300;
   transfer.OutputWidth = 240;

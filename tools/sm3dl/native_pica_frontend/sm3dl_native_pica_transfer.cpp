@@ -393,11 +393,13 @@ bool ExecuteSm3dlPicaDisplayTransfer(
     const bool dontSwizzle = (transfer.Flags & 0x20U) != 0;
     const uint32_t inputFormat = (transfer.Flags >> 8U) & 7U;
     const uint32_t outputFormat = (transfer.Flags >> 12U) & 7U;
-    const bool block32 = (transfer.Flags & 0x10000U) != 0;
+    // Bit 16 (block_32) is ignored, as Azahar's software blitter (8x8 tiles;
+    // regs_external.h: unimplemented). Mario Kart 7 sets it on a lower-screen
+    // transfer during a race.
     const uint32_t scaling = (transfer.Flags >> 24U) & 3U;
     const uint32_t inputBpp = BytesPerPixel(inputFormat);
     const uint32_t outputBpp = BytesPerPixel(outputFormat);
-    if (textureCopy || block32 || scaling > 2U || inputBpp == 0 ||
+    if (textureCopy || scaling > 2U || inputBpp == 0 ||
         outputBpp == 0 || inputWidth == 0 || inputHeight == 0 ||
         declaredOutputWidth == 0 || declaredOutputHeight == 0) {
         SetError(error, "unsupported or invalid PICA display transfer");
