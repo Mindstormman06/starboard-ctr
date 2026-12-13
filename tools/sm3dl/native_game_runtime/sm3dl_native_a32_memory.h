@@ -281,6 +281,10 @@ class alignas(64) NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
     // True when the inline read table (mFlatRead) agrees with the page
     // table for every page. For tests and SM3DL_VERIFY_FLAT_READ.
     [[nodiscard]] bool FlatReadTableConsistent() const noexcept;
+    // The inline read table: one entry per 4 KiB page, the host address of a
+    // byte minus its guest address, 0 for a page that reads do not reach
+    // directly. The hang report reads guest memory through it without locks.
+    [[nodiscard]] const uintptr_t* FlatReadEntries() const noexcept { return mFlatRead.get(); }
     uint64_t ContentFingerprint() const;
     uint64_t StateFingerprint() const;
     nlohmann::json CaptureState() const;

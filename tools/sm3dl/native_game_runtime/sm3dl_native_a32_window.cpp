@@ -3,6 +3,7 @@
 #include "sm3dl_native_a32_window_session.h"
 #include "sm3dl_native_a32_window_summary.h"
 #include "sm3dl_hang_watchdog.h"
+#include "sm3dl_hang_guest_threads.h"
 #include "sm3dl_native_settings_menu_runtime.h"
 #include "sm3dl_switch_guard_alloc.h"
 #include "sm3dl_switch_loading_screen.h"
@@ -296,6 +297,12 @@ void NativeA32WindowSession::Run() {
           text.Str("\npacer: waits=").Dec(tail.Waits)
               .Str(" oversleep_max_us=")
               .Dec(tail.MaximumOversleepNanoseconds / 1000U);
+        }
+        // Guest threads and the guest memory at the running one's registers
+        // (sm3dl_hang_guest_threads.h).
+        if (session.processStorage.has_value()) {
+          text.Char('\n');
+          Sm3dlNativeGame::HangWatch::AppendGuestThreads(*session.processStorage, text);
         }
       },
       this);

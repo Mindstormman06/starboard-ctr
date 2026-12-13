@@ -2,8 +2,10 @@
 // of the newlib malloc bins. Also run with ASan: the walk must never read
 // outside the synthetic heap, not even with randomly corrupted links.
 #include "sm3dl_hang_watchdog.h"
+#include "sm3dl_hang_guest_threads.h"
 #include "sm3dl_heap_bin_check.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -311,11 +313,87 @@ void TestHeapWalkFuzz() {
 
 } // namespace
 
+// The guest registers a hang report follows into guest memory.
+// A process with a running thread and a waiting one, and one mapped guest page.
+struct FakeGuestState {
+    std::array<uint32_t, 16> r{};
+};
+enum class FakeThreadStatus : uint8_t { Empty, Ready, Running, Waiting };
+struct FakeGuestMemory {
+    const uintptr_t* Table = nullptr;
+    const uintptr_t* FlatReadEntries() const noexcept { return Table; }
+};
+struct FakeGuestProcess {
+    FakeGuestMemory Mem;
+    std::array<FakeGuestState, 3> States{};
+    std::array<FakeThreadStatus, 3> Statuses{FakeThreadStatus::Running, FakeThreadStatus::Empty,
+                                             FakeThreadStatus::Waiting};
+    const FakeGuestMemory& Memory() const { return Mem; }
+    uint32_t CurrentThreadId() const noexcept { return 0U; }
+    size_t ThreadCount() const { return States.size(); }
+    const FakeGuestState* ThreadState(uint32_t id) const { return id < States.size() ? &States[id] : nullptr; }
+    FakeThreadStatus ThreadStatus(uint32_t id) const { return Statuses[id]; }
+};
+
+void TestGuestThreads() {
+    // Guest page 0x4E8000 at `page`; every other page unmapped.
+    static uint32_t page[1024] = {};
+    page[0xFEC / 4U] = 0x11111111U;
+    page[0xFF0 / 4U] = 0x22222222U;
+    page[0xFFC / 4U] = 0x33333333U;
+    std::vector<uintptr_t> table(0x100000U, 0U);
+    table[0x4E8U] = reinterpret_cast<uintptr_t>(page) - 0x4E8000U;
+    FakeGuestProcess process;
+    process.Mem.Table = table.data();
+    process.States[0].r[10] = 0x004E8FECU;  // the last 4 words cross into an unmapped page
+    process.States[0].r[13] = 0x0FFFF960U;  // stack: not mapped here
+    process.States[0].r[15] = 0x00113744U;
+    process.States[2].r[0] = 0x004E8FECU;   // not the current thread: no memory
+    static char buffer[4096];
+    HangWatch::Text text(buffer, sizeof(buffer));
+    HangWatch::AppendGuestThreads(process, text);
+    const std::string out(text.Data(), text.Size());
+    Require(out.find("guest_thread id=0 status=running current r0=0x0") != std::string::npos &&
+                out.find("r10=0x4e8fec") != std::string::npos && out.find("r15=0x113744") != std::string::npos,
+            "running thread registers");
+    Require(out.find("guest_thread id=1") == std::string::npos, "an empty slot is left out");
+    Require(out.find("guest_thread id=2 status=waiting r0=0x4e8fec") != std::string::npos,
+            "waiting thread registers");
+    Require(out.find("guest_mem r10 @0x4e8fec: 0x11111111 0x22222222 0x0 0x0 0x33333333 - - -\n") != std::string::npos,
+            "memory at r10 through the read table");
+    Require(out.find("guest_mem r13 @0xffff960: - - - - - - - -\n") != std::string::npos,
+            "an unmapped page reads as -");
+    Require(out.find("guest_mem r0") == std::string::npos, "only the current thread's memory");
+}
+
+void TestGuestPointerRegisters() {
+    Require(!HangWatch::LooksLikeGuestAddress(0x000FFFFCU) && HangWatch::LooksLikeGuestAddress(0x00100000U) &&
+                HangWatch::LooksLikeGuestAddress(0x1FF82000U) && HangWatch::LooksLikeGuestAddress(0x3FFFFFFCU) &&
+                !HangWatch::LooksLikeGuestAddress(0x40000000U) && !HangWatch::LooksLikeGuestAddress(0xFFFFFFFFU),
+            "guest address range");
+    // Luigi's Mansion's stuck loop: r10 is the object, r0 an element of it;
+    // r4 is a counter, r13 the stack, r15 the code.
+    const uint32_t registers[16] = {0x08123400U, 0U, 0U, 0U, 3U, 0U, 0U, 0U,
+                                    0U, 0U, 0x08120000U, 0x08123400U, 0U, 0x0FFFFE80U, 0x00126744U, 0x0011375CU};
+    uint8_t pointers[16] = {};
+    const size_t count = HangWatch::SelectGuestPointerRegisters(registers, pointers);
+    Require(count == 4U && pointers[0] == 0U && pointers[1] == 10U && pointers[2] == 13U && pointers[3] == 14U,
+            "selected guest pointer registers (r11 repeats r0; r15 is code)");
+    // A page at host 0x50000000 for guest page 0x113000.
+    Require(HangWatch::GuestHostAddress(0x50000000ULL - 0x113000ULL, 0x00113758U) == 0x50000758ULL &&
+                HangWatch::GuestHostAddress(0U, 0x00113758U) == 0U,
+            "guest read-table translation");
+    const uint32_t none[16] = {};
+    Require(HangWatch::SelectGuestPointerRegisters(none, pointers) == 0U, "zero registers select nothing");
+}
+
 int main() {
     TestTrackerReportsOnceAndRecovers();
     TestTrackerIgnoresFocusLossAndSuspend();
     TestText();
     TestTitlePluginRange();
+    TestGuestPointerRegisters();
+    TestGuestThreads();
     TestStageScope();
     TestHeapWalkMatchesMallinfo();
     TestHeapWalkStopsOnCorruption();

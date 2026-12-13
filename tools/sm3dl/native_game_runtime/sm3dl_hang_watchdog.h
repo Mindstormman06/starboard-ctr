@@ -241,6 +241,43 @@ class StallTracker {
     uint64_t mProgressAtReport[static_cast<size_t>(Thread::Count)] = {};
 };
 
+// ---- guest memory in a report (pure, tested on the host) --------------------
+
+// A report reads guest memory through NativeA32Memory's flat read table
+// (FlatReadEntries): one 64-bit entry per 4 KiB guest page, the host address of
+// a byte minus its guest address, 0 for a page that reads do not reach
+// directly (sm3dl_hang_guest_threads.h).
+inline constexpr uint32_t kGuestPageShift = 12U;
+
+// Host address of the guest byte at `address` from its page's read-table
+// entry; 0 when the page is not in the table.
+constexpr uint64_t GuestHostAddress(uint64_t entry, uint32_t address) noexcept {
+    return entry == 0U ? 0U : entry + address;
+}
+
+// A guest register value in the 3DS application's address space (code, heap,
+// shared memory, linear memory, VRAM, TLS).
+constexpr bool LooksLikeGuestAddress(uint32_t value) noexcept {
+    return value >= 0x00100000U && value < 0x40000000U;
+}
+
+// The registers whose values a report follows into guest memory: r0-r14 that
+// look like addresses, in register order, without a value already listed
+// (r15 is code). Returns how many indices were written to `out`.
+constexpr size_t SelectGuestPointerRegisters(const uint32_t (&registers)[16], uint8_t (&out)[16]) noexcept {
+    size_t count = 0U;
+    for (uint8_t index = 0U; index < 15U; ++index) {
+        const uint32_t value = registers[index];
+        if (!LooksLikeGuestAddress(value)) continue;
+        bool listed = false;
+        for (size_t previous = 0U; previous < count; ++previous) {
+            listed = listed || registers[out[previous]] == value;
+        }
+        if (!listed) out[count++] = index;
+    }
+    return count;
+}
+
 // ---- lifecycle (Switch; does nothing on the host) ---------------------------
 
 // Extra information in the report (sync counters of the session). Called by the
