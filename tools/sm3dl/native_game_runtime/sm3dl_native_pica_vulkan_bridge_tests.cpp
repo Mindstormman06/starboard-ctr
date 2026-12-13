@@ -1262,6 +1262,7 @@ int main() {
                 Sm3dl::Renderer::PicaCompositionLayer::Unknown;
             std::string TemporalReg;
             std::vector<uint8_t> FsUbo;
+            uint64_t FsUboGeneration = 0U;
             bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
                                 std::string*) override {
                 VsSource = draw.VertexShaderSource;
@@ -1272,6 +1273,7 @@ int main() {
                 FsUboBytes = draw.FragmentUniformBytes.size();
                 FsUbo.assign(draw.FragmentUniformBytes.begin(),
                              draw.FragmentUniformBytes.end());
+                FsUboGeneration = draw.FragmentUniformGeneration;
                 CanonicalPipelineId = draw.CanonicalPipelineId;
                 VertexArtifactsSize = draw.VertexArtifacts.size();
                 FragmentLightingEnabled = draw.FragmentFeatures.FragmentLightingEnabled;
@@ -1290,6 +1292,8 @@ int main() {
                 std::string*) override { return true; }
         } minCap;
         auto minPlan = firstPlan;
+        minPlan.VertexShader.Source = "void main() {}";
+        minPlan.FragmentShader.Source = "void main() {}";
         auto tpMin = std::make_shared<Sm3dlNativeGame::Sm3dlPicaTemporalVertexProgram>();
         tpMin->PreviousRegisterState = "min_tp_reg";
         minPlan.VertexShader.TemporalProgram = tpMin;
@@ -1309,7 +1313,7 @@ int main() {
                     !minCap.FragmentLightingEnabled &&
                     minCap.TemporalReg == "min_tp_reg" &&
                     minCap.Domain == Sm3dl::Renderer::PicaCompositionDomain::Scene &&
-                    minCap.Layer == Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld,
+                    minCap.Layer == Sm3dl::Renderer::PicaCompositionLayer::TransparentWorld,
                 "minimal draw view should preserve native+temporal fields and clear full-view metadata");
 
         // Fragment uniform slots mix ProgramRevision and LightingRevision so
@@ -1324,11 +1328,52 @@ int main() {
         lightPlanB.FragmentShader.Uniforms.Lighting.GlobalAmbient = {0.75F, 0.25F, 0.125F, 1.0F};
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
         const auto bytesA = minCap.FsUbo;
+        const uint64_t genA1 = minCap.FsUboGeneration;
+        Require(genA1 != 0U, "fragment uniform generation should be non-zero");
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
+        Require(minCap.FsUboGeneration == genA1,
+                "identical fragment uniform resubmission must reuse exact generation");
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanB, &error), error);
         const auto bytesB = minCap.FsUbo;
-        Require(bytesA != bytesB, "distinct lighting revisions must pack distinct uniforms");
+        const uint64_t genB1 = minCap.FsUboGeneration;
+        Require(bytesA != bytesB && genB1 != 0U && genB1 != genA1,
+                "distinct lighting revisions must pack distinct uniforms and generations");
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
-        Require(minCap.FsUbo == bytesA, "re-submitting lighting revision A must match exact bytes");
+        Require(minCap.FsUbo == bytesA && minCap.FsUboGeneration == genA1,
+                "re-submitting lighting revision A must match exact bytes and generation");
+        auto lightPlanAMod = lightPlanA;
+        lightPlanAMod.FragmentShader.Uniforms.TevConstants[0][0] += 0.125F;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanAMod, &error), error);
+        Require(minCap.FsUbo != bytesA && minCap.FsUboGeneration != genA1,
+                "mutating dynamic TEV constants must advance fragment uniform generation");
+        const uint64_t genAMod = minCap.FsUboGeneration;
+        auto lightPlanAFog = lightPlanAMod;
+        lightPlanAFog.FragmentShader.Uniforms.FogColor[0] += 0.25F;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanAFog, &error), error);
+        Require(minCap.FsUboGeneration != genAMod,
+                "mutating viewport/fog uniform fields must advance fragment uniform generation");
+        auto lightPlanAZeroRev = lightPlanAFog;
+        lightPlanAZeroRev.FragmentShader.Uniforms.LightingRevision = 0U;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanAZeroRev, &error), error);
+        const uint64_t genZeroRev1 = minCap.FsUboGeneration;
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanAZeroRev, &error), error);
+        Require(minCap.FsUboGeneration != genZeroRev1,
+                "untracked zero revision must conservatively advance generation");
+        auto lutPlan = lightPlanA;
+        lutPlan.FragmentShader.Uniforms.FogLut.Mutable()[0] = {1.0F, 0.5F};
+        lutPlan.FragmentShader.Uniforms.ProcTexProgram.Lut.Mutable()[0] = {1U, 2U, 3U, 4U};
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lutPlan, &error), error);
+        const uint64_t genLut1 = minCap.FsUboGeneration;
+        Require(genLut1 != genA1, "non-zero Fog/ProcTex LUTs must advance generation");
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lutPlan, &error), error);
+        Require(minCap.FsUboGeneration == genLut1, "unchanged non-zero LUTs must reuse generation");
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
+        const uint64_t genZeroAgain = minCap.FsUboGeneration;
+        Require(genZeroAgain != genLut1 && minCap.FsUbo == bytesA,
+                "resetting LUTs back to zero must clear bytes and advance generation");
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(minCap, lightPlanA, &error), error);
+        Require(minCap.FsUboGeneration == genZeroAgain,
+                "repeated zero LUTs must reuse generation without clearing");
     }
     std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;

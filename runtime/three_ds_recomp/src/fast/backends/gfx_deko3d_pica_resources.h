@@ -304,6 +304,9 @@ class PicaResources {
         uint64_t LastUsedFrame = 0;
         uint64_t PackHash = 0;          // texture pack identity while its image is still being decoded
         bool PackPending = false;
+        PicaSamplerKey LastSamplerKey{};
+        uint32_t LastSamplerSlot = 0;
+        bool LastSamplerValid = false;
     };
 
     struct TextureL1Entry {
@@ -475,6 +478,16 @@ class PicaResources {
     bool mFallbacksUploaded = false;
     PicaUniformDedupCache<64U, 1664U> mLastVertexUniforms;
     PicaUniformDedupCache<64U, 2560U, 6144U> mLastFragmentUniforms;
+    struct FragmentGenFastEntry {
+        uint64_t Frame = ~0ULL;
+        uint64_t Generation = 0U;
+        DkGpuAddr Address = DK_GPU_ADDR_INVALID;
+        size_t BlockBytes = 0U;
+        uint32_t SentBytes = 0U;
+        uint32_t BoundSize = 0U;
+    };
+    static constexpr size_t kFragmentGenFastSlots = 64U;
+    std::array<FragmentGenFastEntry, kFragmentGenFastSlots> mFragmentGenFast{};
     PicaResourceStats mStats{};
 };
 

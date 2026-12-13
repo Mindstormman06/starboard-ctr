@@ -55,6 +55,10 @@ struct PicaDrawView {
     PicaFragmentFeatureView FragmentFeatures;
     std::span<const uint8_t> VertexUniformBytes;
     std::span<const uint8_t> FragmentUniformBytes;
+    // Optional exact content generation of FragmentUniformBytes (0 = untracked).
+    // Two draws on the same backend thread with equal non-zero generation are
+    // guaranteed to carry bit-identical packed fragment uniform bytes.
+    uint64_t FragmentUniformGeneration = 0;
     std::span<const PicaVertexBindingView> VertexBindings;
     std::span<const PicaVertexAttributeView> VertexAttributes;
     uint64_t GeometryIdentity = 0;

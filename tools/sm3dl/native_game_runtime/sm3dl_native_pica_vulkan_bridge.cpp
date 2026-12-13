@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -112,41 +113,67 @@ void PackVertexUniformsInto(
                 sizeof(uniforms.Floats));
 }
 
-void PackFragmentUniformsInto(
+[[gnu::always_inline]] inline bool CopyBytesIfDifferent(
+    uint8_t* dst, const void* src, size_t size) noexcept {
+    if (std::memcmp(dst, src, size) == 0) {
+        return false;
+    }
+    std::memcpy(dst, src, size);
+    return true;
+}
+
+bool PackFragmentUniformsInto(
     const Sm3dlPicaFragmentUniformState& uniforms,
     const Sm3dlPicaViewportState& viewport,
     uint8_t* bytes,
+    bool slotInitialized,
     uint64_t& lastProcTexLutIdentity,
     uint64_t& lastFogLutIdentity,
     uint64_t& lastLightingRevision,
-    uint64_t& lastProgramRevision) {
+    uint64_t& lastProgramRevision) noexcept {
+    bool changed = !slotInitialized;
     constexpr size_t kTevHeaderBytes =
         sizeof(uniforms.TevConstants) + sizeof(uniforms.CombinerBufferColor) +
         sizeof(uniforms.AlphaReference);
-    std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset,
-                &uniforms.TevConstants, kTevHeaderBytes);
-    std::memcpy(bytes +
-                    Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset,
-                &viewport.DepthRange,
-                sizeof(viewport.DepthRange));
-    std::memcpy(bytes +
-                    Fast::Sm3dl::kPicaPackedFragmentDepthOffsetOffset,
-                &viewport.NearPlane,
-                sizeof(viewport.NearPlane));
-    const int32_t wBuffering = viewport.ZBuffering ? 0 : 1;
-    std::memcpy(bytes +
-                    Fast::Sm3dl::kPicaPackedFragmentWBufferingOffset,
-                &wBuffering,
-                sizeof(wBuffering));
-    std::memcpy(bytes +
-                    Fast::Sm3dl::kPicaPackedFragmentFogColorOffset,
-                uniforms.FogColor.data(),
-                sizeof(uniforms.FogColor));
+    if (changed) {
+        std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset,
+                    &uniforms.TevConstants, kTevHeaderBytes);
+    } else {
+        changed |= CopyBytesIfDifferent(
+            bytes + Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset,
+            &uniforms.TevConstants, kTevHeaderBytes);
+    }
+    struct ViewportFogBlock {
+        float DepthRange;
+        float NearPlane;
+        int32_t WBuffering;
+        std::array<float, 4> FogColor;
+    };
+    static_assert(sizeof(ViewportFogBlock) == 28U);
+    static_assert(Fast::Sm3dl::kPicaPackedFragmentDepthOffsetOffset ==
+                  Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset + 4U);
+    static_assert(Fast::Sm3dl::kPicaPackedFragmentWBufferingOffset ==
+                  Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset + 8U);
+    static_assert(Fast::Sm3dl::kPicaPackedFragmentFogColorOffset ==
+                  Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset + 12U);
+    const ViewportFogBlock vf{
+        viewport.DepthRange, viewport.NearPlane,
+        viewport.ZBuffering ? 0 : 1, uniforms.FogColor};
+    if (changed) {
+        std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset,
+                    &vf, sizeof(vf));
+    } else {
+        changed |= CopyBytesIfDifferent(
+            bytes + Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset,
+            &vf, sizeof(vf));
+    }
     constexpr size_t kFogLutBytes =
         sizeof(Sm3dlPicaFragmentUniformState::FogLutArray);
     const uint64_t fogIdentity = uniforms.FogLut.MutationIdentity();
+    // Sm3dlPicaZeroDefaultArray::MutationIdentity() returns 0 iff all-zero,
+    // and PackedFragmentSlot::Bytes/LastFogLutIdentity start all-zero.
     if (fogIdentity != lastFogLutIdentity) {
-        if (uniforms.FogLut.IsZero()) {
+        if (fogIdentity == 0U) {
             std::memset(bytes + Fast::Sm3dl::kPicaPackedFragmentFogLutOffset, 0,
                         kFogLutBytes);
         } else {
@@ -154,24 +181,38 @@ void PackFragmentUniformsInto(
                         uniforms.FogLut.data(), kFogLutBytes);
         }
         lastFogLutIdentity = fogIdentity;
+        changed = true;
     }
-    std::memcpy(bytes +
-                    Fast::Sm3dl::kPicaPackedFragmentTextureLodBiasOffset,
-                uniforms.TextureLodBias.data(),
-                sizeof(uniforms.TextureLodBias));
+    if (changed) {
+        std::memcpy(bytes +
+                        Fast::Sm3dl::kPicaPackedFragmentTextureLodBiasOffset,
+                    uniforms.TextureLodBias.data(),
+                    sizeof(uniforms.TextureLodBias));
+    } else {
+        changed |= CopyBytesIfDifferent(
+            bytes + Fast::Sm3dl::kPicaPackedFragmentTextureLodBiasOffset,
+            uniforms.TextureLodBias.data(), sizeof(uniforms.TextureLodBias));
+    }
     const uint64_t lightingRevision = uniforms.LightingRevision;
     if (lightingRevision == 0U || lightingRevision != lastLightingRevision) {
         std::memcpy(bytes +
                         Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset,
                     &uniforms.Lighting, sizeof(uniforms.Lighting));
         lastLightingRevision = lightingRevision;
+        changed = true;
     }
     constexpr size_t kShadowBytes =
         sizeof(uniforms.ShadowTextureBias) + sizeof(uniforms.ShadowOrthographic) +
         sizeof(uniforms.ShadowBiasConstant) + sizeof(uniforms.ShadowBiasLinear);
-    std::memcpy(bytes +
-                    Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset,
-                &uniforms.ShadowTextureBias, kShadowBytes);
+    if (changed) {
+        std::memcpy(bytes +
+                        Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset,
+                    &uniforms.ShadowTextureBias, kShadowBytes);
+    } else {
+        changed |= CopyBytesIfDifferent(
+            bytes + Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset,
+            &uniforms.ShadowTextureBias, kShadowBytes);
+    }
     static_assert(sizeof(uniforms.TevProgram) == 112U);
     static_assert(sizeof(uniforms.LightingProgram) == 256U);
     constexpr size_t kProgramThroughControlBytes =
@@ -183,15 +224,27 @@ void PackFragmentUniformsInto(
         std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentTevProgramOffset,
                     &uniforms.TevProgram, kProgramThroughControlBytes);
         lastProgramRevision = programRevision;
-    } else {
+        changed = true;
+    } else if (changed) {
         std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentControlOffset,
                     uniforms.FragmentControl.data(),
                     sizeof(uniforms.FragmentControl));
+    } else {
+        changed |= CopyBytesIfDifferent(
+            bytes + Fast::Sm3dl::kPicaPackedFragmentControlOffset,
+            uniforms.FragmentControl.data(), sizeof(uniforms.FragmentControl));
     }
     static_assert(sizeof(uniforms.ProcTexProgram.Registers) == 32U);
-    std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentProcTexOffset,
-                uniforms.ProcTexProgram.Registers.data(),
-                sizeof(uniforms.ProcTexProgram.Registers));
+    if (changed) {
+        std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentProcTexOffset,
+                    uniforms.ProcTexProgram.Registers.data(),
+                    sizeof(uniforms.ProcTexProgram.Registers));
+    } else {
+        changed |= CopyBytesIfDifferent(
+            bytes + Fast::Sm3dl::kPicaPackedFragmentProcTexOffset,
+            uniforms.ProcTexProgram.Registers.data(),
+            sizeof(uniforms.ProcTexProgram.Registers));
+    }
     constexpr size_t kProcTexLutOffset =
         Fast::Sm3dl::kPicaPackedFragmentProcTexOffset +
         sizeof(uniforms.ProcTexProgram.Registers);
@@ -201,14 +254,21 @@ void PackFragmentUniformsInto(
                   Fast::Sm3dl::kPicaPackedFragmentUniformSize);
     const uint64_t procTexIdentity = uniforms.ProcTexProgram.Lut.MutationIdentity();
     if (procTexIdentity != lastProcTexLutIdentity) {
-        if (uniforms.ProcTexProgram.Lut.IsZero()) {
+        if (procTexIdentity == 0U) {
             std::memset(bytes + kProcTexLutOffset, 0, kProcTexLutBytes);
         } else {
             std::memcpy(bytes + kProcTexLutOffset,
                         uniforms.ProcTexProgram.Lut.data(), kProcTexLutBytes);
         }
         lastProcTexLutIdentity = procTexIdentity;
+        changed = true;
     }
+    return changed;
+}
+
+uint64_t NextFragmentScratchTag() noexcept {
+    static std::atomic<uint64_t> nextTag{1U};
+    return nextTag.fetch_add(1U, std::memory_order_relaxed) << 48U;
 }
 
 struct PackedFragmentSlot {
@@ -218,12 +278,15 @@ struct PackedFragmentSlot {
     uint64_t LastLightingRevision = 0U;
     uint64_t LastProgramRevision = 0U;
     uint64_t LastProcTexLutIdentity = 0U;
+    uint64_t Generation = 0U;
 };
 
 struct PackedUniformScratch {
     alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
         Vertex{};
-    std::array<PackedFragmentSlot, 32U> FragmentSlots{};
+    std::array<PackedFragmentSlot, 64U> FragmentSlots{};
+    uint64_t FragmentScratchTag = NextFragmentScratchTag();
+    uint64_t NextFragmentGeneration = 1U;
     std::array<Sm3dl::Renderer::PicaVertexBindingView, 16> Bindings{};
     std::array<Sm3dl::Renderer::PicaVertexAttributeView, 16> Attributes{};
     std::array<Sm3dl::Renderer::PicaTextureView, 3> Textures{};
@@ -331,18 +394,32 @@ bool WithSm3dlPicaVulkanDrawView(
     }
     const bool needFragmentUniforms = fragmentState && !plainDepthOnly;
     std::span<const uint8_t> fragmentUniforms;
+    uint64_t fragmentUniformGeneration = 0U;
     if (needFragmentUniforms) {
         const uint64_t slotKey =
             fragmentUniformState.ProgramRevision ^
             (fragmentUniformState.LightingRevision * 0x9E3779B97F4A7C15ULL);
-        constexpr size_t fragmentSlotMask = 31U;
+        constexpr size_t fragmentSlotMask = 63U;
         auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
         uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
-        PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,
-                                 fragmentSlot.LastProcTexLutIdentity,
-                                 fragmentSlot.LastFogLutIdentity,
-                                 fragmentSlot.LastLightingRevision,
-                                 fragmentSlot.LastProgramRevision);
+        const bool slotChanged = PackFragmentUniformsInto(
+            fragmentUniformState, viewport, fragmentPtr,
+            fragmentSlot.Generation != 0U,
+            fragmentSlot.LastProcTexLutIdentity,
+            fragmentSlot.LastFogLutIdentity,
+            fragmentSlot.LastLightingRevision,
+            fragmentSlot.LastProgramRevision);
+        if (slotChanged) {
+            const uint64_t localGen = scratch.NextFragmentGeneration++;
+            if ((localGen & ((uint64_t{1} << 48U) - 1U)) == 0U) [[unlikely]] {
+                scratch.FragmentScratchTag = NextFragmentScratchTag();
+                scratch.NextFragmentGeneration = 2U;
+                fragmentSlot.Generation = scratch.FragmentScratchTag | 1U;
+            } else {
+                fragmentSlot.Generation = scratch.FragmentScratchTag | localGen;
+            }
+        }
+        fragmentUniformGeneration = fragmentSlot.Generation;
         fragmentUniforms = std::span<const uint8_t>(
             fragmentPtr, Fast::Sm3dl::kPicaPackedFragmentUniformSize);
     }
@@ -447,6 +524,8 @@ bool WithSm3dlPicaVulkanDrawView(
             draw.FragmentShaderHooks = {};
             draw.UberFragmentShaderHooks = {};
             draw.FragmentFeatures = {};
+            draw.PositionAttributeLocation = 0xffU;
+            draw.TexCoord0AttributeLocation = 0xffU;
             scratch.HasFullViewFields = false;
         }
     } else {
@@ -590,6 +669,7 @@ bool WithSm3dlPicaVulkanDrawView(
     }
     draw.VertexUniformBytes = vertexUniforms;
     draw.FragmentUniformBytes = fragmentUniforms;
+    draw.FragmentUniformGeneration = fragmentUniformGeneration;
     draw.VertexBindings =
         std::span<const Sm3dl::Renderer::PicaVertexBindingView>(
         bindings.data(), bindingCount);
@@ -601,10 +681,12 @@ bool WithSm3dlPicaVulkanDrawView(
     draw.GeometryIdentityAvailable =
         plan.GeometryIdentityAvailable &&
         (overrides == nullptr || overrides->VertexBindings == nullptr);
-    const auto semantics =
-        ResolveSm3dlCmbVertexSemanticLocations(plan.State);
-    draw.PositionAttributeLocation = semantics.Position;
-    draw.TexCoord0AttributeLocation = semantics.TexCoord0;
+    if (!minimalView) {
+        const auto semantics =
+            ResolveSm3dlCmbVertexSemanticLocations(plan.State);
+        draw.PositionAttributeLocation = semantics.Position;
+        draw.TexCoord0AttributeLocation = semantics.TexCoord0;
+    }
     draw.IndexBytes = plan.ResolvedIndexBytes();
     draw.Indexed = plan.Indexed;
     draw.IndicesAre16Bit = plan.IndicesAre16Bit;

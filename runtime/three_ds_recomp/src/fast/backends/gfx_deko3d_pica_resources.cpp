@@ -208,6 +208,7 @@ void PicaResources::Shutdown() noexcept {
     InvalidateL1Caches();
     mLastVertexUniforms.Reset();
     mLastFragmentUniforms.Reset();
+    mFragmentGenFast.fill({});
     for (auto& [key, texture] : mTextures) {
         Destroy(texture);
     }
@@ -516,12 +517,21 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     const uint32_t levels = Sm3dl::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
     const PicaSamplerKey samplerKey = MakePicaSamplerKey(view, levels);
     const PicaImageKey imageKey = MakePicaImageKey(view, contentHash, levels, samplerKey.MinLevel, samplerKey.MaxLevel);
-    const PicaImageKey replacementKey = MakePicaReplacementImageKey(view, contentHash);
     if (mTexturePack) {
+        const PicaImageKey replacementKey = MakePicaReplacementImageKey(view, contentHash);
         if (const auto found = mTextures.find(replacementKey); found != mTextures.end()) {
             found->second.LastUsedFrame = mFrame;
-            const uint32_t samplerSlot = SamplerSlot(
-                MakePicaReplacementSamplerKey(view, found->second.ReplacementWidth, found->second.ReplacementHeight));
+            const PicaSamplerKey replSamplerKey = MakePicaReplacementSamplerKey(
+                view, found->second.ReplacementWidth, found->second.ReplacementHeight);
+            uint32_t samplerSlot = 0U;
+            if (found->second.LastSamplerValid && found->second.LastSamplerKey == replSamplerKey) {
+                samplerSlot = found->second.LastSamplerSlot;
+            } else {
+                samplerSlot = SamplerSlot(replSamplerKey);
+                found->second.LastSamplerKey = replSamplerKey;
+                found->second.LastSamplerSlot = samplerSlot;
+                found->second.LastSamplerValid = true;
+            }
             const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, samplerSlot);
             mTextureL1[l1Slot] = {true, key, handle, &found->second};
             return handle;
@@ -534,6 +544,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
             // The pack worker was still decoding the image when the native texture was made.
             const auto polled = ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().PollQueued(native.PackHash);
             if (polled.State == ::Sm3dl::Renderer::AzaharTextureResolveState::Ready && polled.Replacement != nullptr) {
+                const PicaImageKey replacementKey = MakePicaReplacementImageKey(view, contentHash);
                 if (const DkResHandle handle = UploadReplacement(view, replacementKey, *polled.Replacement)) {
                     native.PackPending = false; // emplace may rehash: the reference stays valid, `found` not
                     return handle;
@@ -542,8 +553,17 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                 native.PackPending = false;
             }
         }
-        const uint32_t samplerSlot =
-            native.ImageSlot == kFallbackColorImage ? kNearestSampler : SamplerSlot(samplerKey);
+        uint32_t samplerSlot = kNearestSampler;
+        if (native.ImageSlot != kFallbackColorImage) {
+            if (native.LastSamplerValid && native.LastSamplerKey == samplerKey) [[likely]] {
+                samplerSlot = native.LastSamplerSlot;
+            } else {
+                samplerSlot = SamplerSlot(samplerKey);
+                native.LastSamplerKey = samplerKey;
+                native.LastSamplerSlot = samplerSlot;
+                native.LastSamplerValid = true;
+            }
+        }
         const DkResHandle handle = dkMakeTextureHandle(native.ImageSlot, samplerSlot);
         if (!native.PackPending) {
             mTextureL1[l1Slot] = {true, key, handle, &native};
@@ -615,6 +635,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                 .NativeRgba8 = std::span<const uint8_t>(decoded->Mips[0]),
             });
             if (pack.State == ::Sm3dl::Renderer::AzaharTextureResolveState::Ready && pack.Replacement != nullptr) {
+                const PicaImageKey replacementKey = MakePicaReplacementImageKey(view, contentHash);
                 if (const DkResHandle handle = UploadReplacement(view, replacementKey, *pack.Replacement)) {
                     return handle;
                 }
@@ -661,6 +682,9 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     }
     const uint32_t samplerSlot = SamplerSlot(samplerKey);
     texture.SamplerSlot = samplerSlot;
+    texture.LastSamplerKey = samplerKey;
+    texture.LastSamplerSlot = samplerSlot;
+    texture.LastSamplerValid = true;
     // The view starts at GL_TEXTURE_BASE_LEVEL and ends at GL_TEXTURE_MAX_LEVEL.
     DkImageView imageView;
     dkImageViewDefaults(&imageView, &texture.Image);
@@ -731,6 +755,9 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
     }
     const uint32_t samplerSlot = SamplerSlot(samplerKey);
     texture.SamplerSlot = samplerSlot;
+    texture.LastSamplerKey = samplerKey;
+    texture.LastSamplerSlot = samplerSlot;
+    texture.LastSamplerValid = true;
     DkImageView imageView;
     dkImageViewDefaults(&imageView, &texture.Image);
     imageView.mipLevelOffset = samplerKey.MinLevel;
@@ -1212,19 +1239,34 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
     const auto uniforms = [&]<size_t Slots, size_t MaxBytes, size_t OverflowMaxBytes>(
                               std::span<const uint8_t> bytes, size_t usedBytes,
                               PicaUniformDedupCache<Slots, MaxBytes, OverflowMaxBytes>& cache, DkGpuAddr& address,
-                              uint32_t& size, bool multiSlot) {
+                              uint32_t& size, bool multiSlot, uint64_t contentGen) {
         if (bytes.empty()) {
             return true;
         }
         const size_t send = PicaGlUniformTrim::SendBytes(mUniformTrim, usedBytes, bytes.size());
         const uint32_t maxBind = PicaUniformBindBytes(bytes.size());
         size = std::min<uint32_t>(maxBind, PicaUniformBindBytes(std::max<size_t>(send, 1U)));
+        FragmentGenFastEntry* fastEntry = nullptr;
+        if (contentGen != 0U) {
+            fastEntry = &mFragmentGenFast[contentGen & (kFragmentGenFastSlots - 1U)];
+            if (fastEntry->Frame == mFrame && fastEntry->Generation == contentGen &&
+                fastEntry->BlockBytes == bytes.size() && fastEntry->SentBytes >= send &&
+                fastEntry->BoundSize >= size) [[likely]] {
+                address = fastEntry->Address;
+                size = fastEntry->BoundSize;
+                ++mStats.UniformReuses;
+                return true;
+            }
+        }
         typename PicaUniformDedupCache<Slots, MaxBytes, OverflowMaxBytes>::ProbeWords probes{};
         if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size, multiSlot,
                                         /*allowPrefixScan=*/false, &probes);
             hit.Found) {
             address = hit.Address;
             size = hit.BoundSize;
+            if (fastEntry != nullptr) {
+                *fastEntry = {mFrame, contentGen, address, bytes.size(), static_cast<uint32_t>(send), size};
+            }
             ++mStats.UniformReuses;
             return true;
         }
@@ -1240,15 +1282,18 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         address = stream.Gpu;
         cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy, multiSlot,
                        copy == send ? &probes : nullptr);
+        if (fastEntry != nullptr) {
+            *fastEntry = {mFrame, contentGen, address, bytes.size(), static_cast<uint32_t>(copy), size};
+        }
         ++mStats.UniformUploads;
         mStats.UniformBytes += copy;
         return true;
     };
     if (!uniforms(draw.VertexUniformBytes, vertexUsedBytes, mLastVertexUniforms, out.VertexUniforms,
-                  out.VertexUniformBytes, /*multiSlot=*/true) ||
+                  out.VertexUniformBytes, /*multiSlot=*/true, 0U) ||
         (!draw.DepthOnly &&
          !uniforms(draw.FragmentUniformBytes, fragmentUsedBytes, mLastFragmentUniforms, out.FragmentUniforms,
-                   out.FragmentUniformBytes, /*multiSlot=*/true))) {
+                   out.FragmentUniformBytes, /*multiSlot=*/true, draw.FragmentUniformGeneration))) {
         return fail("deko3d uniform stream memory");
     }
     return true;
