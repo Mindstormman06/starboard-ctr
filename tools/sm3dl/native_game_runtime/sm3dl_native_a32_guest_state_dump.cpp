@@ -56,6 +56,14 @@ void Append(std::string &out, const char *format, auto... values) {
 
 } // namespace
 
+void TrimGuestStateDumpLine(std::string &line) {
+    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!line.empty() && space(line.back())) line.pop_back();
+    size_t start = 0;
+    while (start < line.size() && space(line[start])) ++start;
+    line.erase(0, start);
+}
+
 std::optional<uint32_t> ParseGuestStateDumpInterval(const char *text) {
     if (text == nullptr || *text == '\0') return std::nullopt;
     errno = 0;

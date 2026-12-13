@@ -296,13 +296,32 @@ void NativeA32WindowSession::Setup() {
   hostConfig.ProfileRuntime = launch.ProfileA32Runtime;
   // SM3DL_GUEST_STATE_DUMP=<N>: despejo do estado das threads do guest a
   // cada N VBlanks no stderr (sm3dl_native_a32_guest_state_dump.h).
-  if (const auto interval = Sm3dlNativeGame::ParseGuestStateDumpInterval(
-          std::getenv("SM3DL_GUEST_STATE_DUMP"))) {
+  // No Switch, sem ambiente: a 1ª linha de config/guest_state_dump é N e a
+  // 2ª, se houver, as faixas de SM3DL_GUEST_STATE_MEM (para ver em que um
+  // título novo está esperando quando não desenha nada).
+  const char *dumpInterval = std::getenv("SM3DL_GUEST_STATE_DUMP");
+  const char *dumpMemory = std::getenv("SM3DL_GUEST_STATE_MEM");
+#if defined(__SWITCH__)
+  std::string dumpIntervalLine, dumpMemoryLine;
+  if (dumpInterval == nullptr) {
+    std::ifstream dumpConfig(titleHooks.Identity.SwitchConfigPath("guest_state_dump"));
+    if (dumpConfig && std::getline(dumpConfig, dumpIntervalLine)) {
+      Sm3dlNativeGame::TrimGuestStateDumpLine(dumpIntervalLine);
+      dumpInterval = dumpIntervalLine.c_str();
+      if (dumpMemory == nullptr && std::getline(dumpConfig, dumpMemoryLine)) {
+        Sm3dlNativeGame::TrimGuestStateDumpLine(dumpMemoryLine);
+        dumpMemory = dumpMemoryLine.c_str();
+      }
+    }
+  }
+#endif
+  if (const auto interval = Sm3dlNativeGame::ParseGuestStateDumpInterval(dumpInterval)) {
     hostConfig.CollectIpcNameCounts = true;
     guestStateDumper =
         std::make_unique<Sm3dlNativeGame::GuestStateDumper>(*interval);
-    guestStateDumper->SetMemoryRanges(Sm3dlNativeGame::ParseGuestMemoryRanges(
-        std::getenv("SM3DL_GUEST_STATE_MEM")));
+    guestStateDumper->SetMemoryRanges(Sm3dlNativeGame::ParseGuestMemoryRanges(dumpMemory));
+    std::fprintf(stderr, "SM3DL_GUEST_STATE_DUMP every=%u vblanks ranges=%zu\n", *interval,
+                 Sm3dlNativeGame::ParseGuestMemoryRanges(dumpMemory).size());
   }
   // Fronteira de quadro pelo perfil de título. O SM3DL segue nos PCs de
   // sempre e o host não recebe provedor (FrameBoundary nulo): Zelda igual.

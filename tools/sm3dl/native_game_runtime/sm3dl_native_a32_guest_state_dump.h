@@ -33,6 +33,10 @@ class NativeA32CtrHostServices;
 
 std::optional<uint32_t> ParseGuestStateDumpInterval(const char *text);
 
+// A line of config/guest_state_dump without the spaces and line ends around it
+// ("60\r\n" from a Windows editor is "60").
+void TrimGuestStateDumpLine(std::string &line);
+
 struct GuestMemoryRange {
     uint32_t Address = 0;
     uint32_t Size = 0;

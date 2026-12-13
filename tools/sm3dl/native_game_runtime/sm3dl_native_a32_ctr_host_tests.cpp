@@ -1739,6 +1739,19 @@ void TestGuestStateDump() {
                 !ParseGuestStateDumpInterval("-5") &&
                 ParseGuestStateDumpInterval("60") == std::optional<uint32_t>(60),
             "SM3DL_GUEST_STATE_DUMP interval parsing is wrong");
+    // config/guest_state_dump on the Switch: lines from any editor.
+    for (const auto& [raw, trimmed] : std::array<std::pair<std::string, std::string>, 4>{{
+             {"60\r", "60"}, {"  30 \t", "30"}, {"\r\n", ""}, {"41cfa0:40,41d218:4\r", "41cfa0:40,41d218:4"}}}) {
+        std::string line = raw;
+        TrimGuestStateDumpLine(line);
+        Require(line == trimmed, "config/guest_state_dump line trimmed to \"" + line + "\"");
+    }
+    {
+        std::string line = "60\r";
+        TrimGuestStateDumpLine(line);
+        Require(ParseGuestStateDumpInterval(line.c_str()) == std::optional<uint32_t>(60),
+                "a Windows line end turned the guest state dump off");
+    }
     GuestStateDumper off(0);
     GuestStateDumper every30(30);
     Require(!off.Due(30) && !every30.Due(0) && !every30.Due(29) &&
