@@ -1504,6 +1504,40 @@ void TestThreadQueries() {
             "an unimplemented SVC is not named in the host fault");
 }
 
+// Tomodachi Life and Mario Kart 7 read the tick their process was created at
+// (GetHandleInfo type 0); Luigi's Mansion reads the linear-heap physical
+// offset (GetProcessInfo type 20) and stops the game if the call fails.
+void TestProcessAndHandleInfo() {
+    NativeA32CtrHostServices host(MakeConfig());
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& state = guest.State(0);
+    const auto info = [&](uint32_t svc, uint32_t handle, uint32_t type) {
+        state.r[0] = 0xFFFFFFFFU;
+        state.r[1] = handle;
+        state.r[2] = type;
+        Require(guest.Svc(0, svc) == NativeA32HostAction::Resume,
+                "info SVC 0x" + std::to_string(svc) + " type " + std::to_string(type) + " did not resume");
+        return state.r[0];
+    };
+    Require(info(0x2B, 0xFFFF8001U, 20) == 0U && state.r[1] == 0x0C000000U && state.r[2] == 0U,
+            "GetProcessInfo(20) is not FCRAM 0x20000000 minus the linear heap at 0x14000000");
+    Require(info(0x2B, 0xFFFF8001U, 0) == 0U && state.r[1] == 0x1000U && state.r[2] == 0U,
+            "GetProcessInfo(0) is not the committed memory");
+    Require(info(0x2B, 0xFFFF8001U, 4) == 0U && state.r[1] == 0U && state.r[2] == 0U,
+            "GetProcessInfo(4) is not a valid zero");
+    Require(info(0x2B, 0xFFFF8001U, 21) == 0xE0E01BF4U, "GetProcessInfo(21) is not unimplemented");
+    Require(info(0x2B, 0xFFFF8001U, 9) == 0xD8E007EDU, "GetProcessInfo(9) is not an invalid type");
+    host.AdvanceSystemTicks(0x123456789ULL);
+    Require(info(0x29, 0xFFFF8001U, 0) == 0U && state.r[1] == 0U && state.r[2] == 0U,
+            "GetHandleInfo(0) does not give the process creation tick 0");
+    Require(info(0x29, 0xFFFF8001U, 1) == 0U && state.r[1] == 1U, "GetHandleInfo(1) is not one reference");
+    Require(info(0x29, 0xFFFF8001U, 3) == 0xD8E007EDU, "GetHandleInfo(3) is not an invalid type");
+    Require(info(0x29, 0x00012345U, 0) == 0xD8E007F7U, "GetHandleInfo of no handle is not an invalid handle");
+}
+
 // APT:GetSharedFont sem arquivos do console: bloco de 0x332000 com a fonte
 // substituta (CFNU, ponteiros relocados para 0x18000000), mapeado só leitura.
 void TestAptGetSharedFont() {
@@ -2528,6 +2562,7 @@ int main() {
     TestSm3dlProfileWaitsStayInfinite();
     TestUnknownServicesAreLoggedStubs();
     TestThreadQueries();
+    TestProcessAndHandleInfo();
     TestCreateMemoryBlockOfGuestMemory();
     TestAptGetSharedFont();
     TestAptLibraryAppletMiiSelector();

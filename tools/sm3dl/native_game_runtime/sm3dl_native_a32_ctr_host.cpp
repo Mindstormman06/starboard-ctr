@@ -1523,6 +1523,65 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Wait};
     }
+    case 0x29: {
+        // GetHandleInfo (Azahar svc.cpp): type 0 is the tick the process was
+        // created at, which is tick 0 here, since the host's clock starts with
+        // the process. Nintendo's SDK reads it with the current-process handle.
+        event.Name = "GetHandleInfo";
+        event.Detail = state.r[2];
+        const uint32_t handle = state.r[1];
+        const bool currentProcess = handle == kCurrentProcessHandle;
+        uint64_t value = 0U;
+        if (!currentProcess && handle != kCurrentThreadHandle && LookupHandle(handle) == nullptr) {
+            state.r[0] = kResultInvalidHandleKernel;
+        } else if (state.r[2] == 0U || state.r[2] == 2U || state.r[2] == 0x32107U) {
+            state.r[0] = kResultSuccess;
+        } else if (state.r[2] == 1U) {
+            state.r[0] = kResultSuccess;
+            value = 1U;  // reference count: the handle itself
+        } else {
+            state.r[0] = kResultInvalidEnumValueKernel;
+        }
+        if (state.r[0] == kResultSuccess) {
+            state.r[1] = static_cast<uint32_t>(value);
+            state.r[2] = static_cast<uint32_t>(value >> 32U);
+        }
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
+    case 0x2B: {
+        // GetProcessInfo (Azahar svc.cpp) on the current process. Type 20 is
+        // the offset from a linear-heap address to its physical address, which
+        // the SDK adds to build GPU addresses.
+        event.Name = "GetProcessInfo";
+        event.Detail = state.r[2];
+        if (state.r[1] != kCurrentProcessHandle) {
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Wait};
+        }
+        const uint32_t type = state.r[2];
+        int64_t value = 0;
+        state.r[0] = kResultSuccess;
+        if (type == 0U || type == 2U) {
+            // memory used: what the commit resource counts (code, data, heaps)
+            value = static_cast<int64_t>(mConfig.ResourceCurrentValues[kResourceCommit]);
+        } else if (type == 20U) {
+            value = static_cast<int64_t>(kCtrFcramPhysicalAddress) -
+                    static_cast<int64_t>(mConfig.LinearHeapBaseAddress);
+        } else if (type >= 21U && type <= 23U) {
+            state.r[0] = kResultNotImplementedOs;  // QTM memory, as Azahar
+        } else if (type > 8U) {
+            state.r[0] = kResultInvalidEnumValueKernel;
+        }  // types 1 and 3-8 (handle and thread counts) are valid and read 0, as in Azahar
+        if (state.r[0] == kResultSuccess) {
+            state.r[1] = static_cast<uint32_t>(static_cast<uint64_t>(value));
+            state.r[2] = static_cast<uint32_t>(static_cast<uint64_t>(value) >> 32U);
+        }
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
     case 0x39:
         return HandleResourceLimitValues(false, state, memory,
                                          std::move(event));

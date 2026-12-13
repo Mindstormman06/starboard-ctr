@@ -87,6 +87,11 @@ constexpr uint32_t kFirstThreadId = 0x100U;
 constexpr uint32_t kResultOutOfRangeKernel = 0xD8E007FDU;
 constexpr uint32_t kResultInvalidCombinationKernel = 0xE0E01BEEU;
 constexpr uint32_t kResultInvalidAddress = 0xE0E01BF5U;
+constexpr uint32_t kResultInvalidEnumValueKernel = 0xD8E007EDU;
+constexpr uint32_t kResultInvalidHandleKernel = 0xD8E007F7U;
+constexpr uint32_t kResultNotImplementedOs = 0xE0E01BF4U;
+// Physical address of FCRAM, where the linear heap starts (Azahar Memory::FCRAM_PADDR).
+constexpr uint32_t kCtrFcramPhysicalAddress = 0x20000000U;
 constexpr size_t kResourceThread = 2;
 constexpr uint32_t kMemoryOperationMask = 0xFFU;
 constexpr uint32_t kMemoryOperationCommit = 3U;
