@@ -738,6 +738,16 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
             mWideViewportCache.TargetHeight == target.Extent.Height &&
             mWideViewportCache.Scale == scale && mWideViewportCache.ScaleY == target.Extent.ScaleY &&
             (!hasProj || [&]() noexcept {
+                if (mWideViewportCache.ProjUnknown) {
+                    float r12 = 0.0F;
+                    float r13 = 0.0F;
+                    std::memcpy(&r12, rawProj + 48U, sizeof(r12));
+                    std::memcpy(&r13, rawProj + 52U, sizeof(r13));
+                    constexpr float kEpsilon = 1.0e-6F;
+                    if (!(std::abs(r12) <= kEpsilon && std::abs(r13) <= kEpsilon)) {
+                        return true;
+                    }
+                }
                 const uint8_t* a = mWideViewportCache.ProjBytes.data();
                 const uint8_t* b = rawProj;
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -791,6 +801,9 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
                 mWideViewportCache.Valid = true;
                 mWideViewportCache.UniformsAvailable = uniformsAvailable;
                 mWideViewportCache.HasProj = hasProj;
+                mWideViewportCache.ProjUnknown =
+                    hasProj && mLastProjectionValid &&
+                    mLastProjectionScales.Shape == Sm3dl::GlProjectionShape::Unknown;
                 mWideViewportCache.AnyCopyReference = anyCopyReference;
                 mWideViewportCache.TexturesEmpty = texturesEmpty;
                 mWideViewportCache.WidescreenPlacement = draw.WidescreenPlacement;
@@ -893,10 +906,14 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         const PicaCachedGeometry& cached = *res.CachedGeometry;
         const uint32_t bufferCount = cached.DkBufferCount;
         if (!mDrawState.VertexInputValid || mDrawState.VertexInputCacheRevision != cached.CacheRevision) {
-            if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
-                (mDrawState.VertexInputLayoutHash != 0U && mDrawState.VertexInputLayoutHash != cached.DkLayoutHash) ||
-                !DkAttribsEqual(mDrawState.Attribs, cached.DkAttribs) ||
-                !DkBuffersEqual(mDrawState.Buffers, cached.DkBuffers, bufferCount)) {
+            const bool layoutMatched =
+                mDrawState.VertexInputValid && mDrawState.VertexInputLayoutId != 0U &&
+                mDrawState.VertexInputLayoutId == cached.DkLayoutId;
+            if (!layoutMatched &&
+                (!mDrawState.VertexInputValid || mDrawState.VertexInputLayoutId != 0U ||
+                 mDrawState.ActiveBufferCount != bufferCount ||
+                 !DkAttribsEqual(mDrawState.Attribs, cached.DkAttribs) ||
+                 !DkBuffersEqual(mDrawState.Buffers, cached.DkBuffers, bufferCount))) {
                 dkCmdBufBindVtxAttribState(cmd, cached.DkAttribs.data(),
                                            static_cast<uint32_t>(cached.DkAttribs.size()));
                 dkCmdBufBindVtxBufferState(cmd, cached.DkBuffers.data(), bufferCount);
@@ -906,7 +923,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
                             bufferCount * sizeof(DkVtxBufferState));
                 mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
             }
-            mDrawState.VertexInputLayoutHash = cached.DkLayoutHash;
+            mDrawState.VertexInputLayoutId = cached.DkLayoutId;
             dkCmdBufBindVtxBuffers(cmd, 0, cached.DkExtents.data(), bufferCount);
             mDrawState.VertexInputCacheRevision = cached.CacheRevision;
         }
@@ -925,7 +942,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
             mDrawState.Attribs = attributes;
             std::memcpy(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState));
             mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
-            mDrawState.VertexInputLayoutHash = 0U;
+            mDrawState.VertexInputLayoutId = 0U;
         }
         dkCmdBufBindVtxBuffers(cmd, 0, extents.data(), bufferCount);
         mDrawState.VertexInputCacheRevision = 0U;

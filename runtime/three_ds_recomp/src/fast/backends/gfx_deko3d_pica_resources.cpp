@@ -174,6 +174,32 @@ void PicaResources::ClearGeometryCache() noexcept {
     mDedicatedGeometryBytes = 0U;
 }
 
+uint32_t PicaResources::InternVertexLayoutId(
+    uint64_t hash,
+    const std::array<DkVtxAttribState, kPicaVertexAttributeCount>& attribs,
+    const std::array<DkVtxBufferState, kPicaVertexAttributeCount>& buffers,
+    uint32_t bufferCount) {
+    for (size_t idx = 0U; idx < mVertexLayouts.size(); ++idx) {
+        const VertexLayoutEntry& existing = mVertexLayouts[idx];
+        if (existing.Hash == hash && existing.BufferCount == bufferCount &&
+            std::memcmp(existing.Attribs.data(), attribs.data(), sizeof(attribs)) == 0 &&
+            std::memcmp(existing.Buffers.data(), buffers.data(),
+                        static_cast<size_t>(bufferCount) * sizeof(DkVtxBufferState)) == 0) {
+            return static_cast<uint32_t>(idx + 1U);
+        }
+    }
+    VertexLayoutEntry entry;
+    entry.Hash = hash;
+    entry.BufferCount = bufferCount;
+    entry.Attribs = attribs;
+    if (bufferCount != 0U) {
+        std::memcpy(entry.Buffers.data(), buffers.data(),
+                    static_cast<size_t>(bufferCount) * sizeof(DkVtxBufferState));
+    }
+    mVertexLayouts.push_back(entry);
+    return static_cast<uint32_t>(mVertexLayouts.size());
+}
+
 void PicaResources::Shutdown() noexcept {
     InvalidateL1Caches();
     mLastVertexUniforms.Reset();
@@ -188,6 +214,7 @@ void PicaResources::Shutdown() noexcept {
     mLuts.clear();
     mSamplers.clear();
     ClearGeometryCache();
+    mVertexLayouts.clear();
     for (DkMemBlock slab : mImageSlabs) {
         if (slab != nullptr) {
             dkMemBlockDestroy(slab);
@@ -1050,6 +1077,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     entry.DkBufferCount = FillDkVertexInputState(entry.Vertices, entry.BaseGpu, mConstantGpu, entry.DkAttribs,
                                                  entry.DkBuffers, entry.DkExtents);
     entry.DkLayoutHash = ComputeDkVertexInputLayoutHash(entry.DkAttribs, entry.DkBuffers, entry.DkBufferCount);
+    entry.DkLayoutId = InternVertexLayoutId(entry.DkLayoutHash, entry.DkAttribs, entry.DkBuffers, entry.DkBufferCount);
 
     const auto& stored = mGeometryGpu.emplace(draw.GeometryIdentity, entry).first->second;
     mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &stored};

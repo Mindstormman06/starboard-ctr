@@ -116,7 +116,7 @@ void PackFragmentUniformsInto(
     const Sm3dlPicaFragmentUniformState& uniforms,
     const Sm3dlPicaViewportState& viewport,
     uint8_t* bytes,
-    bool& procTexLutDirty,
+    uint64_t& lastProcTexLutIdentity,
     uint64_t& lastFogLutIdentity,
     uint64_t& lastLightingRevision,
     uint64_t& lastProgramRevision) {
@@ -199,13 +199,15 @@ void PackFragmentUniformsInto(
         sizeof(Sm3dlPicaProcTexUniformState::LutTable);
     static_assert(kProcTexLutOffset + kProcTexLutBytes ==
                   Fast::Sm3dl::kPicaPackedFragmentUniformSize);
-    if (!uniforms.ProcTexProgram.Lut.IsZero()) {
-        std::memcpy(bytes + kProcTexLutOffset,
-                    uniforms.ProcTexProgram.Lut.data(), kProcTexLutBytes);
-        procTexLutDirty = true;
-    } else if (procTexLutDirty) {
-        std::memset(bytes + kProcTexLutOffset, 0, kProcTexLutBytes);
-        procTexLutDirty = false;
+    const uint64_t procTexIdentity = uniforms.ProcTexProgram.Lut.MutationIdentity();
+    if (procTexIdentity != lastProcTexLutIdentity) {
+        if (uniforms.ProcTexProgram.Lut.IsZero()) {
+            std::memset(bytes + kProcTexLutOffset, 0, kProcTexLutBytes);
+        } else {
+            std::memcpy(bytes + kProcTexLutOffset,
+                        uniforms.ProcTexProgram.Lut.data(), kProcTexLutBytes);
+        }
+        lastProcTexLutIdentity = procTexIdentity;
     }
 }
 
@@ -215,7 +217,7 @@ struct PackedFragmentSlot {
     uint64_t LastFogLutIdentity = 0U;
     uint64_t LastLightingRevision = 0U;
     uint64_t LastProgramRevision = 0U;
-    bool ProcTexLutDirty = false;
+    uint64_t LastProcTexLutIdentity = 0U;
 };
 
 struct PackedUniformScratch {
@@ -336,7 +338,7 @@ bool WithSm3dlPicaVulkanDrawView(
         auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
         uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
         PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,
-                                 fragmentSlot.ProcTexLutDirty,
+                                 fragmentSlot.LastProcTexLutIdentity,
                                  fragmentSlot.LastFogLutIdentity,
                                  fragmentSlot.LastLightingRevision,
                                  fragmentSlot.LastProgramRevision);

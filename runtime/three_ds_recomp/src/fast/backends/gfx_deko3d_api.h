@@ -294,7 +294,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         DkResHandle LightingLut = 0;
         bool VertexInputValid = false;
         uint64_t VertexInputCacheRevision = 0;
-        uint64_t VertexInputLayoutHash = 0;
+        uint32_t VertexInputLayoutId = 0;
         std::array<DkVtxAttribState, Deko3d::kPicaVertexAttributeCount> Attribs{};
         std::array<DkVtxBufferState, Deko3d::kPicaVertexAttributeCount> Buffers{};
         uint8_t ActiveBufferCount = 0;
@@ -336,6 +336,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         bool Valid = false;
         bool UniformsAvailable = false;
         bool HasProj = false;
+        bool ProjUnknown = false;
         bool AnyCopyReference = false;
         bool TexturesEmpty = false;
         uint8_t WidescreenPlacement = 0;

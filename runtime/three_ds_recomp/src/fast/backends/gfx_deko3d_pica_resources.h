@@ -152,6 +152,7 @@ struct PicaCachedGeometry {
     uint64_t ContentVersion = 0;
     uint64_t StructuralSignature = 0;
     uint64_t DkLayoutHash = 0;
+    uint32_t DkLayoutId = 0;
     mutable uint64_t LastTouchedFrame = ~0ULL;
     SlabAllocation Slab;
     DkMemBlock DedicatedMemory = nullptr;
@@ -433,6 +434,17 @@ class PicaResources {
     std::vector<GeometrySlabInfo> mGeometrySlabs;
     SlabPool mGeometrySlabPool{kGeometrySlabBytes};
     Sm3dl::PicaGeometryRegistry mGeometryRegistry{2048U};
+    struct VertexLayoutEntry {
+        uint64_t Hash = 0;
+        uint32_t BufferCount = 0;
+        std::array<DkVtxAttribState, kPicaVertexAttributeCount> Attribs{};
+        std::array<DkVtxBufferState, kPicaVertexAttributeCount> Buffers{};
+    };
+    uint32_t InternVertexLayoutId(uint64_t hash,
+                                  const std::array<DkVtxAttribState, kPicaVertexAttributeCount>& attribs,
+                                  const std::array<DkVtxBufferState, kPicaVertexAttributeCount>& buffers,
+                                  uint32_t bufferCount);
+    std::vector<VertexLayoutEntry> mVertexLayouts;
     std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;
     std::array<GeometryL1Entry, kGeometryL1Slots> mGeometryL1{};
     uint64_t mNextGeometryRevision = 1U;

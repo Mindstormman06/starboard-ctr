@@ -758,6 +758,18 @@ class PicaUniformDedupCache {
                     std::memcpy(&quarter, data + ((len >> 2U) & ~size_t{7U}), 8U);
                     p.Mid ^= std::rotl(quarter, 17);
                 }
+                if (len >= 64U) {
+                    // Same 64-byte L1 cache line [0..63] as `data + 0`: differentiates
+                    // fragment TEV constants c1..c3 without extra cache-line fetches, and
+                    // keeps `p.Head` strictly `data[0..7]` for shorter prefix matches.
+                    uint64_t t1 = 0U;
+                    uint64_t t2 = 0U;
+                    uint64_t t3 = 0U;
+                    std::memcpy(&t1, data + 16U, 8U);
+                    std::memcpy(&t2, data + 32U, 8U);
+                    std::memcpy(&t3, data + 48U, 8U);
+                    p.Mid ^= std::rotl(t1, 13) ^ std::rotl(t2, 29) ^ std::rotl(t3, 47);
+                }
             }
             if (len >= 88U) {
                 std::memcpy(&p.Probe, data + 80U, 8U);
@@ -773,6 +785,28 @@ class PicaUniformDedupCache {
                     std::memcpy(&p2, data + 104U, 8U);
                     std::memcpy(&p3, data + 120U, 8U);
                     p.Mid ^= std::rotl(p1, 7) ^ std::rotl(p2, 23) ^ std::rotl(p3, 41);
+                }
+                if (len >= 192U && len <= 1664U) {
+                    // When c0..c3 holds a shared projection matrix, c4..c6 ([144..191], one L1
+                    // cache line [128..191]) carries the per-object model-view transform.
+                    uint64_t m1 = 0U;
+                    uint64_t m2 = 0U;
+                    uint64_t m3 = 0U;
+                    std::memcpy(&m1, data + 152U, 8U);
+                    std::memcpy(&m2, data + 168U, 8U);
+                    std::memcpy(&m3, data + 184U, 8U);
+                    p.Mid ^= std::rotl(m1, 11) ^ std::rotl(m2, 31) ^ std::rotl(m3, 53);
+                } else if (len >= 2120U) {
+                    // Fragment uniform blocks (> 1664 B): mix TevProgram start (2112) and
+                    // FragmentControl (2480) to keep distinct materials out of the same bucket.
+                    uint64_t tev0 = 0U;
+                    std::memcpy(&tev0, data + 2112U, 8U);
+                    p.Mid ^= std::rotl(tev0, 19);
+                    if (len >= 2488U) {
+                        uint64_t ctrl0 = 0U;
+                        std::memcpy(&ctrl0, data + 2480U, 8U);
+                        p.Mid ^= std::rotl(ctrl0, 37);
+                    }
                 }
             }
         }
@@ -924,7 +958,8 @@ class PicaUniformDedupCache {
                         if (idx == kEmptyBucket) {
                             break;
                         }
-                        if (idx != mLastHit && matches(mMeta[idx], payloads[idx].data())) {
+                        if (idx != mLastHit && mMeta[idx].SentBytes == send &&
+                            matches(mMeta[idx], payloads[idx].data())) {
                             mLastHit = idx;
                             return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
                         }

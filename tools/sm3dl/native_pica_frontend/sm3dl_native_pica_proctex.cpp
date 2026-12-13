@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -440,19 +441,44 @@ void PopulateSm3dlPicaProcTexUniformState(const Sm3dlPicaDrawPacket& packet,
         out.Lut.ResetToZero();
         return;
     }
-    auto& lut = out.Lut.Mutable();
-    size_t i = 0;
-    const auto append = [&](const auto& table) {
-        for (uint32_t word : table.Values()) {
-            lut[i / 4U][i % 4U] = word;
-            ++i;
-        }
+    const std::array<uint64_t, 5> ids{
+        packet.ProcTexLuts.Noise.MutationIdentity(),
+        packet.ProcTexLuts.ColorMap.MutationIdentity(),
+        packet.ProcTexLuts.AlphaMap.MutationIdentity(),
+        packet.ProcTexLuts.Color.MutationIdentity(),
+        packet.ProcTexLuts.ColorDifference.MutationIdentity(),
     };
-    append(packet.ProcTexLuts.Noise);
-    append(packet.ProcTexLuts.ColorMap);
-    append(packet.ProcTexLuts.AlphaMap);
-    append(packet.ProcTexLuts.Color);
-    append(packet.ProcTexLuts.ColorDifference);
+    struct ProcTexLutMemo {
+        bool Valid = false;
+        std::array<uint64_t, 5> Ids{};
+        Sm3dlPicaZeroDefaultArray<std::array<uint32_t, 4>, 224> Packed;
+    };
+    thread_local ProcTexLutMemo memo;
+    if (memo.Valid && memo.Ids == ids) {
+        if (!out.Lut.SameStorage(memo.Packed)) {
+            out.Lut = memo.Packed;
+        }
+        return;
+    }
+    Sm3dlPicaZeroDefaultArray<std::array<uint32_t, 4>, 224> packed;
+    auto& lut = packed.Mutable();
+    auto* dst = reinterpret_cast<uint32_t*>(lut.data());
+    static_assert(sizeof(Sm3dlPicaProcTexUniformState::LutTable) ==
+                  (128U + 128U + 128U + 256U + 256U) * sizeof(uint32_t));
+    const auto copyTable = [&](const auto& table) {
+        const auto& values = table.Values();
+        std::memcpy(dst, values.data(), values.size() * sizeof(uint32_t));
+        dst += values.size();
+    };
+    copyTable(packet.ProcTexLuts.Noise);
+    copyTable(packet.ProcTexLuts.ColorMap);
+    copyTable(packet.ProcTexLuts.AlphaMap);
+    copyTable(packet.ProcTexLuts.Color);
+    copyTable(packet.ProcTexLuts.ColorDifference);
+    memo.Valid = true;
+    memo.Ids = ids;
+    memo.Packed = packed;
+    out.Lut = std::move(packed);
 }
 
 bool Sm3dlPicaReferencesProceduralTexture(

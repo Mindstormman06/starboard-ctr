@@ -997,6 +997,26 @@ void TestUniformDedupCache() {
       Require(hit.Found && hit.Address == 0x10000U + uint64_t{i} * 0x1000U,
               "64 rigid props with distinct world-view translations all hit");
     }
+    for (const size_t off : {size_t{152U}, size_t{168U}, size_t{184U}}) {
+      auto moved = base;
+      moved[off] ^= 0x33U;
+      const auto movedProbe = PicaUniformDedupCache<64U, 1664U>::ExtractProbes(moved.data(), 1664U);
+      Require(movedProbe.Mid != baseProbe.Mid, "c4..c6 model-view offsets differentiate vertex Mid probe");
+    }
+  }
+  {
+    std::array<uint8_t, 2496U> frag{};
+    for (size_t i = 0; i < frag.size(); ++i) {
+      frag[i] = static_cast<uint8_t>((i * 11U + 7U) & 0xFFU);
+    }
+    const auto baseProbe = PicaUniformDedupCache<64U, 2560U, 6144U>::ExtractProbes(frag.data(), frag.size());
+    for (const size_t off : {size_t{16U}, size_t{32U}, size_t{48U}, size_t{2112U}, size_t{2480U}}) {
+      auto diff = frag;
+      diff[off] ^= 0x5AU;
+      const auto diffProbe = PicaUniformDedupCache<64U, 2560U, 6144U>::ExtractProbes(diff.data(), diff.size());
+      Require(diffProbe.Mid != baseProbe.Mid, "fragment TEV constants/program/control differentiate Mid probe");
+      Require(diffProbe.Head == baseProbe.Head, "fragment Mid probe additions keep Head prefix-compatible");
+    }
   }
 
   // Cache with lazy OverflowMaxBytes caches rare oversized blocks and allows prefix reuse.
