@@ -1059,14 +1059,18 @@ void DrawMenu(State& state, float width, float height) {
     const char* change = "Change";
     const char* close = "Close";
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    if (updaterSnap.has_value() &&
+        (updaterSnap->Phase == SwitchUpdaterUiPhase::Checking ||
+         updaterSnap->Phase == SwitchUpdaterUiPhase::Downloading)) {
+        close = "Cancel";
+    }
     if (const size_t selected = state.TheMenu.Selected();
         selected < rows.size() && rows[selected].Key == "check_updates" && updaterSnap.has_value()) {
         if (updaterSnap->Phase == SwitchUpdaterUiPhase::Checking ||
             updaterSnap->Phase == SwitchUpdaterUiPhase::Downloading) {
             change = "Updating...";
-            close = "Cancel";
         } else if (updaterSnap->Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart) {
-            change = "Restart";
+            change = updaterSnap->ChipText == "relaunching" ? "Relaunching..." : "Restart";
         } else {
             change = "Update";
         }
