@@ -1177,12 +1177,14 @@ bool SameInterpolatedFloatBlock(const T& left, const T& right, bool endpoint) no
 inline uint32_t DiffFloatRows4Mask(const std::array<float, 4>* a,
                                    const std::array<float, 4>* b) noexcept {
 #if defined(__aarch64__) && defined(__ARM_NEON)
-    const auto* ap = reinterpret_cast<const uint32_t*>(a);
-    const auto* bp = reinterpret_cast<const uint32_t*>(b);
-    const uint32x4_t d0 = veorq_u32(vld1q_u32(ap), vld1q_u32(bp));
-    const uint32x4_t d1 = veorq_u32(vld1q_u32(ap + 4U), vld1q_u32(bp + 4U));
-    const uint32x4_t d2 = veorq_u32(vld1q_u32(ap + 8U), vld1q_u32(bp + 8U));
-    const uint32x4_t d3 = veorq_u32(vld1q_u32(ap + 12U), vld1q_u32(bp + 12U));
+    const uint32x4_t d0 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(a[0].data())),
+                                    vreinterpretq_u32_f32(vld1q_f32(b[0].data())));
+    const uint32x4_t d1 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(a[1].data())),
+                                    vreinterpretq_u32_f32(vld1q_f32(b[1].data())));
+    const uint32x4_t d2 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(a[2].data())),
+                                    vreinterpretq_u32_f32(vld1q_f32(b[2].data())));
+    const uint32x4_t d3 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(a[3].data())),
+                                    vreinterpretq_u32_f32(vld1q_f32(b[3].data())));
     if (vmaxvq_u32(vorrq_u32(vorrq_u32(d0, d1), vorrq_u32(d2, d3))) == 0U) {
         return 0U;
     }
@@ -2216,7 +2218,6 @@ PlaceMove MeasurePairMove(const Sm3dlPicaVulkanDrawPlan& before, const Sm3dlPica
     const auto& b = after.VertexShader.Uniforms.Floats;
     constexpr size_t kRows = 0x56U;
     if (a.size() < 0x5DU || b.size() != a.size()) return move;
-    const auto changed = [&](size_t row) { return std::memcmp(a[row].data(), b[row].data(), sizeof(a[row])) != 0; };
     // Three rows whose 3x3 part is a turn with a scale: rows or columns at
     // right angles, of sizes within a factor of four. Lighting and colour
     // rows that changed are not taken for a place.
@@ -2249,6 +2250,27 @@ PlaceMove MeasurePairMove(const Sm3dlPicaVulkanDrawPlan& before, const Sm3dlPica
     // Only matrices the draw reads: the rows other draws left behind change
     // from step to step with those draws (the ground of World 5-4 carried a
     // mole's matrix in c28-c30).
+    std::array<uint64_t, 2> changedMask{};
+    const uint32_t activePages = ActiveVertexFloatPageMask(before, after);
+    for (uint32_t pages = activePages & 0x001FFFFFU; pages != 0U; pages &= pages - 1U) {
+        const size_t base = static_cast<size_t>(std::countr_zero(pages)) * 4U;
+        const uint32_t diffMask = DiffFloatRows4Mask(&a[base], &b[base]);
+        if (diffMask != 0U) {
+            changedMask[base >> 6U] |= static_cast<uint64_t>(diffMask) << (base & 63U);
+        }
+    }
+    if ((activePages & (uint32_t{1U} << 21U)) != 0U) {
+        if (!SameFloatRowBits(a[0x54U], b[0x54U])) {
+            changedMask[1] |= uint64_t{1} << (0x54U - 64U);
+        }
+        if (!SameFloatRowBits(a[0x55U], b[0x55U])) {
+            changedMask[1] |= uint64_t{1} << (0x55U - 64U);
+        }
+    }
+    if ((changedMask[0] | changedMask[1]) == 0ULL) return move;
+    const auto changed = [&](size_t row) noexcept {
+        return ((changedMask[row >> 6U] >> (row & 63U)) & 1ULL) != 0ULL;
+    };
     const RowMask read = RowsReadByDraw(after);
     if (read[0] == 0U && read[1] == 0U) return move;
     const auto reads = [&](size_t row) { return ((read[row >> 6U] >> (row & 63U)) & 1U) != 0U; };
@@ -2429,13 +2451,31 @@ bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisua
         if (currentDraws[keyed.second].VertexShader.Uniforms.Floats.size() != first.size()) return false;
     for (const auto& keyed : previousIndices)
         if (previousDraws[keyed.second].VertexShader.Uniforms.Floats.size() != first.size()) return false;
-    std::array<uint8_t, 0x56U> differs{};
-    for (size_t row = 0; row < differs.size(); ++row) {
-        for (size_t n = 1; n < currentCount && !differs[row]; ++n) {
-            const auto& floats = currentDraws[currentIndices[n].second].VertexShader.Uniforms.Floats;
-            differs[row] = std::memcmp(floats[row].data(), first[row].data(), sizeof(first[row])) != 0;
+    std::array<uint64_t, 2> differsMask{};
+    for (size_t n = 1U; n < currentCount; ++n) {
+        const auto& drawN = currentDraws[currentIndices[n].second];
+        const auto& floats = drawN.VertexShader.Uniforms.Floats;
+        const uint32_t activePages = ActiveVertexFloatPageMask(lead, drawN);
+        for (uint32_t pages = activePages & 0x001FFFFFU; pages != 0U; pages &= pages - 1U) {
+            const size_t base = static_cast<size_t>(std::countr_zero(pages)) * 4U;
+            const uint32_t diff = DiffFloatRows4Mask(&first[base], &floats[base]);
+            if (diff != 0U) {
+                differsMask[base >> 6U] |= static_cast<uint64_t>(diff) << (base & 63U);
+            }
+        }
+        if ((activePages & (uint32_t{1U} << 21U)) != 0U) {
+            if (!SameFloatRowBits(first[0x54U], floats[0x54U])) {
+                differsMask[1] |= uint64_t{1} << (0x54U - 64U);
+            }
+            if (!SameFloatRowBits(first[0x55U], floats[0x55U])) {
+                differsMask[1] |= uint64_t{1} << (0x55U - 64U);
+            }
         }
     }
+    if ((differsMask[0] | differsMask[1]) == 0ULL) return false;
+    const auto rowDiffers = [&](size_t row) noexcept {
+        return ((differsMask[row >> 6U] >> (row & 63U)) & 1ULL) != 0ULL;
+    };
     const auto invertible = [&](size_t row) {
         const auto& m = first;
         for (size_t r = row; r < row + 3U; ++r)
@@ -2448,19 +2488,20 @@ bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisua
     };
     // A run of one to three differing rows inside three rows whose 3x3 part
     // can be inverted (blocks in a line differ in one row only).
-    size_t firstRow = differs.size();
-    for (size_t row = 0; row < differs.size() && firstRow == differs.size();) {
-        if (!differs[row]) {
+    constexpr size_t kPlaceRows = 0x56U;
+    size_t firstRow = kPlaceRows;
+    for (size_t row = 0; row < kPlaceRows && firstRow == kPlaceRows;) {
+        if (!rowDiffers(row)) {
             ++row;
             continue;
         }
         size_t end = row;
-        while (end < differs.size() && differs[end]) ++end;
+        while (end < kPlaceRows && rowDiffers(end)) ++end;
         if (end - row <= 3U) {
             for (size_t start = row + 1U; start-- > 0U && start + 3U >= end;) {
-                if (start + 3U > differs.size()) continue;
+                if (start + 3U > kPlaceRows) continue;
                 bool other = false;
-                for (size_t k = start; k < start + 3U; ++k) other = other || (differs[k] && (k < row || k >= end));
+                for (size_t k = start; k < start + 3U; ++k) other = other || (rowDiffers(k) && (k < row || k >= end));
                 if (!other && invertible(start)) {
                     firstRow = start;
                     break;
@@ -2476,7 +2517,7 @@ bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisua
         }
         row = end;
     }
-    if (firstRow == differs.size()) return false;
+    if (firstRow == kPlaceRows) return false;
     VisualPreparedViews localViews;
     VisualPreparedViews& views = preparedViews != nullptr ? *preparedViews : localViews;
     if (!views.ResolvePlace(previous, current)) return false;
@@ -7511,6 +7552,9 @@ void InterpolateVisualVertexUniforms(
                     std::array<uint64_t, 2> PureRows{};
                     std::array<uint64_t, 2> TexRows{};
                     std::array<bool, 6> TexAliased{};
+                    std::array<uint8_t, 6> TexOutRegs{};
+                    uint8_t TexOutRegCount = 0U;
+                    bool StaticTaint = false;
                     bool AnyTexMapped = false;
                 };
                 struct TexTaintL1Slot {
@@ -7523,6 +7567,9 @@ void InterpolateVisualVertexUniforms(
                     std::array<uint64_t, 2> PureRows{};
                     std::array<uint64_t, 2> TexRows{};
                     std::array<bool, 6> TexAliased{};
+                    std::array<uint8_t, 6> TexOutRegs{};
+                    uint8_t TexOutRegCount = 0U;
+                    bool StaticTaint = false;
                     bool AnyTexMapped = false;
                 };
                 static thread_local std::vector<TexTaintEntry> taintMemo;
@@ -7531,6 +7578,9 @@ void InterpolateVisualVertexUniforms(
                 std::array<uint64_t, 2> pureRows{};
                 std::array<uint64_t, 2> texRowsMask{};
                 std::array<bool, 6> texAliased{};
+                std::array<uint8_t, 6> texOutRegs{};
+                uint8_t texOutRegCount = 0U;
+                bool staticTaint = false;
                 bool anyTexMapped = false;
                 const auto* progPtr = currentProgram->ProgramWords.get();
                 const auto* swizPtr = currentProgram->SwizzleWords.get();
@@ -7547,6 +7597,9 @@ void InterpolateVisualVertexUniforms(
                     pureRows = l1Slot.PureRows;
                     texRowsMask = l1Slot.TexRows;
                     texAliased = l1Slot.TexAliased;
+                    texOutRegs = l1Slot.TexOutRegs;
+                    texOutRegCount = l1Slot.TexOutRegCount;
+                    staticTaint = l1Slot.StaticTaint;
                     anyTexMapped = l1Slot.AnyTexMapped;
                 } else {
                     std::array<std::array<uint8_t, 4>, 4> ints{};
@@ -7565,16 +7618,24 @@ void InterpolateVisualVertexUniforms(
                             pureRows = entry.PureRows;
                             texRowsMask = entry.TexRows;
                             texAliased = entry.TexAliased;
+                            texOutRegs = entry.TexOutRegs;
+                            texOutRegCount = entry.TexOutRegCount;
+                            staticTaint = entry.StaticTaint;
                             anyTexMapped = entry.AnyTexMapped;
                             hit = true;
                             break;
                         }
                     }
                     if (!hit) {
+                        uint16_t seenTexRegMask = 0U;
                         for (size_t tc = 0; tc < 6U; ++tc) {
                             const auto [reg, comp] = outSem[kTexSemantics[tc]];
                             if (reg >= 16U || comp >= 4U) continue;
                             anyTexMapped = true;
+                            if ((seenTexRegMask & (uint16_t{1U} << reg)) == 0U) {
+                                seenTexRegMask |= static_cast<uint16_t>(uint16_t{1U} << reg);
+                                texOutRegs[texOutRegCount++] = reg;
+                            }
                             for (size_t s = 0; s < 24U; ++s) {
                                 if (s == kTexSemantics[tc]) continue;
                                 if (outSem[s][0] == reg && outSem[s][1] == comp) {
@@ -7601,7 +7662,9 @@ void InterpolateVisualVertexUniforms(
                             cpuIn.EntryPoint = currentProgram->MainOffset;
                             const PicaVertexProgramCpuTaint* resolvedTaint =
                                 TryGetStaticPicaVertexProgramTaint(cpuIn);
-                            if (resolvedTaint == nullptr) {
+                            if (resolvedTaint != nullptr) {
+                                staticTaint = true;
+                            } else {
                                 std::array<std::array<float, 4>, 16> taintInput{};
                                 for (size_t r = 0; r < 16U; ++r) {
                                     taintInput[r] = {0.25F + 0.03F * float(r), 0.5F - 0.02F * float(r),
@@ -7640,7 +7703,8 @@ void InterpolateVisualVertexUniforms(
                         if (taintMemo.size() >= 64U) taintMemo.clear();
                         taintMemo.push_back({currentProgram->ProgramWords, currentProgram->SwizzleWords,
                                              currentProgram->MainOffset, current.VertexShader.Uniforms.BooleanMask,
-                                             ints, outSem, pureRows, texRowsMask, texAliased, anyTexMapped});
+                                             ints, outSem, pureRows, texRowsMask, texAliased,
+                                             texOutRegs, texOutRegCount, staticTaint, anyTexMapped});
                     }
                     l1Slot.ProgPtr = progPtr;
                     l1Slot.SwizPtr = swizPtr;
@@ -7651,6 +7715,9 @@ void InterpolateVisualVertexUniforms(
                     l1Slot.PureRows = pureRows;
                     l1Slot.TexRows = texRowsMask;
                     l1Slot.TexAliased = texAliased;
+                    l1Slot.TexOutRegs = texOutRegs;
+                    l1Slot.TexOutRegCount = texOutRegCount;
+                    l1Slot.StaticTaint = staticTaint;
                     l1Slot.AnyTexMapped = anyTexMapped;
                 }
 
@@ -7691,9 +7758,9 @@ void InterpolateVisualVertexUniforms(
                                 ints[i][c] = static_cast<uint8_t>(rawInts[i][c] & 0xFFU);
                             }
                         }
-                        // Build two distinct probe vertices honoring vertex attribute arity
-                        // and constant Instance-rate default attribute bindings
-                        // (PICA hardware fills missing components with (0, 0, 0, 1)).
+                        // Build probe vertex vA honoring vertex attribute arity and
+                        // constant Instance-rate default attribute bindings (vB is
+                        // deferred until a probeMemo miss).
                         std::array<uint8_t, 16> attrArity{};
                         std::array<bool, 16> attrConstant{};
                         std::array<std::array<float, 4>, 16> attrConstantValues{};
@@ -7701,15 +7768,16 @@ void InterpolateVisualVertexUniforms(
                             attrArity.fill(3U);
                         } else {
                             attrArity.fill(0U);
+                            std::array<const Sm3dlPicaVulkanVertexBinding*, 16> bindingBySlot{};
+                            for (const auto& binding : current.VertexBindings) {
+                                if (binding.Binding < 16U) {
+                                    bindingBySlot[binding.Binding] = &binding;
+                                }
+                            }
                             for (const auto& attr : current.VertexAttributes) {
                                 if (attr.Location >= 16U) continue;
-                                const Sm3dlPicaVulkanVertexBinding* matchedBinding = nullptr;
-                                for (const auto& binding : current.VertexBindings) {
-                                    if (binding.Binding == attr.Binding) {
-                                        matchedBinding = &binding;
-                                        break;
-                                    }
-                                }
+                                const Sm3dlPicaVulkanVertexBinding* matchedBinding =
+                                    attr.Binding < 16U ? bindingBySlot[attr.Binding] : nullptr;
                                 if (matchedBinding != nullptr &&
                                     matchedBinding->InputRate == Sm3dlPicaVertexInputRate::PerInstance &&
                                     attr.Format == Sm3dlPicaVertexFormat::Float &&
@@ -7726,35 +7794,90 @@ void InterpolateVisualVertexUniforms(
                                     std::max(attrArity[attr.Location], attr.ComponentCount);
                             }
                         }
-                        std::array<std::array<float, 4>, 16> vA{}, vB{};
+                        std::array<std::array<float, 4>, 16> vA{};
                         for (size_t r = 0; r < 16U; ++r) {
                             if (attrConstant[r]) {
                                 vA[r] = attrConstantValues[r];
-                                vB[r] = attrConstantValues[r];
                                 continue;
                             }
                             const uint8_t arity = attrArity[r];
                             vA[r] = {0.0F, 0.0F, 0.0F, 1.0F};
-                            vB[r] = {0.0F, 0.0F, 0.0F, 1.0F};
-                            if (arity >= 1U) {
-                                vA[r][0] = 0.23F + 0.031F * float(r);
-                                vB[r][0] = 1.37F - 0.043F * float(r);
-                            }
-                            if (arity >= 2U) {
-                                vA[r][1] = 0.51F - 0.027F * float(r);
-                                vB[r][1] = -0.69F + 0.053F * float(r);
-                            }
-                            if (arity >= 3U) {
-                                vA[r][2] = 0.77F + 0.019F * float(r);
-                                vB[r][2] = 0.19F + 0.061F * float(r);
-                            }
-                            if (arity >= 4U) {
-                                vA[r][3] = 1.0F;
-                                vB[r][3] = 0.37F + 0.023F * float(r);
-                            }
+                            if (arity >= 1U) vA[r][0] = 0.23F + 0.031F * float(r);
+                            if (arity >= 2U) vA[r][1] = 0.51F - 0.027F * float(r);
+                            if (arity >= 3U) vA[r][2] = 0.77F + 0.019F * float(r);
+                            if (arity >= 4U) vA[r][3] = 1.0F;
                         }
 
                         const uint64_t progId = TemporalProgramCpuIdentity(*currentProgram);
+                        // BW17-2: When static taint proved straight-line execution with zero
+                        // MOVA, non-texcoord outputs cannot depend on pureRows, so evaluating
+                        // only the backward-sliced texcoord output register(s) via
+                        // PicaVertexProgramOutputSession is bit-identical and skips ~90% of
+                        // shader instructions (plus copies only sliceReadMask rows, ~32-64 B).
+                        static thread_local std::array<std::array<float, 4>, 96> texScratchBefore{};
+                        static thread_local std::array<std::array<float, 4>, 96> texScratchAfter{};
+                        std::array<PicaVertexProgramOutputSession, 4> texSessions;
+                        std::array<uint64_t, 2> sliceReadMask{};
+                        bool useTexSlice = false;
+                        bool afterScratchReady = false;
+                        if (staticTaint && texOutRegCount > 0U && texOutRegCount <= texSessions.size()) {
+                            PicaVertexProgramCpuInput sliceIn{};
+                            sliceIn.Program = *currentProgram->ProgramWords;
+                            sliceIn.Swizzles = *currentProgram->SwizzleWords;
+                            sliceIn.ProgramIdentity = progId;
+                            sliceIn.SwizzleIdentity = progId;
+                            sliceIn.FloatUniforms = &texScratchBefore;
+                            sliceIn.IntegerUniforms = &ints;
+                            sliceIn.BooleanUniforms = &bools;
+                            sliceIn.EntryPoint = currentProgram->MainOffset;
+                            bool allOk = true;
+                            for (size_t k = 0; k < texOutRegCount; ++k) {
+                                if (!texSessions[k].Init(sliceIn, texOutRegs[k]) ||
+                                    !texSessions[k].HasStraightLineSlice() ||
+                                    texSessions[k].Slice()->HasMova) {
+                                    allOk = false;
+                                    break;
+                                }
+                                sliceReadMask[0] |= texSessions[k].Slice()->StaticUniformReads[0];
+                                sliceReadMask[1] |= texSessions[k].Slice()->StaticUniformReads[1];
+                            }
+                            if (allOk) {
+                                for (size_t w = 0; w < 2U; ++w) {
+                                    uint64_t bits = sliceReadMask[w];
+                                    while (bits != 0ULL) {
+                                        const size_t r = w * 64U + static_cast<size_t>(std::countr_zero(bits));
+                                        bits &= bits - 1ULL;
+                                        if (r < 96U) texScratchBefore[r] = before[r];
+                                    }
+                                }
+                                useTexSlice = true;
+                            }
+                        }
+                        const auto ensureAfterScratch = [&]() noexcept {
+                            if (!useTexSlice || afterScratchReady) return;
+                            for (size_t w = 0; w < 2U; ++w) {
+                                uint64_t bits = sliceReadMask[w];
+                                while (bits != 0ULL) {
+                                    const size_t r = w * 64U + static_cast<size_t>(std::countr_zero(bits));
+                                    bits &= bits - 1ULL;
+                                    if (r < 96U) texScratchAfter[r] = after[r];
+                                }
+                            }
+                            afterScratchReady = true;
+                        };
+                        const auto evalSlice = [&](const std::array<std::array<float, 4>, 96>* floats,
+                                                   const std::array<std::array<float, 4>, 16>& verts) {
+                            PicaVertexProgramCpuResult res{};
+                            res.Completed = true;
+                            for (size_t k = 0; k < texOutRegCount; ++k) {
+                                texSessions[k].SetFloatUniforms(floats);
+                                if (!texSessions[k].Eval(verts, res.Outputs[texOutRegs[k]])) {
+                                    res.Completed = false;
+                                    break;
+                                }
+                            }
+                            return res;
+                        };
                         const auto evalAt = [&](const std::array<std::array<float, 4>, 96>& floats,
                                                 const std::array<std::array<float, 4>, 16>& verts) {
                             PicaVertexProgramCpuInput cpuIn{};
@@ -7775,6 +7898,7 @@ void InterpolateVisualVertexUniforms(
                         };
                         const auto nonTexUnchanged = [&](const PicaVertexProgramCpuResult& p,
                                                          const PicaVertexProgramCpuResult& base) noexcept {
+                            if (useTexSlice) return true;
                             for (size_t s = 0; s < 24U; ++s) {
                                 if (s == 12U || s == 13U || s == 14U || s == 15U || s == 22U || s == 23U) {
                                     continue;
@@ -7860,7 +7984,7 @@ void InterpolateVisualVertexUniforms(
                         std::array<ProvenTranslation, 16> proven{};
                         size_t provenCount = 0U;
                         bool probeMemoVerified = false;
-                        const auto baseBA = evalAt(before, vA);
+                        const auto baseBA = useTexSlice ? evalSlice(&texScratchBefore, vA) : evalAt(before, vA);
                         if (canMemoProbe && baseBA.Completed) {
                             for (const auto& entry : probeMemo) {
                                 if (!entry.Valid ||
@@ -7904,13 +8028,28 @@ void InterpolateVisualVertexUniforms(
 
                                 // Verify cached linear slopes at the current (before, after) values
                                 // with a single delta evaluation on vA (2 evals total vs 4 + 8*k).
-                                auto verifyFloats = before;
-                                for (size_t ci = 0; ci < changedCount; ++ci) {
-                                    const uint8_t row = changedComps[ci].Row;
-                                    const uint8_t comp = changedComps[ci].Comp;
-                                    verifyFloats[row][comp] = after[row][comp];
+                                PicaVertexProgramCpuResult testBA{};
+                                if (useTexSlice) {
+                                    for (size_t ci = 0; ci < changedCount; ++ci) {
+                                        const uint8_t row = changedComps[ci].Row;
+                                        const uint8_t comp = changedComps[ci].Comp;
+                                        texScratchBefore[row][comp] = after[row][comp];
+                                    }
+                                    testBA = evalSlice(&texScratchBefore, vA);
+                                    for (size_t ci = 0; ci < changedCount; ++ci) {
+                                        const uint8_t row = changedComps[ci].Row;
+                                        const uint8_t comp = changedComps[ci].Comp;
+                                        texScratchBefore[row][comp] = before[row][comp];
+                                    }
+                                } else {
+                                    auto verifyFloats = before;
+                                    for (size_t ci = 0; ci < changedCount; ++ci) {
+                                        const uint8_t row = changedComps[ci].Row;
+                                        const uint8_t comp = changedComps[ci].Comp;
+                                        verifyFloats[row][comp] = after[row][comp];
+                                    }
+                                    testBA = evalAt(verifyFloats, vA);
                                 }
-                                const auto testBA = evalAt(verifyFloats, vA);
                                 if (testBA.Completed && nonTexUnchanged(testBA, baseBA)) {
                                     bool slopesMatch = true;
                                     for (size_t tc = 0; tc < 6U; ++tc) {
@@ -7946,10 +8085,25 @@ void InterpolateVisualVertexUniforms(
 
                         bool probeReady = probeMemoVerified;
                         if (!probeMemoVerified && baseBA.Completed) {
-                            const auto baseBB = evalAt(before, vB);
+                            std::array<std::array<float, 4>, 16> vB{};
+                            for (size_t r = 0; r < 16U; ++r) {
+                                if (attrConstant[r]) {
+                                    vB[r] = attrConstantValues[r];
+                                    continue;
+                                }
+                                const uint8_t arity = attrArity[r];
+                                vB[r] = {0.0F, 0.0F, 0.0F, 1.0F};
+                                if (arity >= 1U) vB[r][0] = 1.37F - 0.043F * float(r);
+                                if (arity >= 2U) vB[r][1] = -0.69F + 0.053F * float(r);
+                                if (arity >= 3U) vB[r][2] = 0.19F + 0.061F * float(r);
+                                if (arity >= 4U) vB[r][3] = 0.37F + 0.023F * float(r);
+                            }
+                            const auto baseBB = useTexSlice ? evalSlice(&texScratchBefore, vB) : evalAt(before, vB);
                             if (baseBB.Completed) {
-                                auto scratchBefore = before;
-                                auto scratchAfter = after;
+                                if (!useTexSlice) {
+                                    texScratchBefore = before;
+                                }
+                                bool fullScratchAfterReady = false;
                                 bool afterBaseEvaluated = false;
                                 bool afterBaseCompleted = false;
                                 PicaVertexProgramCpuResult baseAA{};
@@ -7970,12 +8124,12 @@ void InterpolateVisualVertexUniforms(
                                     // Stage 1 (2 evals): +delta on before (vA, vB). Rejects
                                     // vertex-dependent UV scales/rotations and aliased/leaking
                                     // uniforms immediately before running the remaining 6 evals.
-                                    scratchBefore[row][comp] = origB + kProbeDelta;
-                                    const auto bAp = evalAt(scratchBefore, vA);
-                                    const auto bBp = evalAt(scratchBefore, vB);
+                                    texScratchBefore[row][comp] = origB + kProbeDelta;
+                                    const auto bAp = useTexSlice ? evalSlice(&texScratchBefore, vA) : evalAt(texScratchBefore, vA);
+                                    const auto bBp = useTexSlice ? evalSlice(&texScratchBefore, vB) : evalAt(texScratchBefore, vB);
                                     if (!bAp.Completed || !bBp.Completed ||
                                         !nonTexUnchanged(bAp, baseBA) || !nonTexUnchanged(bBp, baseBB)) {
-                                        scratchBefore[row][comp] = origB;
+                                        texScratchBefore[row][comp] = origB;
                                         continue;
                                     }
                                     std::array<double, 6> s0Arr{};
@@ -8005,15 +8159,15 @@ void InterpolateVisualVertexUniforms(
                                         s2Arr[tc] = s2;
                                     }
                                     if (!stage1Ok) {
-                                        scratchBefore[row][comp] = origB;
+                                        texScratchBefore[row][comp] = origB;
                                         continue;
                                     }
 
                                     // Stage 2 (2 evals): -delta on before (vA, vB).
-                                    scratchBefore[row][comp] = origB - kProbeDelta;
-                                    const auto bAm = evalAt(scratchBefore, vA);
-                                    const auto bBm = evalAt(scratchBefore, vB);
-                                    scratchBefore[row][comp] = origB;
+                                    texScratchBefore[row][comp] = origB - kProbeDelta;
+                                    const auto bAm = useTexSlice ? evalSlice(&texScratchBefore, vA) : evalAt(texScratchBefore, vA);
+                                    const auto bBm = useTexSlice ? evalSlice(&texScratchBefore, vB) : evalAt(texScratchBefore, vB);
+                                    texScratchBefore[row][comp] = origB;
                                     if (!bAm.Completed || !bBm.Completed ||
                                         !nonTexUnchanged(bAm, baseBA) || !nonTexUnchanged(bBm, baseBB)) {
                                         continue;
@@ -8054,8 +8208,18 @@ void InterpolateVisualVertexUniforms(
                                     // the before-side derivative check.
                                     if (!afterBaseEvaluated) {
                                         afterBaseEvaluated = true;
-                                        baseAA = evalAt(after, vA);
-                                        baseAB = evalAt(after, vB);
+                                        if (useTexSlice) {
+                                            ensureAfterScratch();
+                                            baseAA = evalSlice(&texScratchAfter, vA);
+                                            baseAB = evalSlice(&texScratchAfter, vB);
+                                        } else {
+                                            if (!fullScratchAfterReady) {
+                                                texScratchAfter = after;
+                                                fullScratchAfterReady = true;
+                                            }
+                                            baseAA = evalAt(after, vA);
+                                            baseAB = evalAt(after, vB);
+                                        }
                                         afterBaseCompleted = baseAA.Completed && baseAB.Completed;
                                     }
                                     if (!afterBaseCompleted) {
@@ -8065,13 +8229,13 @@ void InterpolateVisualVertexUniforms(
                                     }
 
                                     // Stage 3 (4 evals): +/-delta on after (vA, vB).
-                                    scratchAfter[row][comp] = origA + kProbeDelta;
-                                    const auto aAp = evalAt(scratchAfter, vA);
-                                    const auto aBp = evalAt(scratchAfter, vB);
-                                    scratchAfter[row][comp] = origA - kProbeDelta;
-                                    const auto aAm = evalAt(scratchAfter, vA);
-                                    const auto aBm = evalAt(scratchAfter, vB);
-                                    scratchAfter[row][comp] = origA;
+                                    texScratchAfter[row][comp] = origA + kProbeDelta;
+                                    const auto aAp = useTexSlice ? evalSlice(&texScratchAfter, vA) : evalAt(texScratchAfter, vA);
+                                    const auto aBp = useTexSlice ? evalSlice(&texScratchAfter, vB) : evalAt(texScratchAfter, vB);
+                                    texScratchAfter[row][comp] = origA - kProbeDelta;
+                                    const auto aAm = useTexSlice ? evalSlice(&texScratchAfter, vA) : evalAt(texScratchAfter, vA);
+                                    const auto aBm = useTexSlice ? evalSlice(&texScratchAfter, vB) : evalAt(texScratchAfter, vB);
+                                    texScratchAfter[row][comp] = origA;
 
                                     if (!aAp.Completed || !aBp.Completed || !aAm.Completed || !aBm.Completed) {
                                         continue;

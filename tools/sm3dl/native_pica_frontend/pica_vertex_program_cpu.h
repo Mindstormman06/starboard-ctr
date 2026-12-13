@@ -3041,6 +3041,10 @@ class PicaVertexProgramOutputSession {
         return mSlice;
     }
 
+    void SetFloatUniforms(const std::array<std::array<float, 4>, 96>* floatUniforms) noexcept {
+        mFloatUniforms = floatUniforms;
+    }
+
   private:
     const PicaVertexProgramCpuDetail::DecodedProgram* mProg = nullptr;
     const PicaVertexProgramCpuDetail::OutputSlice* mSlice = nullptr;

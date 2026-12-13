@@ -17,6 +17,10 @@
 #include <limits>
 #include <string>
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace Fast::Deko3d {
 namespace {
 constexpr uint32_t kDescriptorBytes = 32U;
@@ -835,6 +839,18 @@ namespace {
     const auto* pa = reinterpret_cast<const uint8_t*>(a);
     const auto* pb = reinterpret_cast<const uint8_t*>(b);
     if (count == kPicaVertexAttributeCount) [[likely]] {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        static_assert(kPicaVertexAttributeCount * 6U == 96U);
+        const uint8x16_t d0 = veorq_u8(vld1q_u8(pa), vld1q_u8(pb));
+        const uint8x16_t d1 = veorq_u8(vld1q_u8(pa + 16U), vld1q_u8(pb + 16U));
+        const uint8x16_t d2 = veorq_u8(vld1q_u8(pa + 32U), vld1q_u8(pb + 32U));
+        const uint8x16_t d3 = veorq_u8(vld1q_u8(pa + 48U), vld1q_u8(pb + 48U));
+        const uint8x16_t d4 = veorq_u8(vld1q_u8(pa + 64U), vld1q_u8(pb + 64U));
+        const uint8x16_t d5 = veorq_u8(vld1q_u8(pa + 80U), vld1q_u8(pb + 80U));
+        return vmaxvq_u32(vreinterpretq_u32_u8(
+                   vorrq_u8(vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3)),
+                            vorrq_u8(d4, d5)))) == 0U;
+#else
         uint64_t diff = 0U;
         for (size_t offset = 0U; offset < kPicaVertexAttributeCount * 6U; offset += 8U) {
             uint64_t wa = 0U;
@@ -844,6 +860,7 @@ namespace {
             diff |= (wa ^ wb);
         }
         return diff == 0U;
+#endif
     }
     const size_t bytes = static_cast<size_t>(count) * 6U;
     if (bytes < 8U) {

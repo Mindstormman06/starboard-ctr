@@ -89,6 +89,13 @@ DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
     static_assert(sizeof(a) == 64U);
     const auto* pa = reinterpret_cast<const uint8_t*>(a.data());
     const auto* pb = reinterpret_cast<const uint8_t*>(b.data());
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint8x16_t d0 = veorq_u8(vld1q_u8(pa), vld1q_u8(pb));
+    const uint8x16_t d1 = veorq_u8(vld1q_u8(pa + 16U), vld1q_u8(pb + 16U));
+    const uint8x16_t d2 = veorq_u8(vld1q_u8(pa + 32U), vld1q_u8(pb + 32U));
+    const uint8x16_t d3 = veorq_u8(vld1q_u8(pa + 48U), vld1q_u8(pb + 48U));
+    return vmaxvq_u32(vreinterpretq_u32_u8(vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3)))) == 0U;
+#else
     uint64_t diff = 0U;
     for (size_t offset = 0U; offset < 64U; offset += 8U) {
         uint64_t wa = 0U;
@@ -98,6 +105,7 @@ DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
         diff |= (wa ^ wb);
     }
     return diff == 0U;
+#endif
 }
 
 [[nodiscard]] inline bool DkBuffersEqual(

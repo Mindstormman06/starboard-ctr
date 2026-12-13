@@ -1933,6 +1933,158 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Packed float24 vertex uniform bulk decode (lead peel, aligned 4-vector
+    // NEON pages, tail peel, dirty-page detection, and edge float24 encodings)
+    // plus default attribute float24 parity against scalar reference.
+    {
+        auto refDecodeF24Bits = [](uint32_t raw) -> uint32_t {
+            const uint32_t body = raw & 0x7FFFFFU;
+            const uint32_t sign = (raw & 0x800000U) << 8U;
+            const uint32_t bias = body >= 0x7F0000U ? 0x40000000U : 0x20000000U;
+            return body == 0U ? sign : (sign | ((body << 7U) + bias));
+        };
+        auto packF24Vec = [](std::array<uint32_t, 4> xyzw) -> std::array<uint32_t, 3> {
+            // PICA packed float24 order: w0 = [w<<8 | z_hi8], w1 = [z_lo16<<16 | y_hi16], w2 = [y_lo8<<24 | x]
+            const uint32_t x = xyzw[0] & 0xFFFFFFU;
+            const uint32_t y = xyzw[1] & 0xFFFFFFU;
+            const uint32_t z = xyzw[2] & 0xFFFFFFU;
+            const uint32_t w = xyzw[3] & 0xFFFFFFU;
+            return {
+                (w << 8U) | (z >> 16U),
+                ((z & 0xFFFFU) << 16U) | (y >> 8U),
+                ((y & 0xFFU) << 24U) | x,
+            };
+        };
+        auto appendCmd = [](std::vector<uint32_t>& w, uint16_t reg, uint32_t val,
+                            std::span<const uint32_t> extras = {},
+                            bool grouped = false) {
+            const uint32_t header =
+                static_cast<uint32_t>(reg) | (0xFU << 16U) |
+                (static_cast<uint32_t>(extras.size()) << 20U) |
+                (grouped ? (1U << 31U) : 0U);
+            w.push_back(val);
+            w.push_back(header);
+            w.insert(w.end(), extras.begin(), extras.end());
+            if ((w.size() & 1U) != 0U) w.push_back(0U);
+        };
+
+        // 15 vectors starting at index 1 -> wroteDirectFirst(1), lead peel(2,3),
+        // aligned x4 pages (4..7, 8..11), tail peel(12..15).
+        constexpr size_t kStartIdx = 1U;
+        constexpr size_t kVecCount = 15U;
+        constexpr std::array<uint32_t, 12> kEdgeVals{
+            0x000000U, // +0.0
+            0x800000U, // -0.0
+            0x000001U, // +min subnormal
+            0x800001U, // -min subnormal
+            0x3F0000U, // +1.0
+            0xBF0000U, // -1.0
+            0x412345U, // +normal
+            0xC23456U, // -normal
+            0x7EFFFFU, // +max finite
+            0xFEFFFFU, // -max finite
+            0x7F0000U, // +Inf
+            0xFF5678U, // -NaN
+        };
+        std::array<std::array<uint32_t, 4>, kVecCount> rawVecs{};
+        std::vector<uint32_t> packedWords;
+        packedWords.reserve(kVecCount * 3U);
+        for (size_t v = 0; v < kVecCount; ++v) {
+            for (size_t c = 0; c < 4U; ++c) {
+                rawVecs[v][c] = kEdgeVals[(v * 5U + c * 3U) % kEdgeVals.size()] ^
+                                ((v > 4U && (c == 1U || c == 2U)) ? (static_cast<uint32_t>(v) << 4U) : 0U);
+            }
+            const auto triple = packF24Vec(rawVecs[v]);
+            packedWords.insert(packedWords.end(), triple.begin(), triple.end());
+        }
+
+        struct F24Sink final : Sm3dlNativeGame::Sm3dlPicaPacketSink {
+            std::vector<Sm3dlNativeGame::Sm3dlPicaDrawPacket> Packets;
+            bool SubmitHardwareRegisterWrite(
+                const Sm3dlNativeGame::Sm3dlPicaHardwareRegisterWrite&,
+                std::string*) override {
+                return true;
+            }
+            bool SubmitDrawPacket(const Sm3dlNativeGame::Sm3dlPicaDrawPacket& p,
+                                  std::string*) override {
+                Packets.push_back(p);
+                return true;
+            }
+            bool SubmitDrawPacketSource(
+                const Sm3dlNativeGame::Sm3dlPicaDrawPacketSource& src,
+                std::string*) override {
+                Packets.emplace_back(src);
+                return true;
+            }
+        };
+        F24Sink f24Sink;
+        auto f24FeStorage = std::make_unique<Sm3dlNativeGame::Sm3dlNativePicaFrontend>(&f24Sink);
+        auto& f24Fe = *f24FeStorage;
+        f24Fe.SetDiagnosticHistoryEnabled(false);
+        f24Fe.SetInPlaceDrawPackets(true);
+
+        std::vector<uint32_t> list;
+        // First upload + draw (sets all touched pages dirty)
+        appendCmd(list, 0x2C0U, static_cast<uint32_t>(kStartIdx)); // float24 mode (bit31 = 0)
+        appendCmd(list, 0x2C1U, packedWords[0],
+                  std::span<const uint32_t>(packedWords).subspan(1U));
+        // Also test default attribute 5 with edge float24 values (grouped 0x232..0x235)
+        const std::array<uint32_t, 4> attrRaw{0x800000U, 0x7F0000U, 0xBF0000U, 0x7F1234U};
+        const auto attrTriple = packF24Vec(attrRaw);
+        appendCmd(list, 0x232U, 5U, attrTriple, true);
+        appendCmd(list, 0x22EU, 1U);
+
+        // Second upload: identical data -> draw 1 must match draw 0 (clean pages stay clean)
+        appendCmd(list, 0x2C0U, static_cast<uint32_t>(kStartIdx));
+        appendCmd(list, 0x2C1U, packedWords[0],
+                  std::span<const uint32_t>(packedWords).subspan(1U));
+        appendCmd(list, 0x22EU, 1U);
+
+        // Third upload: mutate only the 4th vector (index 11) of aligned page 2 (8..11)
+        // on a clean page to verify DecodeAndStorePackedFloat24x4 detects single-lane diffs.
+        auto mutatedRaw = rawVecs;
+        mutatedRaw[10][2] = 0x408000U; // index 1 + 10 = 11 (last vector in aligned page 8..11)
+        std::vector<uint32_t> mutatedWords;
+        mutatedWords.reserve(kVecCount * 3U);
+        for (size_t v = 0; v < kVecCount; ++v) {
+            const auto triple = packF24Vec(mutatedRaw[v]);
+            mutatedWords.insert(mutatedWords.end(), triple.begin(), triple.end());
+        }
+        appendCmd(list, 0x2C0U, static_cast<uint32_t>(kStartIdx));
+        appendCmd(list, 0x2C1U, mutatedWords[0],
+                  std::span<const uint32_t>(mutatedWords).subspan(1U));
+        appendCmd(list, 0x22EU, 1U);
+
+        Sm3dlNativeGame::Sm3dlGspCommandPacket cmd{};
+        cmd.Control = static_cast<uint32_t>(Sm3dlNativeGame::Sm3dlGspCommandId::SubmitCommandList);
+        cmd.Parameters[0] = 0x14020000U;
+        cmd.Parameters[1] = static_cast<uint32_t>(list.size() * sizeof(uint32_t));
+        Require(f24Fe.SubmitGspCommand(cmd, list, &error), error);
+        const auto& pkts = f24Sink.Packets;
+        Require(pkts.size() == 3U, "float24 test expected 3 draw packets");
+
+        for (size_t v = 0; v < kVecCount; ++v) {
+            const auto& got0 = pkts[0].VertexShader.FloatUniforms[kStartIdx + v];
+            const auto& got1 = pkts[1].VertexShader.FloatUniforms[kStartIdx + v];
+            const auto& got2 = pkts[2].VertexShader.FloatUniforms[kStartIdx + v];
+            for (size_t c = 0; c < 4U; ++c) {
+                const uint32_t exp0 = refDecodeF24Bits(rawVecs[v][c]);
+                const uint32_t exp2 = refDecodeF24Bits(mutatedRaw[v][c]);
+                Require(std::bit_cast<uint32_t>(got0[c]) == exp0,
+                        "float24 bulk decode bit mismatch vs scalar reference");
+                Require(std::bit_cast<uint32_t>(got1[c]) == exp0,
+                        "float24 clean re-upload changed decoded bits");
+                Require(std::bit_cast<uint32_t>(got2[c]) == exp2,
+                        "float24 aligned x4 dirty-page detection missed lane mutation");
+            }
+        }
+        for (size_t c = 0; c < 4U; ++c) {
+            Require(std::bit_cast<uint32_t>(pkts[0].DefaultAttributes[5][c]) ==
+                        refDecodeF24Bits(attrRaw[c]),
+                    "default attribute float24 decode bit mismatch");
+        }
+    }
+
     std::cout << "sm3dl_native_pica_frontend_tests: ok\n";
     return 0;
 }

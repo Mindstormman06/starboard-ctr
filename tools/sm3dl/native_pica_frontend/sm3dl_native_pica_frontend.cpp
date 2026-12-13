@@ -227,27 +227,118 @@ void InsertOpenIndex(std::array<IndexEntry, Buckets>& table, size_t slotIdx,
 }
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
-inline uint32x4_t DecodePackedFloat24Neon(uint32_t w0, uint32_t w1,
-                                          uint32_t w2) noexcept {
-    const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
-    const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
-    // Upper 8 bits of each 32-bit lane are masked out by body/sign below.
-    const uint64_t packLo =
-        uint64_t{w2} | (static_cast<uint64_t>(static_cast<uint32_t>(lo64 >> 24U)) << 32U);
-    const uint64_t packHi =
-        uint64_t{static_cast<uint32_t>(hi64 >> 16U)} |
-        (static_cast<uint64_t>(w0 >> 8U) << 32U);
-    const uint32x4_t raw = vreinterpretq_u32_u64(
-        vcombine_u64(vcreate_u64(packLo), vcreate_u64(packHi)));
-    const uint32x4_t body = vandq_u32(raw, vdupq_n_u32(0x7FFFFFU));
-    const uint32x4_t sign =
-        vshlq_n_u32(vandq_u32(raw, vdupq_n_u32(0x800000U)), 8);
+// Precondition: bits 24..31 of each lane in `raw` are zero (guaranteed by
+// kFloat24TblIdx0..3 selecting out-of-range 0xFF for byte 3 of every lane).
+inline uint32x4_t DecodePackedFloat24RawNeon(uint32x4_t raw) noexcept {
+    const uint32x4_t signMask = vdupq_n_u32(0x800000U);
+    const uint32x4_t body = vbicq_u32(raw, signMask);
+    const uint32x4_t sign = vshlq_n_u32(vandq_u32(raw, signMask), 8);
     const uint32x4_t isInfNan = vcgeq_u32(body, vdupq_n_u32(0x7F0000U));
     const uint32x4_t isZero = vceqq_u32(body, vdupq_n_u32(0U));
     const uint32x4_t biasBase = vdupq_n_u32(0x20000000U);
     const uint32x4_t bias = vaddq_u32(biasBase, vandq_u32(isInfNan, biasBase));
     const uint32x4_t nonZeroBits = vaddq_u32(vshlq_n_u32(body, 7), bias);
     return vorrq_u32(sign, vbicq_u32(nonZeroBits, isZero));
+}
+
+// Byte permutation indices mapping packed 12-byte little-endian PICA float24
+// triple {w0, w1, w2} into 4 zero-extended 32-bit lanes [x, y, z, w].
+inline constexpr uint8_t kFloat24TblIdx0[16] = {
+    8, 9, 10, 0xFF, 11, 4, 5, 0xFF, 6, 7, 0, 0xFF, 1, 2, 3, 0xFF};
+inline constexpr uint8_t kFloat24TblIdx1[16] = {
+    20, 21, 22, 0xFF, 23, 16, 17, 0xFF, 18, 19, 12, 0xFF, 13, 14, 15, 0xFF};
+inline constexpr uint8_t kFloat24TblIdx2[16] = {
+    16, 17, 18, 0xFF, 19, 12, 13, 0xFF, 14, 15, 8, 0xFF, 9, 10, 11, 0xFF};
+inline constexpr uint8_t kFloat24TblIdx3[16] = {
+    12, 13, 14, 0xFF, 15, 8, 9, 0xFF, 10, 11, 4, 0xFF, 5, 6, 7, 0xFF};
+
+inline uint32x4_t DecodePackedFloat24Neon(uint32_t w0, uint32_t w1,
+                                          uint32_t w2) noexcept {
+    const uint64_t lo64 = (uint64_t{w1} << 32U) | uint64_t{w0};
+    const uint8x16_t bytes = vreinterpretq_u8_u64(
+        vcombine_u64(vcreate_u64(lo64), vcreate_u64(uint64_t{w2})));
+    const uint32x4_t raw = vreinterpretq_u32_u8(
+        vqtbl1q_u8(bytes, vld1q_u8(kFloat24TblIdx0)));
+    return DecodePackedFloat24RawNeon(raw);
+}
+
+inline uint32x4_t DecodePackedFloat24NeonPtr(const uint32_t* p) noexcept {
+    const uint8x8_t loBytes = vld1_u8(reinterpret_cast<const uint8_t*>(p));
+    uint32x4_t words = vreinterpretq_u32_u8(vcombine_u8(loBytes, vdup_n_u8(0U)));
+    words = vld1q_lane_u32(p + 2U, words, 2);
+    const uint32x4_t raw = vreinterpretq_u32_u8(
+        vqtbl1q_u8(vreinterpretq_u8_u32(words), vld1q_u8(kFloat24TblIdx0)));
+    return DecodePackedFloat24RawNeon(raw);
+}
+
+inline void DecodeAndStorePackedFloat24PtrUnconditional(
+    const uint32_t* p, std::array<float, 4>& dst) noexcept {
+    vst1q_f32(dst.data(), vreinterpretq_f32_u32(DecodePackedFloat24NeonPtr(p)));
+}
+
+inline bool DecodeAndStorePackedFloat24Ptr(
+    const uint32_t* p, std::array<float, 4>& dst) noexcept {
+    const uint32x4_t bits = DecodePackedFloat24NeonPtr(p);
+    const uint32x4_t oldBits = vreinterpretq_u32_f32(vld1q_f32(dst.data()));
+    vst1q_f32(dst.data(), vreinterpretq_f32_u32(bits));
+    return vmaxvq_u32(veorq_u32(oldBits, bits)) != 0U;
+}
+
+inline void DecodeAndStorePackedFloat24x4Unconditional(
+    const uint32_t* p, std::array<float, 4>* dst) noexcept {
+    const auto* bp = reinterpret_cast<const uint8_t*>(p);
+    const uint8x16_t v0 = vld1q_u8(bp);
+    const uint8x16_t v1 = vld1q_u8(bp + 16U);
+    const uint8x16_t v2 = vld1q_u8(bp + 32U);
+    uint8x16x2_t v01;
+    v01.val[0] = v0;
+    v01.val[1] = v1;
+    uint8x16x2_t v12;
+    v12.val[0] = v1;
+    v12.val[1] = v2;
+    const uint32x4_t b0 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl1q_u8(v0, vld1q_u8(kFloat24TblIdx0))));
+    const uint32x4_t b1 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl2q_u8(v01, vld1q_u8(kFloat24TblIdx1))));
+    const uint32x4_t b2 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl2q_u8(v12, vld1q_u8(kFloat24TblIdx2))));
+    const uint32x4_t b3 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl1q_u8(v2, vld1q_u8(kFloat24TblIdx3))));
+    vst1q_f32(dst[0].data(), vreinterpretq_f32_u32(b0));
+    vst1q_f32(dst[1].data(), vreinterpretq_f32_u32(b1));
+    vst1q_f32(dst[2].data(), vreinterpretq_f32_u32(b2));
+    vst1q_f32(dst[3].data(), vreinterpretq_f32_u32(b3));
+}
+
+inline bool DecodeAndStorePackedFloat24x4(
+    const uint32_t* p, std::array<float, 4>* dst) noexcept {
+    const auto* bp = reinterpret_cast<const uint8_t*>(p);
+    const uint8x16_t v0 = vld1q_u8(bp);
+    const uint8x16_t v1 = vld1q_u8(bp + 16U);
+    const uint8x16_t v2 = vld1q_u8(bp + 32U);
+    uint8x16x2_t v01;
+    v01.val[0] = v0;
+    v01.val[1] = v1;
+    uint8x16x2_t v12;
+    v12.val[0] = v1;
+    v12.val[1] = v2;
+    const uint32x4_t b0 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl1q_u8(v0, vld1q_u8(kFloat24TblIdx0))));
+    const uint32x4_t b1 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl2q_u8(v01, vld1q_u8(kFloat24TblIdx1))));
+    const uint32x4_t b2 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl2q_u8(v12, vld1q_u8(kFloat24TblIdx2))));
+    const uint32x4_t b3 = DecodePackedFloat24RawNeon(
+        vreinterpretq_u32_u8(vqtbl1q_u8(v2, vld1q_u8(kFloat24TblIdx3))));
+    const uint32x4_t d0 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(dst[0].data())), b0);
+    const uint32x4_t d1 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(dst[1].data())), b1);
+    const uint32x4_t d2 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(dst[2].data())), b2);
+    const uint32x4_t d3 = veorq_u32(vreinterpretq_u32_f32(vld1q_f32(dst[3].data())), b3);
+    vst1q_f32(dst[0].data(), vreinterpretq_f32_u32(b0));
+    vst1q_f32(dst[1].data(), vreinterpretq_f32_u32(b1));
+    vst1q_f32(dst[2].data(), vreinterpretq_f32_u32(b2));
+    vst1q_f32(dst[3].data(), vreinterpretq_f32_u32(b3));
+    return vmaxvq_u32(vorrq_u32(vorrq_u32(d0, d1), vorrq_u32(d2, d3))) != 0U;
 }
 #elif defined(__SSE2__)
 inline __m128i DecodePackedFloat24Sse2(uint32_t w0, uint32_t w1,
@@ -1145,6 +1236,50 @@ void Sm3dlNativePicaFrontend::WriteVertexFloatUniformWords(
             const size_t fullVectors = (total - offset) / 3U;
             if (!mirrorNow &&
                 index + fullVectors <= Sm3dlPicaShaderState::FloatUniformCount) {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+                static_assert(Sm3dlPicaFloatUniformTable::PageElements == 4U &&
+                              Sm3dlPicaFloatUniformTable::PageShift == 2U);
+                size_t vec = 0U;
+                while (vec < fullVectors && (index & 3U) != 0U) {
+                    const uint32_t pageBit = uint32_t{1U} << (index >> 2U);
+                    if ((dirtyVtx & pageBit) != 0U) {
+                        DecodeAndStorePackedFloat24PtrUnconditional(
+                            data + offset, mVertexFloatUniforms[index]);
+                    } else if (DecodeAndStorePackedFloat24Ptr(
+                                   data + offset, mVertexFloatUniforms[index])) {
+                        dirtyVtx |= pageBit;
+                    }
+                    ++vec;
+                    offset += 3U;
+                    ++index;
+                }
+                while (vec + 4U <= fullVectors) {
+                    const uint32_t pageBit = uint32_t{1U} << (index >> 2U);
+                    if ((dirtyVtx & pageBit) != 0U) {
+                        DecodeAndStorePackedFloat24x4Unconditional(
+                            data + offset, &mVertexFloatUniforms[index]);
+                    } else if (DecodeAndStorePackedFloat24x4(
+                                   data + offset, &mVertexFloatUniforms[index])) {
+                        dirtyVtx |= pageBit;
+                    }
+                    vec += 4U;
+                    offset += 12U;
+                    index += 4U;
+                }
+                while (vec < fullVectors) {
+                    const uint32_t pageBit = uint32_t{1U} << (index >> 2U);
+                    if ((dirtyVtx & pageBit) != 0U) {
+                        DecodeAndStorePackedFloat24PtrUnconditional(
+                            data + offset, mVertexFloatUniforms[index]);
+                    } else if (DecodeAndStorePackedFloat24Ptr(
+                                   data + offset, mVertexFloatUniforms[index])) {
+                        dirtyVtx |= pageBit;
+                    }
+                    ++vec;
+                    offset += 3U;
+                    ++index;
+                }
+#else
                 for (size_t vec = 0; vec < fullVectors; ++vec, offset += 3U) {
                     const uint32_t pageBit =
                         uint32_t{1U}
@@ -1161,6 +1296,7 @@ void Sm3dlNativePicaFrontend::WriteVertexFloatUniformWords(
                     }
                     ++index;
                 }
+#endif
             } else {
                 for (; offset + 3U <= total; offset += 3U) {
                     storeDecoded(DecodePackedFloat24Words(
@@ -1275,9 +1411,15 @@ bool Sm3dlNativePicaFrontend::ApplyDefaultAttributeCommand(
         static_cast<uint32_t>(regDiff != 0U)
         << (kPicaDefaultAttributeIndex >> Sm3dlPicaRegisterFile::PageShift);
     if (value < 15U) {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        if (DecodeAndStorePackedFloat24Ptr(extraWords.data(), mDefaultAttributes[value])) {
+            mDefaultAttributesDirty = true;
+        }
+#else
         if (DecodeAndStorePackedFloat24(w0, w1, w2, mDefaultAttributes[value])) {
             mDefaultAttributesDirty = true;
         }
+#endif
     }
     return true;
 }
