@@ -69,6 +69,68 @@ NativeA32HostResult NativeA32CtrHostServices::HandleNdmRequest(
     return {NativeA32HostAction::Wait};
 }
 
+// err:f ThrowFatalError: the title gave up and asks ErrDisp for the fatal error
+// screen; the console stops the title there. The host stops the run with the report
+// (ERRF_FatalErrInfo) decoded, so a log says why a title stopped: the result code and
+// its fields, the PC, and the message or the exception registers.
+NativeA32HostResult NativeA32CtrHostServices::HandleErrfRequest(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
+    static_cast<void>(state);
+    std::array<uint32_t, 33> w{};
+    bool readable = true;
+    for (size_t i = 0; i < w.size() && readable; ++i) {
+        readable = memory.Read32(commandBuffer + static_cast<uint32_t>(i * 4U), &w[i]);
+    }
+    if (event.Detail != kErrfThrowFatalErrorRequest || !readable) {
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Wait};
+    }
+    static constexpr std::array<const char*, 6> kTypes{
+        "generic", "memory-corrupt", "card-removed", "exception", "failure", "logged"};
+    const uint32_t type = w[1] & 0xFFU;
+    const uint32_t result = w[2];
+    char text[256];
+    std::snprintf(text, sizeof(text),
+                  "type=%s result=0x%08X (level %u summary %u module %u description %u) "
+                  "pc=0x%08X process=%u title=%016llX",
+                  type < kTypes.size() ? kTypes[type] : "unknown", result, result >> 27U,
+                  (result >> 21U) & 0x3FU, (result >> 10U) & 0xFFU, result & 0x3FFU, w[3], w[4],
+                  static_cast<unsigned long long>(w[5] | (static_cast<uint64_t>(w[6]) << 32U)));
+    std::string report = text;
+    if (type == 3U) {
+        // ERRF_ExceptionInfo (type, FSR, FAR, FPEXC, FPINST, FPINST2), then r0-r12, SP, LR, PC, CPSR.
+        static constexpr std::array<const char*, 4> kExceptions{
+            "prefetch-abort", "data-abort", "undefined", "vfp"};
+        const uint32_t kind = w[9] & 0xFFU;
+        std::snprintf(text, sizeof(text), " exception=%s fsr=0x%08X far=0x%08X",
+                      kind < kExceptions.size() ? kExceptions[kind] : "unknown", w[10], w[11]);
+        report += text;
+        for (size_t i = 0; i < 17U; ++i) {
+            static constexpr std::array<const char*, 17> kNames{
+                "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11",
+                "r12", "sp", "lr", "pc", "cpsr"};
+            std::snprintf(text, sizeof(text), " %s=0x%08X", kNames[i], w[15U + i]);
+            report += text;
+        }
+    } else if (type == 4U) {
+        // A failure message of up to 0x60 bytes.
+        std::string message;
+        for (size_t i = 0; i < 0x60U; ++i) {
+            const char c = static_cast<char>((w[9U + i / 4U] >> ((i % 4U) * 8U)) & 0xFFU);
+            if (c == '\0') break;
+            message += (c >= 0x20 && c < 0x7F) ? c : '?';
+        }
+        report += " message=\"" + message + "\"";
+    }
+    std::fprintf(stderr, "SM3DL_GUEST_FATAL %s\n", report.c_str());
+    event.Name += ":ThrowFatalError";
+    event.Detail = result;
+    event.Handled = true;
+    mSvcEvents.push_back(std::move(event));
+    return {NativeA32HostAction::Fault, std::nullopt, result, "title fatal error (err:f) " + report};
+}
+
 // SendSyncRequest on a client session of cfg:u.
 NativeA32HostResult NativeA32CtrHostServices::HandleCfgRequest(
     sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,

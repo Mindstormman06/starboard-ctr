@@ -285,6 +285,8 @@ constexpr std::array<uint16_t, 15> kDspHleAudioStructAddresses{
 constexpr uint32_t kCopyHandleDescriptor = 0x00000000U;
 constexpr uint32_t kTwoCopyHandlesDescriptor = 0x04000000U;
 constexpr uint32_t kMoveHandleDescriptor = 0x10U;
+// err:f ThrowFatalError: header + the 0x80-byte ERRF_FatalErrInfo.
+constexpr uint32_t kErrfThrowFatalErrorRequest = 0x00010800U;
 constexpr uint32_t kCallingPidDescriptor = 0x20U;
 constexpr uint32_t kCfgGetConfigRequest = 0x00010082U;
 constexpr uint32_t kCfgGetConfigResponse = 0x00010042U;

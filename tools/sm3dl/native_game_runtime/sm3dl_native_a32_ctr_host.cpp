@@ -1190,12 +1190,13 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         const auto portName = ReadGuestCString(memory, state.r[1], 11);
         event.Name = portName.has_value() ? "ConnectToPort:" + *portName
                                           : "ConnectToPort";
-        if (!portName.has_value() || *portName != "srv:") {
+        // err:f: where a title reports a fatal error (HandleErrfRequest).
+        if (!portName.has_value() || (*portName != "srv:" && *portName != "err:f")) {
             mSvcEvents.push_back(std::move(event));
             return {NativeA32HostAction::Wait};
         }
         state.r[0] = kResultSuccess;
-        state.r[1] = CreateHandle("client_session:srv:");
+        state.r[1] = CreateHandle("client_session:" + *portName);
         event.Handled = true;
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Resume};
@@ -1217,6 +1218,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         if (!headerReadable) {
             return FailFsRequest(state, memory, state.thread_pointer + 0x80U,
                                  sessionType, event, kInvalidBufferDescriptor, "unreadable-header");
+        }
+        if (*sessionType == "client_session:err:f") {
+            return HandleErrfRequest(state, memory, commandBuffer, std::move(event));
         }
         if (*sessionType == "client_session:ndm:u") {
             return HandleNdmRequest(state, memory, context, sessionType,

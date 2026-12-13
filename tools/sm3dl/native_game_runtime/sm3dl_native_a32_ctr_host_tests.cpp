@@ -1836,6 +1836,67 @@ void TestGuestStateDump() {
 // lê o "icon" do ExeFS (SMDH, 0x36C0 bytes) para a caixa do StreetPass. O host
 // respondia 0xE0E046BE (unsupported-archive-path) e o jogo parava em err:f.
 // Comportamento conferido no Azahar (file_sys/archive_selfncch.cpp).
+// err:f: a title's fatal error report stops the run with the report decoded (A Link
+// Between Worlds stopped at ConnectToPort("err:f") with no cause in the log).
+void TestErrfFatalErrorIsReported() {
+    NativeA32CtrHostConfig config = MakeConfig();
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    constexpr std::array<uint8_t, 6> portName{'e', 'r', 'r', ':', 'f', 0};
+    Require(memory.WriteBytes(0x0FF00100, portName), "cannot write the err:f port name");
+    guest.State(0).r[1] = 0x0FF00100;
+    Require(guest.Svc(0, 0x2D) == NativeA32HostAction::Resume && guest.State(0).r[0] == 0U,
+            "ConnectToPort(err:f) failed");
+    const uint32_t errf = guest.State(0).r[1];
+    const auto send = [&](std::array<uint32_t, 33> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(0x1FF82080U + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write the err:f request");
+        }
+        guest.State(0).r[0] = errf;
+        NativeA32HostContext context{process, 0U};
+        return host.HandleSvc(0x32, guest.State(0), memory, context);
+    };
+    std::array<uint32_t, 33> failure{0x00010800U, 4U, 0xD8C047F4U, 0x003C9A40U, 0x21U,
+                                     0x000EC400U, 0x00040000U};
+    const char message[] = "fs open failed";
+    for (size_t i = 0; i < sizeof(message); ++i) {
+        failure[9U + i / 4U] |= static_cast<uint32_t>(static_cast<uint8_t>(message[i])) << ((i % 4U) * 8U);
+    }
+    const auto stop = send(failure);
+    Require(stop.Action == NativeA32HostAction::Fault && stop.Detail == 0xD8C047F4U &&
+                stop.Error.find("type=failure result=0xD8C047F4 (level 27 summary 6 module 17 description 1012)") !=
+                    std::string::npos &&
+                stop.Error.find("pc=0x003C9A40") != std::string::npos &&
+                stop.Error.find("title=00040000000EC400") != std::string::npos &&
+                stop.Error.find("message=\"fs open failed\"") != std::string::npos,
+            "err:f failure report: " + stop.Error);
+    std::array<uint32_t, 33> exception{0x00010800U, 3U, 0xF8A01FFFU, 0x00123456U};
+    exception[9] = 1U;          // data abort
+    exception[10] = 0x00000805U;
+    exception[11] = 0xDEADBEEFU;
+    exception[29] = 0x00100ABCU;  // lr
+    exception[31] = 0x60000030U;  // cpsr: Thumb
+    const auto abort = send(exception);
+    Require(abort.Action == NativeA32HostAction::Fault &&
+                abort.Error.find("type=exception") != std::string::npos &&
+                abort.Error.find("exception=data-abort fsr=0x00000805 far=0xDEADBEEF") != std::string::npos &&
+                abort.Error.find("lr=0x00100ABC") != std::string::npos &&
+                abort.Error.find("cpsr=0x60000030") != std::string::npos,
+            "err:f exception report: " + abort.Error);
+    // Any other err:f command is an unserved request, as before.
+    std::array<uint32_t, 33> other{0x00020000U};
+    const auto unserved = send(other);
+    Require(unserved.Action != NativeA32HostAction::Resume &&
+                unserved.Error.find("SendSyncRequest:err:f") != std::string::npos &&
+                unserved.Error.find("ThrowFatalError") == std::string::npos,
+            "an unknown err:f command was served: " + unserved.Error);
+}
+
 void TestSelfNcchArchive() {
     const auto directory = std::filesystem::temp_directory_path() /
                            "sm3dl_native_a32_ctr_host_test_selfncch";
@@ -2053,6 +2114,7 @@ void TestCfgAzaharDefaultBlocks() {
 int main() {
     TestCfgAzaharDefaultBlocks();
     TestSelfNcchArchive();
+    TestErrfFatalErrorIsReported();
     TestGuestStateDump();
     TestRvctLibraryNatives();
     TestWindowProfileGatesSm3dlHooks();

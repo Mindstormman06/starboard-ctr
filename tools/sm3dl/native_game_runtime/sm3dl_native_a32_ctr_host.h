@@ -559,6 +559,9 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     HandleControlMemory(sm3dl::recomp::a32::GuestState& state,
                         NativeA32Memory& memory, NativeA32CtrSvcEvent event);
     // SendSyncRequest, one method per service (sm3dl_native_a32_ctr_host_*.cpp).
+    NativeA32HostResult HandleErrfRequest(sm3dl::recomp::a32::GuestState& state,
+                                          NativeA32Memory& memory, uint32_t commandBuffer,
+                                          NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleNdmRequest(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
