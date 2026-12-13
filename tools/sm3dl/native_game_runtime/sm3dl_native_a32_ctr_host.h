@@ -741,6 +741,10 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     uint32_t mFsPriority = 0xFFFFFFFFU; // fs:USER Set/GetPriority (Azahar: -1)
     uint32_t mGspPriorityWithRights = 0;
     std::array<GspScreenState, 2> mGspScreens{};
+    // The GPU registers the game wrote with WriteHWRegs(WithMask), by offset
+    // from 0x1EB00000. ReadHWRegs answers 0 for the others, as Azahar's
+    // register array does for registers nothing wrote.
+    std::map<uint32_t, uint32_t> mGspHardwareRegisters;
     bool mLcdForceBlack = true;
     uint32_t mAptApplicationId = 0;
     bool mAptWakeupPending = false;

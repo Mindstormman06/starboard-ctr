@@ -723,6 +723,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                kGspWriteHwRegsWithMaskResponse) &&
                 memory.Write32(commandBuffer + 4U, kResultSuccess)) {
                 state.r[0] = kResultSuccess;
+                for (size_t index = 0; index < values.size(); ++index) {
+                    uint32_t& value = mGspHardwareRegisters[baseOffset + static_cast<uint32_t>(index * 4U)];
+                    value = (value & ~masks[index]) | (values[index] & masks[index]);
+                }
                 std::ostringstream detail;
                 detail << ":WriteHWRegsWithMask:base=0x" << std::hex
                        << baseOffset << ":size=0x" << size;
@@ -734,6 +738,58 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
             }
             if (!picaError.empty()) {
                 event.Name += ":WriteHWRegsWithMask:" + picaError;
+            }
+        }
+    }
+    // ReadHWRegs, as Azahar: at most 0x80 bytes of the registers the game
+    // wrote (0 for the others) into the thread's static buffer 0. Tomodachi
+    // Life polls 0x400058 at boot. The host does not change register values
+    // itself (Azahar clears the memory fill and display transfer trigger bits
+    // when they finish); games start those with GX commands.
+    if (event.Detail == kGspReadHwRegsRequest) {
+        uint32_t baseOffset = 0;
+        uint32_t requested = 0;
+        uint32_t staticDescriptor = 0;
+        uint32_t staticAddress = 0;
+        const uint32_t staticBufferTable = state.thread_pointer + 0x180U;
+        if (memory.Read32(commandBuffer + 4U, &baseOffset) &&
+            memory.Read32(commandBuffer + 8U, &requested) &&
+            memory.Read32(staticBufferTable, &staticDescriptor) &&
+            memory.Read32(staticBufferTable + 4U, &staticAddress)) {
+            const uint32_t size = std::min(requested, 0x80U);
+            uint32_t result = kResultSuccess;
+            if ((baseOffset & 3U) != 0U || baseOffset >= 0x420000U) {
+                result = kGspResultRegsOutOfRangeOrMisaligned;
+            } else if ((size & 3U) != 0U) {
+                result = kGspResultRegsMisaligned;
+            }
+            bool written = true;
+            if (result == kResultSuccess) {
+                written = (staticDescriptor & 0xFU) == 2U && ((staticDescriptor >> 10U) & 0xFU) == 0U &&
+                          (staticDescriptor >> 14U) >= size;
+                for (uint32_t offset = 0; written && offset < size; offset += 4U) {
+                    const auto found = mGspHardwareRegisters.find(baseOffset + offset);
+                    written = memory.Write32(staticAddress + offset,
+                                             found == mGspHardwareRegisters.end() ? 0U : found->second);
+                }
+                written = written && memory.Write32(commandBuffer, kGspReadHwRegsResponse) &&
+                          memory.Write32(commandBuffer + 4U, kResultSuccess) &&
+                          memory.Write32(commandBuffer + 8U, (size << 14U) | 2U) &&
+                          memory.Write32(commandBuffer + 12U, staticAddress);
+            } else {
+                written = memory.Write32(commandBuffer, kGspReadHwRegsErrorResponse) &&
+                          memory.Write32(commandBuffer + 4U, result);
+            }
+            if (written) {
+                state.r[0] = kResultSuccess;
+                std::ostringstream detail;
+                detail << ":ReadHWRegs:base=0x" << std::hex << baseOffset << ":size=0x" << size;
+                if (result != kResultSuccess) detail << ":result=0x" << result;
+                event.Name += detail.str();
+                event.Detail = size;
+                event.Handled = true;
+                mSvcEvents.push_back(std::move(event));
+                return {NativeA32HostAction::Resume};
             }
         }
     }
@@ -769,6 +825,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                kGspWriteHwRegsResponse) &&
                 memory.Write32(commandBuffer + 4U, kResultSuccess)) {
                 state.r[0] = kResultSuccess;
+                for (size_t index = 0; index < values.size(); ++index) {
+                    mGspHardwareRegisters[baseOffset + static_cast<uint32_t>(index * 4U)] = values[index];
+                }
                 std::ostringstream detail;
                 detail << ":WriteHWRegs:base=0x" << std::hex
                        << baseOffset << ":size=0x" << size;

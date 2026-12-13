@@ -324,6 +324,12 @@ constexpr uint32_t kGspWriteHwRegsRequest = 0x00010082U;
 constexpr uint32_t kGspWriteHwRegsResponse = 0x00010040U;
 constexpr uint32_t kGspWriteHwRegsWithMaskRequest = 0x00020084U;
 constexpr uint32_t kGspWriteHwRegsWithMaskResponse = 0x00020040U;
+constexpr uint32_t kGspReadHwRegsRequest = 0x00040080U;
+constexpr uint32_t kGspReadHwRegsResponse = 0x00040042U;
+constexpr uint32_t kGspReadHwRegsErrorResponse = 0x00040040U;
+// Azahar's gsp_gpu.cpp: ResultRegsOutOfRangeOrMisaligned, ResultRegsMisaligned.
+constexpr uint32_t kGspResultRegsOutOfRangeOrMisaligned = 0xE0E02A01U;
+constexpr uint32_t kGspResultRegsMisaligned = 0xE0E02BF2U;
 constexpr uint32_t kGspSetBufferSwapRequest = 0x00050200U;
 constexpr uint32_t kGspSetBufferSwapResponse = 0x00050040U;
 constexpr uint32_t kGspTriggerCommandQueueRequest = 0x000C0000U;

@@ -1459,6 +1459,71 @@ void TestNamedCacheAndDaemonCommands() {
     Require(guest.Svc(0, 0x32) != NativeA32HostAction::Resume, "dsp FlushDataCache of unmapped memory resumed");
 }
 
+// gsp::Gpu ReadHWRegs, as Azahar: the registers the game wrote with
+// WriteHWRegs and WriteHWRegsWithMask, 0 for the others, into static buffer 0.
+void TestGspReadHardwareRegisters() {
+    Sm3dlNativePicaFrontend picaFrontend;
+    NativeA32CtrHostConfig config = MakeConfig();
+    config.PicaFrontend = &picaFrontend;
+    NativeA32CtrHostServices host(std::move(config));
+    const sm3dl::recomp::a32::Registry registry{};
+    NativeA32Process process(registry, host);
+    MakeGuestThreads(process);
+    GuestThreads guest{host, process};
+    auto& memory = process.Memory();
+    const uint32_t srv = OpenSrv(guest);
+    uint32_t gsp = 0;
+    Require(GetServiceHandle(guest, srv, "gsp::Gpu", &gsp) == NativeA32HostAction::Resume && gsp != 0,
+            "gsp::Gpu was not opened");
+    constexpr uint32_t values = 0x0FF00400U, masks = 0x0FF00440U, output = 0x0FF00500U;
+    const auto call = [&](std::vector<uint32_t> words) {
+        for (size_t i = 0; i < words.size(); ++i) {
+            Require(memory.Write32(0x1FF82080U + static_cast<uint32_t>(i * 4U), words[i]),
+                    "cannot write a gsp::Gpu command");
+        }
+        guest.State(0).r[0] = gsp;
+        Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "a gsp::Gpu request did not resume");
+        std::array<uint32_t, 4> reply{};
+        for (size_t i = 0; i < reply.size(); ++i) {
+            Require(memory.Read32(0x1FF82080U + static_cast<uint32_t>(i * 4U), &reply[i]),
+                    "cannot read the gsp::Gpu reply");
+        }
+        return reply;
+    };
+    Require(memory.Write32(values, 0x11111111U) && memory.Write32(values + 4U, 0x22222222U) &&
+                call({0x00010082U, 0x400050U, 8U, (8U << 14U) | 2U, values})[1] == 0U,
+            "WriteHWRegs failed");
+    Require(memory.Write32(values, 0xABCD0000U) && memory.Write32(masks, 0xFFFF0000U) &&
+                call({0x00020084U, 0x400054U, 4U, (4U << 14U) | 2U, values, (4U << 14U) | (1U << 10U) | 2U,
+                      masks})[1] == 0U,
+            "WriteHWRegsWithMask failed");
+    // Each read fills static buffer 0 (0x80 bytes at output) over 0xAA bytes.
+    const auto read = [&](uint32_t base, uint32_t size) {
+        Require(memory.WriteBytes(output, std::vector<uint8_t>(0x90U, 0xAAU)) &&
+                    memory.Write32(0x1FF82180U, (0x80U << 14U) | 2U) && memory.Write32(0x1FF82184U, output),
+                "cannot set static buffer 0");
+        return call({0x00040080U, base, size});
+    };
+    const auto word = [&](uint32_t offset) {
+        uint32_t value = 0;
+        Require(memory.Read32(output + offset, &value), "cannot read static buffer 0");
+        return value;
+    };
+    Require(read(0x400050U, 0xCU) == std::array<uint32_t, 4>{0x00040042U, 0U, (0xCU << 14U) | 2U, output} &&
+                word(0) == 0x11111111U && word(4) == 0xABCD2222U && word(8) == 0U && word(0xC) == 0xAAAAAAAAU,
+            "ReadHWRegs did not return the written registers and 0 for 0x400058");
+    Require(read(0x400000U, 0x100U)[2] == ((0x80U << 14U) | 2U) && word(0x50) == 0x11111111U &&
+                word(0x7C) == 0U && word(0x80) == 0xAAAAAAAAU,
+            "ReadHWRegs did not stop at 0x80 bytes");
+    const auto error = [&](uint32_t base, uint32_t size) {
+        const auto reply = read(base, size);
+        return reply[0] == 0x00040040U && word(0) == 0xAAAAAAAAU ? reply[1] : 0U;
+    };
+    Require(error(0x400052U, 4U) == 0xE0E02A01U && error(0x420000U, 4U) == 0xE0E02A01U &&
+                error(0x400050U, 6U) == 0xE0E02BF2U,
+            "ReadHWRegs did not reject a misaligned or out-of-range request as Azahar");
+}
+
 void TestGspLibraryAppletCommands() {
     NativeA32CtrHostServices host(MakeConfig());
     const sm3dl::recomp::a32::Registry registry{};
@@ -3352,6 +3417,7 @@ int main() {
     TestGspFrameBoundaryProvider();
     TestHostReportsGspFrameBoundaries();
     TestGspLibraryAppletCommands();
+    TestGspReadHardwareRegisters();
     TestNamedCacheAndDaemonCommands();
     TestQueryMemory();
     TestControlMemoryMapAndFree();
