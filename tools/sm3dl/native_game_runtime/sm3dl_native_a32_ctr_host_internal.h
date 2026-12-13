@@ -167,6 +167,13 @@ constexpr uint32_t kAptSetAppCpuTimeLimitRequest = 0x004F0080U;
 constexpr uint32_t kAptGetAppCpuTimeLimitRequest = 0x00500040U;
 constexpr uint32_t kAptGetAppCpuTimeLimitResponse = 0x00500080U;
 constexpr uint32_t kAptSetScreenCapturePostPermissionRequest = 0x00550040U;
+// CheckNew3DSApp and CheckNew3DS (Azahar apt.cpp, a u32 0 or 1).
+constexpr uint32_t kAptCheckNew3dsAppRequest = 0x01010000U;
+constexpr uint32_t kAptCheckNew3dsAppResponse = 0x01010080U;
+constexpr uint32_t kAptCheckNew3dsRequest = 0x01020000U;
+constexpr uint32_t kAptCheckNew3dsResponse = 0x01020080U;
+// APPMEMTYPE in the shared config page: 6 and 7 are New 3DS memory types.
+constexpr uint32_t kConfigAppMemTypeAddress = 0x1FF80030U;
 constexpr uint32_t kAptGetScreenCapturePostPermissionRequest = 0x00560000U;
 constexpr uint32_t kAptGetScreenCapturePostPermissionResponse = 0x00560080U;
 constexpr uint32_t kAptWrapRequest = 0x00460104U;
