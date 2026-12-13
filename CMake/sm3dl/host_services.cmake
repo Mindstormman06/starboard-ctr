@@ -66,6 +66,7 @@ target_include_directories(sm3dl_native_a32_ctr_host PRIVATE
 )
 target_link_libraries(sm3dl_native_a32_ctr_host PUBLIC
     nlohmann_json::nlohmann_json
+    sm3dl_sha256
     three_ds_recomp_input
     sm3dl_native_a32_process
     sm3dl_native_pica_frontend
@@ -121,6 +122,7 @@ target_include_directories(sm3dl_native_a32_ctr_service_host PRIVATE
     tools/sm3dl/third_party/azahar_audio)
 target_link_libraries(sm3dl_native_a32_ctr_service_host PUBLIC
     nlohmann_json::nlohmann_json
+    sm3dl_sha256
     three_ds_recomp_input
     sm3dl_native_a32_process
     sm3dl_native_pica_transfer)

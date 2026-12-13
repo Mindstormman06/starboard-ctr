@@ -10,6 +10,19 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
 endif()
 
+add_library(sm3dl_sha256 STATIC
+    src/sha256.cpp
+)
+target_include_directories(sm3dl_sha256
+    PUBLIC include
+)
+target_compile_features(sm3dl_sha256 PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(sm3dl_sha256 PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(sm3dl_sha256 PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
 add_library(sm3dl_module STATIC
     src/audio_service_adapter.cpp
     src/audio_service_client.cpp
@@ -26,10 +39,10 @@ add_library(sm3dl_module STATIC
     src/rooted_filesystem_backend.cpp
     src/runtime_session.cpp
     src/service_registry.cpp
-    src/sha256.cpp
     src/tam_metadata.cpp
     src/tam_reader.cpp
 )
+target_link_libraries(sm3dl_module PUBLIC sm3dl_sha256)
 target_include_directories(sm3dl_module
     PUBLIC include
     PRIVATE src

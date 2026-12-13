@@ -4412,6 +4412,55 @@ int main() {
                 memory.Read32(0x14000500, &stereoCameraFirstValue) &&
                 stereoCameraFirstValue == 0x42780000,
             "CFG stereo camera calibration was not exposed structurally");
+    // GetTransferableId: Azahar's SHA-256 of the default console ID (8 zero
+    // bytes) and the salt's low 20 bits; the bits above them are ignored.
+    Require(memory.Write32(0x1FF82080, 0x00030040) &&
+                memory.Write32(0x1FF82084, 0xFFF008C4),
+            "cannot write CFG:GetTransferableId request");
+    state.r[0] = cfgSession;
+    uint32_t transferableResult = 1;
+    uint32_t transferableLow = 0;
+    uint32_t transferableHigh = 0;
+    Require(host.HandleSvc(0x32, state, memory, context).Action ==
+                    NativeA32HostAction::Resume &&
+                memory.Read32(0x1FF82080, &response) &&
+                response == 0x000300C0 &&
+                memory.Read32(0x1FF82084, &transferableResult) && transferableResult == 0 &&
+                memory.Read32(0x1FF82088, &transferableLow) &&
+                memory.Read32(0x1FF8208C, &transferableHigh) &&
+                transferableLow == 0x50E1DCCDU &&
+                transferableHigh == 0xF276BE9CU,
+            "CFG:GetTransferableId is not Azahar's hash of the console ID and salt");
+    Require(memory.Write32(0x1FF82080, 0x00010082) &&
+                memory.Write32(0x1FF82084, 8) &&
+                memory.Write32(0x1FF82088, 0x00090001) &&
+                memory.Write32(0x1FF8208C, 0x8C) &&
+                memory.Write32(0x1FF82090, 0x14000500) &&
+                memory.Write32(0x14000500, 0xFFFFFFFFU) &&
+                memory.Write32(0x14000504, 0xFFFFFFFFU),
+            "cannot write CFG console ID request");
+    state.r[0] = cfgSession;
+    uint32_t consoleIdLow = 1;
+    uint32_t consoleIdHigh = 1;
+    Require(host.HandleSvc(0x32, state, memory, context).Action ==
+                    NativeA32HostAction::Resume &&
+                memory.Read32(0x1FF82080, &response) && response == 0x00010042 &&
+                memory.Read32(0x14000500, &consoleIdLow) && consoleIdLow == 0 &&
+                memory.Read32(0x14000504, &consoleIdHigh) && consoleIdHigh == 0,
+            "CFG console ID block is not the one GetTransferableId hashes");
+    // IsCoppacsSupported: only the USA region (1) has COPPACS; the test
+    // configuration is Europe (2).
+    Require(memory.Write32(0x1FF82080, 0x00040000) &&
+                memory.Write32(0x1FF82088, 0xFFFFFFFFU),
+            "cannot write CFG:IsCoppacsSupported request");
+    state.r[0] = cfgSession;
+    uint32_t coppacs = 1;
+    Require(host.HandleSvc(0x32, state, memory, context).Action ==
+                    NativeA32HostAction::Resume &&
+                memory.Read32(0x1FF82080, &response) &&
+                response == 0x00040080 &&
+                memory.Read32(0x1FF82088, &coppacs) && coppacs == 0,
+            "CFG:IsCoppacsSupported is not false outside the USA region");
 
     Require(memory.Write32(0x1FF82080, 0x00050100) &&
                 memory.Write32(0x1FF82084, 0x3A646968) &&

@@ -1,6 +1,7 @@
 // CTR host services: the ndm:u, frd:u, ptm:u, cfg:u, y2r:u and APT:U sessions.
 #include "sm3dl_native_a32_ctr_host_internal.h"
 #include "sm3dl_native_a32_ctr_system_archives.h"
+#include "sm3dl/sha256.h"
 
 namespace Sm3dlNativeGame {
 
@@ -29,6 +30,9 @@ std::optional<std::vector<uint8_t>> AzaharDefaultConfigBlock(uint32_t blockId, u
     case 0x00030001U: value.assign(8U, 0U); break;     // UserTimeOffset
     // Username: UTF-16 name[10], u32 zero, u32 ng_word. Azahar puts its own
     // name; a neutral one here.
+    case 0x00090000U: value.assign(8U, 0U); break;     // ConsoleUniqueID1
+    case 0x00090001U: value.assign(8U, 0U); break;     // ConsoleUniqueID2 (GetTransferableId hashes it)
+    case 0x00090002U: value.assign(4U, 0U); break;     // ConsoleUniqueID3 (random number)
     case 0x000A0000U:
         value.assign(0x1CU, 0U);
         for (size_t index = 0; index < kDefaultConsoleUsername.size() && index < 10U; ++index) {
@@ -375,6 +379,54 @@ NativeA32HostResult NativeA32CtrHostServices::HandleCfgRequest(
                 mSvcEvents.push_back(std::move(event));
                 return {NativeA32HostAction::Resume};
             }
+        }
+    }
+    if (event.Detail == kCfgGetTransferableIdRequest) {
+        // Azahar: SHA-256 of ConsoleUniqueID2 (8 bytes, 0 in its default
+        // configuration; Azahar draws a random one when it formats the
+        // configuration, the host keeps the default so runs repeat) followed
+        // by the low 20 bits of the salt; the reply is the last 8 bytes.
+        uint32_t salt = 0;
+        if (memory.Read32(commandBuffer + 4U, &salt)) {
+            salt &= 0x000FFFFFU;
+            std::array<uint8_t, 12> input{};
+            for (size_t i = 0; i < 4U; ++i)
+                input[8U + i] = static_cast<uint8_t>(salt >> (8U * i));
+            const auto hash = sm3dl::module::detail::Sha256(input);
+            auto word = [&hash](size_t offset) {
+                return static_cast<uint32_t>(hash[offset]) |
+                       (static_cast<uint32_t>(hash[offset + 1U]) << 8U) |
+                       (static_cast<uint32_t>(hash[offset + 2U]) << 16U) |
+                       (static_cast<uint32_t>(hash[offset + 3U]) << 24U);
+            };
+            if (memory.Write32(commandBuffer, kCfgGetTransferableIdResponse) &&
+                memory.Write32(commandBuffer + 4U, kResultSuccess) &&
+                memory.Write32(commandBuffer + 8U, word(24U)) &&
+                memory.Write32(commandBuffer + 12U, word(28U))) {
+                state.r[0] = kResultSuccess;
+                std::ostringstream detail;
+                detail << ":GetTransferableId:salt=0x" << std::hex << salt;
+                event.Name += detail.str();
+                event.Detail = salt;
+                event.Handled = true;
+                mSvcEvents.push_back(std::move(event));
+                return {NativeA32HostAction::Resume};
+            }
+        }
+    }
+    // Azahar: COPPACS (the Canada and USA parental controls) is supported
+    // only when the system region is USA (1).
+    if (event.Detail == kCfgIsCoppacsSupportedRequest) {
+        const uint32_t supported = mConfig.SystemRegion == 1U ? 1U : 0U;
+        if (memory.Write32(commandBuffer, kCfgIsCoppacsSupportedResponse) &&
+            memory.Write32(commandBuffer + 4U, kResultSuccess) &&
+            memory.Write32(commandBuffer + 8U, supported)) {
+            state.r[0] = kResultSuccess;
+            event.Name += ":IsCoppacsSupported:" + std::to_string(supported);
+            event.Detail = supported;
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
         }
     }
     if (event.Detail == kCfgGetRegionRequest &&

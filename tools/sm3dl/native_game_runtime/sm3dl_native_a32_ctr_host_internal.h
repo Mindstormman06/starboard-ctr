@@ -387,6 +387,10 @@ constexpr uint32_t kCfgLanguageBlockId = 0x000A0002U;
 constexpr uint32_t kCfgStereoCameraSettingsBlockId = 0x00050005U;
 constexpr uint32_t kCfgGetRegionRequest = 0x00020000U;
 constexpr uint32_t kCfgGetRegionResponse = 0x00020080U;
+constexpr uint32_t kCfgGetTransferableIdRequest = 0x00030040U;
+constexpr uint32_t kCfgGetTransferableIdResponse = 0x000300C0U;
+constexpr uint32_t kCfgIsCoppacsSupportedRequest = 0x00040000U;
+constexpr uint32_t kCfgIsCoppacsSupportedResponse = 0x00040080U;
 // frd:u / frd:a (Azahar service/frd): the console is never logged in to the
 // friend server and has no friends; the user is the console user name with
 // Azahar's standard Mii.
