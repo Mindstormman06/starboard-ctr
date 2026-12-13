@@ -923,6 +923,31 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             mSvcEvents.push_back(std::move(event));
             return {NativeA32HostAction::Wait};
         }
+        const auto dormant = std::find_if(
+            mDormantMappings.begin(), mDormantMappings.end(), [&](const DormantMapping& mapping) {
+                return mapping.Address == address && mapping.Size == memoryBlock->Object->FileSize;
+            });
+        if (dormant != mDormantMappings.end()) {
+            // The same block keeps its bytes; another block starts from zero
+            // (and its initial image), as a fresh mapping would.
+            if (dormant->Object.lock() != memoryBlock->Object) {
+                std::vector<uint8_t> bytes(static_cast<size_t>(memoryBlock->Object->FileSize), 0U);
+                std::copy(initialBytes.begin(), initialBytes.end(), bytes.begin());
+                if (!memory.WriteBytes(address, bytes)) {
+                    event.Name += ":dormant-unwritable";
+                    mSvcEvents.push_back(std::move(event));
+                    return {NativeA32HostAction::Wait};
+                }
+            }
+            mDormantMappings.erase(dormant);
+            memoryBlock->Object->MappedAddress = address;
+            state.r[0] = kResultSuccess;
+            event.Name += ":reused";
+            event.Detail = address;
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
         std::string mapError;
         if (!memory.MapRegion(
                 {memoryBlock->Object->Type,
@@ -944,13 +969,28 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
         return {NativeA32HostAction::Resume};
     }
     case 0x20: {
-        // UnmapMemoryBlock: por enquanto só o bloco vazio do applet de
-        // biblioteca (o Azahar faz UnmapRange de tamanho 0 = sucesso). A
-        // memória do host não desmapeia regiões; bloco com conteúdo segue
-        // como falha nomeada.
+        // UnmapMemoryBlock: a shared block mapped at this address leaves its
+        // region dormant (guest memory does not drop regions; MapMemoryBlock
+        // reuses it); the empty library-applet capture block was never mapped
+        // (Azahar unmaps a range of size 0 with success). Anything else is a
+        // named failure.
         event.Name = "UnmapMemoryBlock";
         const HandleRecord* memoryBlock = LookupHandle(state.r[0]);
         event.Detail = state.r[1];
+        const bool mappedHere = memoryBlock != nullptr &&
+                                memoryBlock->Object->Type.starts_with("shared_memory:") &&
+                                memoryBlock->Object->Type != "shared_memory:application" &&
+                                memoryBlock->Object->MappedAddress == state.r[1];
+        if (mappedHere) {
+            mDormantMappings.push_back(
+                {state.r[1], memoryBlock->Object->FileSize, memoryBlock->Object});
+            memoryBlock->Object->MappedAddress.reset();
+            state.r[0] = kResultSuccess;
+            event.Name += ":dormant";
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
         if (memoryBlock == nullptr ||
             memoryBlock->Object->Type != "shared_memory:applet_capture" ||
             memoryBlock->Object->FileSize != 0) {

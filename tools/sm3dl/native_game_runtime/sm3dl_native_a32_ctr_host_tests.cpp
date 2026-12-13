@@ -1634,6 +1634,39 @@ void TestAptLibraryAppletMiiSelector() {
                 word(1) == 0xC8A0CFEFU,
             "ReceiveParameter did not consume the Response");
 
+    // A Link Between Worlds unmaps the capture block and maps a new one at the
+    // same address for the next launch. The region stays dormant and is reused:
+    // the same block keeps its bytes, another block starts from zero.
+    const auto unmap = [&](uint32_t block) {
+        state.r[0] = block;
+        state.r[1] = 0x1A000000U;
+        return guest.Svc(0, 0x20) == NativeA32HostAction::Resume && state.r[0] == 0U;
+    };
+    const auto map = [&](uint32_t block) {
+        state.r[0] = block;
+        state.r[1] = 0x1A000000U;
+        state.r[2] = 3U;
+        state.r[3] = 3U;
+        return guest.Svc(0, 0x1F) == NativeA32HostAction::Resume && state.r[0] == 0U;
+    };
+    uint32_t captured = 0;
+    Require(memory.Write32(0x1A000000U, 0x12345678U) && unmap(captureBlock),
+            "UnmapMemoryBlock of the mapped capture block failed");
+    Require(map(captureBlock) && memory.Read32(0x1A000000U, &captured) && captured == 0x12345678U,
+            "mapping the same capture block again lost its bytes");
+    Require(unmap(captureBlock) && !unmap(captureBlock),
+            "unmapping a capture block that is not mapped succeeded");
+    Require(memory.WriteBytes(input, capture) &&
+                call({0x000C0104U, 0x300U, 0x402U, 2U, 0x20U, 0U, 0U, (0x20U << 14U) | 2U, input}) ==
+                    NativeA32HostAction::Resume &&
+                call({0x000D0080U, 0x300U, 0x1000U}) == NativeA32HostAction::Resume && word(1) == 0U &&
+                word(6) != 0U && word(6) != captureBlock,
+            "a second Request did not give a new capture block");
+    const uint32_t secondBlock = word(6);
+    Require(map(secondBlock) && memory.Read32(0x1A000000U, &captured) && captured == 0U,
+            "a new capture block mapped on the dormant region kept the old bytes");
+    Require(unmap(secondBlock), "UnmapMemoryBlock of the second capture block failed");
+
     // O SM3DL pede sem captura: size 0 e formatos 0xFFFFFFFF (bytes reais do
     // jogo). O Azahar cria o bloco de tamanho 0 e responde do mesmo jeito.
     std::vector<uint8_t> noCapture(0x20, 0);

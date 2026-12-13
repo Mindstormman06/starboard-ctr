@@ -644,6 +644,16 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     // Chamadas por "serviço:comando" das sessões stub (resumo do log).
     std::map<std::string, uint64_t> mStubServiceCallCounts;
     std::vector<ArchiveRecord> mArchives;
+    // UnmapMemoryBlock of a mapped shared block: guest memory cannot drop a
+    // region (translated code may hold pointers into it), so the region stays
+    // and is reused when a block is mapped again at the same address and size,
+    // as A Link Between Worlds does with the keyboard applet's capture block.
+    struct DormantMapping {
+        uint32_t Address = 0;
+        uint64_t Size = 0;
+        std::weak_ptr<KernelObject> Object;
+    };
+    std::vector<DormantMapping> mDormantMappings;
     // Diário do save no backend de pasta (sm3dl_native_a32_ctr_save_safety.h):
     // escrita atômica, backups e recuperação. Uma vez por execução; o restore
     // de savestate repassa o mesmo objeto.
