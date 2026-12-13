@@ -1320,8 +1320,21 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
         const auto source =
             mMemory.View(resource.PhysicalAddress, *byteCount);
         if (!source.has_value()) {
-            SetError(error, "PICA texture is outside mapped guest memory");
-            return false;
+            // Texels outside mapped guest memory read as Azahar's null
+            // surface too: the unit is drawn as disabled instead of failing
+            // the command list, which left the GX queue stopped (Tomodachi
+            // Life drew nothing after its boot screen).
+            if (!mUnmappedTextureLogged) {
+                mUnmappedTextureLogged = true;
+                std::fprintf(stderr,
+                             "SM3DL_PICA_TEXTURE_UNMAPPED unit=%zu address=0x%08X bytes=%zu width=%u height=%u "
+                             "format=%u (drawn as disabled; logged once)\n",
+                             textureIndex, texture.PhysicalAddress, static_cast<size_t>(*byteCount),
+                             unsigned{texture.Width}, unsigned{texture.Height}, unsigned{texture.Format});
+            }
+            ++mInvalidTexturesDisabled;
+            submission.State.Textures[textureIndex].Enabled = false;
+            continue;
         }
         const bool cacheMetadataAvailable = cachedNode != nullptr;
         const bool versionHit = cacheMetadataAvailable && sourceWriteGeneration.has_value() &&

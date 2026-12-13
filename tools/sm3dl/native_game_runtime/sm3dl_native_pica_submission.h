@@ -1065,6 +1065,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     uint64_t mNextCompletionId = 1;
     uint64_t mInvalidTexturesDisabled = 0;
     bool mInvalidTextureLogged = false;
+    bool mUnmappedTextureLogged = false;
     struct ScaledUniformPageCache {
         uint64_t SlabId = 0;
         size_t Page = 0;

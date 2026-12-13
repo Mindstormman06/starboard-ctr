@@ -437,6 +437,22 @@ int main() {
                     emptyQueue.InvalidTexturesDisabled() == 1U,
                 "a texture without texels is drawn as a disabled unit");
     }
+    // So is a texture whose texels lie outside mapped guest memory.
+    {
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView unmappedMemory(
+            memory, {{0x20000000U, 0x14000000U, 0x2000U}});
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue unmappedQueue(
+            std::move(unmappedMemory), true);
+        auto unmappedPacket = packet;
+        unmappedPacket.Registers[0x085] = 0x20100000U >> 3U;
+        Require(unmappedQueue.SubmitDrawPacket(unmappedPacket, &error), error);
+        const auto& unmappedDraw = unmappedQueue.PendingDraws().front();
+        Require(!unmappedDraw.State.Textures[0].Enabled && unmappedDraw.Resources.size() == 2U &&
+                    unmappedDraw.Resources.back().Kind !=
+                        Sm3dlNativeGame::Sm3dlPicaResourceKind::Texture &&
+                    unmappedQueue.InvalidTexturesDisabled() == 1U,
+                "a texture outside mapped guest memory is drawn as a disabled unit");
+    }
 
     const auto hashBytes = [](std::span<const uint8_t> bytes) {
         uint64_t hash = 1469598103934665603ULL;
