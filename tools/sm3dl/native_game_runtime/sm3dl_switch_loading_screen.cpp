@@ -133,9 +133,10 @@ constexpr std::array<std::array<uint8_t, 8>, 95> kFont8x8 = {{
     {0x76, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, // '~'
 }};
 
-constexpr std::array<LoadingStageInfo, 24> kLoadingStages = {{
+constexpr std::array<LoadingStageInfo, 25> kLoadingStages = {{
     {"startup", "Starting up", 0.04F},
     {"loading_title_plugin", "Loading game code", 0.06F},
+    {"preparing_shaders", "Preparing shaders", 0.07F},
     {"reading_game_files", "Reading the game files", 0.08F},
     {"manifest_loaded", "Loading the game image", 0.18F},
     {"process_image_mounted", "Initialising host services", 0.28F},

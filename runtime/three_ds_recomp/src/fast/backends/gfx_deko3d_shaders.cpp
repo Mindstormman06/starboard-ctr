@@ -132,6 +132,37 @@ bool ShaderCompilerOnConsole() noexcept {
 #endif
 }
 
+const char* ShaderCompilerIdentity() noexcept {
+#if defined(SM3DL_HAVE_UAM) && defined(SM3DL_UAM_IDENTITY)
+    return SM3DL_UAM_IDENTITY;
+#else
+    return "";
+#endif
+}
+
+bool CompileGlslStageToDksh(ShaderStage stage, std::string_view glsl, std::vector<uint8_t>& outDksh) {
+#if defined(SM3DL_HAVE_UAM)
+    outDksh.clear();
+    if (glsl.empty()) return false;
+    const std::string nulTerminated(glsl);
+    void* dksh = nullptr;
+    size_t size = 0;
+    const int ok = uam_compile_dksh(stage == ShaderStage::Vertex ? 0 : 4, nulTerminated.c_str(), &dksh, &size);
+    if (ok == 0 || dksh == nullptr || size == 0U) {
+        if (dksh != nullptr) uam_free(dksh);
+        return false;
+    }
+    outDksh.assign(static_cast<const uint8_t*>(dksh), static_cast<const uint8_t*>(dksh) + size);
+    uam_free(dksh);
+    return true;
+#else
+    (void)stage;
+    (void)glsl;
+    outDksh.clear();
+    return false;
+#endif
+}
+
 bool ShaderStore::Init(Device& device) {
     mCode = device.MakeBlock(kCodeBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached |
                                              DkMemBlockFlags_Code,

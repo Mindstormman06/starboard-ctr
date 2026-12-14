@@ -6,6 +6,8 @@
 #include <fstream>
 #include <unistd.h>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <iostream>
 #include <iterator>
@@ -42,6 +44,8 @@
 #include <sys/stat.h>
 #include <switch.h>
 #include "sm3dl_exception_selftest.h"
+#include "sm3dl_switch_clocks.h"
+#include "sm3dl_switch_shader_precompile.h"
 #include "sm3dl_whole_aot_gcov.h"
 #if defined(SM3DL_ENABLE_SWITCH_UPDATER)
 #include "sm3dl_native_settings_menu_runtime.h"
@@ -52,6 +56,57 @@ void PlaceSwitchMainThread(); // sm3dl_switch_threads.cpp
 namespace {
 
 #if defined(__SWITCH__)
+struct ScopedStderrFlushThread {
+    std::mutex Mutex;
+    std::condition_variable Wake;
+    bool Stop = false;
+    std::thread Thread;
+
+    void Start() {
+        if (Thread.joinable()) return;
+        Thread = std::thread([this] {
+            std::unique_lock<std::mutex> lock(Mutex);
+            while (!Wake.wait_for(lock, std::chrono::seconds(1), [this] { return Stop; })) {
+                lock.unlock();
+                std::fflush(stderr);
+                lock.lock();
+            }
+        });
+    }
+
+    ~ScopedStderrFlushThread() {
+        {
+            const std::lock_guard<std::mutex> lock(Mutex);
+            Stop = true;
+        }
+        Wake.notify_one();
+        if (Thread.joinable()) {
+            Thread.join();
+        }
+        std::fflush(stderr);
+    }
+};
+
+struct ScopedSwitchApm {
+    bool Active = false;
+    ~ScopedSwitchApm() {
+        if (Active) {
+            apmExit();
+            Active = false;
+        }
+    }
+};
+
+struct ScopedSwitchExitTeardown {
+    ~ScopedSwitchExitTeardown() {
+        Sm3dlNativeGame::StopSwitchLoadingScreenFramebuffer();
+        Sm3dlNativeGame::ShutdownSwitchClockReader();
+#if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+        Sm3dlNativeGame::UnloadTitlePlugin();
+#endif
+    }
+};
+
 void WriteSwitchBootStatus(const char* status, const std::string& detail = {}) {
     const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
     std::ofstream stream(titleId.SwitchPath("boot-status.txt"), std::ios::trunc);
@@ -190,6 +245,9 @@ int main(int argc, char** argv) {
 #endif
     Fast::Deko3d::SetSwitchRootDir(StarboardCtr::GetTitleHooks().Identity.SwitchRootDir);
 #if defined(__SWITCH__)
+    ScopedStderrFlushThread stderrFlushThread;
+    ScopedSwitchApm apmGuard;
+    ScopedSwitchExitTeardown switchExitTeardown;
     const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
     const bool switchInteractiveLaunch =
         argc <= 1 && !std::ifstream(titleId.SwitchConfigPath("extra_args.txt")).good();
@@ -259,15 +317,9 @@ int main(int argc, char** argv) {
                     }
                     std::setvbuf(stderr, nullptr, _IOLBF, 4096);
                     // Complete lines flush and sync on '\n'; also flush any
-                    // partial line without a trailing newline once a second.
-                    // The thread is never joined or detached (devkitA64 has no
-                    // pthread_detach), so its handle is leaked on purpose.
-                    new std::thread([] {
-                        for (;;) {
-                            std::this_thread::sleep_for(std::chrono::seconds(1));
-                            std::fflush(stderr);
-                        }
-                    });
+                    // partial line without a trailing newline once a second,
+                    // stopping cleanly before nx-hbloader teardown.
+                    stderrFlushThread.Start();
                 } else {
                     close(logFd);
                 }
@@ -331,6 +383,7 @@ int main(int argc, char** argv) {
             if (raise) {
                 Result result = apmInitialize();
                 if (R_SUCCEEDED(result)) {
+                    apmGuard.Active = true;
                     result = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, 0x92220007U);
                 }
                 std::fprintf(stderr, "SM3DL_APM_PERF handheld profile 0x92220007 result=0x%x\n",
@@ -489,6 +542,20 @@ int main(int argc, char** argv) {
         }
 #endif
 #if defined(__SWITCH__)
+        {
+            const std::filesystem::path gameDir =
+                launch.A32ProcessManifestPath.empty()
+                    ? std::filesystem::path(titleId.SwitchPath("game"))
+                    : launch.A32ProcessManifestPath.parent_path();
+            const std::filesystem::path romfsPath = gameDir / "romfs.bin";
+            const std::filesystem::path codeBinPath = gameDir / "code.bin";
+            if (!Sm3dlNativeGame::RunSwitchShaderPrecompileIfNeeded(
+                    std::filesystem::path(std::string(titleId.SwitchRootDir)),
+                    romfsPath, codeBinPath)) {
+                WriteSwitchBootStatus("cancelled", "closed during shader setup");
+                return 0;
+            }
+        }
         WriteSwitchBootStatus("launching");
 #endif
         ConfigurePicaAotShaders(launch);

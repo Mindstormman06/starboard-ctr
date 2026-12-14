@@ -34,6 +34,17 @@ enum class ShaderStage : uint32_t {
 // in gfx_deko3d_shaders.cpp. A shader mode without its pack still draws then.
 bool ShaderCompilerOnConsole() noexcept;
 
+// Pinned UAM compiler identity (16 hex chars) on Switch builds with
+// SM3DL_HAVE_UAM, or "" otherwise.
+[[nodiscard]] const char* ShaderCompilerIdentity() noexcept;
+
+// Compiles one GLSL 4.3 shader stage to a DKSH binary via the linked Switch
+// UAM compiler. NOT reentrant: callers must serialize invocations and run on a
+// thread with at least a 4 MiB stack. Returns false if UAM is unavailable or
+// compilation fails.
+[[nodiscard]] bool CompileGlslStageToDksh(ShaderStage stage, std::string_view glsl,
+                                          std::vector<uint8_t>& outDksh);
+
 // FNV-1a 64 over the stage byte and the text (the pack tool computes the same).
 inline uint64_t ShaderTextKey(ShaderStage stage, std::string_view text) {
     uint64_t hash = 1469598103934665603ULL;

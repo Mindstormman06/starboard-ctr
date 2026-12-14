@@ -186,6 +186,23 @@ target_link_libraries(sm3dl_switch_updater_tests PRIVATE
 )
 sm3dl_target_defaults(sm3dl_switch_updater_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
+# Switch static shader precompiler (IVFC/NARC/CGFX + code.bin + DVLB extractor,
+# DKP1 pack writer, resumable partial checkpoint log, and stamp verification).
+add_executable(sm3dl_switch_shader_precompile_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_shader_precompile.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_switch_shader_precompile_tests.cpp
+    runtime/three_ds_recomp/src/fast/renderer3ds/pica_gl_shader_dialect.cpp
+)
+target_include_directories(sm3dl_switch_shader_precompile_tests PRIVATE
+    tools/sm3dl/native_game_runtime
+    runtime/three_ds_recomp/include
+)
+target_link_libraries(sm3dl_switch_shader_precompile_tests PRIVATE
+    sm3dl_native_pica_frontend
+    sm3dl_switch_loading_screen
+)
+sm3dl_target_defaults(sm3dl_switch_shader_precompile_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
 if(ANDROID)
     add_library(sm3dl_native_game SHARED EXCLUDE_FROM_ALL)
 else()
@@ -556,6 +573,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp
         # Display vsync clock (config/pacer_vsync, config/frame_spikes).
         tools/sm3dl/native_game_runtime/sm3dl_switch_vsync_clock.cpp
+        # First-boot static shader precompiler (romfs.bin + code.bin -> DKP1 pack).
+        tools/sm3dl/native_game_runtime/sm3dl_switch_shader_precompile.cpp
         # Guard pages for one malloc size range (config/guard_alloc) and the
         # libnx exception handler that reports faults to logs/hang.txt.
         tools/sm3dl/native_game_runtime/sm3dl_switch_guard_alloc.cpp)

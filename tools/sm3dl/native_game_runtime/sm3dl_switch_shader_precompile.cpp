@@ -1,0 +1,1428 @@
+#include "sm3dl_switch_shader_precompile.h"
+
+#include "fast/backends/gfx_deko3d_shader_cache_stamp.h"
+#include "fast/renderer3ds/pica_gl_shader_dialect.h"
+#include "pica_dvlb_extract.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_shader_gen.h"
+#include "sm3dl_switch_loading_screen.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sstream>
+#include <unordered_map>
+#include <unordered_set>
+
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
+
+namespace Sm3dlNativeGame {
+namespace {
+
+constexpr std::array<uint32_t, 6> kStageBases = {0x0C0U, 0x0C8U, 0x0D0U, 0x0D8U, 0x0F0U, 0x0F8U};
+constexpr uint32_t kCmdlMaterialsOffset = 0xBCU;
+constexpr uint32_t kMtobFlagsOffset = 0x18U;
+constexpr uint32_t kMtobTexCoordOffset = 0x1CU;
+constexpr uint32_t kMtobMappersOffset = 0x274U;
+constexpr uint32_t kMtobProctexOffset = 0x280U;
+constexpr uint32_t kMtobFragShaderOffset = 0x288U;
+constexpr uint32_t kFsStagesOffset = 0x2CU;
+constexpr uint32_t kFsStageSize = 0x1CU;
+constexpr uint32_t kFsTailOffset = 0xD4U;
+
+constexpr uint32_t kPartialLogMagic = 0x50334D53U; // "SM3P"
+constexpr uint32_t kPartialLogVersion = 1U;
+
+using RegMap = std::vector<std::pair<uint32_t, uint32_t>>;
+
+inline uint16_t ReadLe16(std::span<const uint8_t> d, size_t at) noexcept {
+    uint16_t v = 0U;
+    std::memcpy(&v, d.data() + at, sizeof(v));
+    return v;
+}
+
+inline uint32_t ReadLe32(std::span<const uint8_t> d, size_t at) noexcept {
+    uint32_t v = 0U;
+    std::memcpy(&v, d.data() + at, sizeof(v));
+    return v;
+}
+
+inline int32_t ReadLeS32(std::span<const uint8_t> d, size_t at) noexcept {
+    int32_t v = 0;
+    std::memcpy(&v, d.data() + at, sizeof(v));
+    return v;
+}
+
+inline uint64_t ReadLe64(std::span<const uint8_t> d, size_t at) noexcept {
+    uint64_t v = 0U;
+    std::memcpy(&v, d.data() + at, sizeof(v));
+    return v;
+}
+
+inline bool CheckRange(size_t total, size_t offset, size_t count) noexcept {
+    return offset <= total && count <= total - offset;
+}
+
+inline size_t ReadRelPtr(std::span<const uint8_t> d, size_t at) noexcept {
+    if (!CheckRange(d.size(), at, 4U)) return 0U;
+    const int32_t rel = ReadLeS32(d, at);
+    if (rel == 0) return 0U;
+    const int64_t target = static_cast<int64_t>(at) + static_cast<int64_t>(rel);
+    if (target <= 0 || static_cast<uint64_t>(target) >= d.size()) return 0U;
+    return static_cast<size_t>(target);
+}
+
+std::string ReadCStringPtr(std::span<const uint8_t> d, size_t at) {
+    const size_t p = ReadRelPtr(d, at);
+    if (p == 0U || p >= d.size()) return {};
+    size_t end = p;
+    while (end < d.size() && d[end] != 0U && (end - p) < 256U) {
+        ++end;
+    }
+    return std::string(reinterpret_cast<const char*>(d.data() + p), end - p);
+}
+
+struct DictEntry {
+    std::string Name;
+    size_t DataOffset = 0U;
+};
+
+bool ParseCgfxDict(std::span<const uint8_t> d, size_t at, std::vector<DictEntry>& out) {
+    out.clear();
+    if (!CheckRange(d.size(), at, 12U) || std::memcmp(d.data() + at, "DICT", 4U) != 0) {
+        return false;
+    }
+    const uint32_t n = ReadLe32(d, at + 8U);
+    if (n > 0x10000U) return false;
+    const size_t tableEnd = at + 0x0CU + static_cast<size_t>(n + 1U) * 0x10U;
+    if (tableEnd > d.size()) return false;
+    out.reserve(n);
+    for (uint32_t i = 1U; i <= n; ++i) {
+        const size_t node = at + 0x0CU + static_cast<size_t>(i) * 0x10U;
+        DictEntry entry;
+        entry.Name = ReadCStringPtr(d, node + 8U);
+        entry.DataOffset = ReadRelPtr(d, node + 0x0CU);
+        out.push_back(std::move(entry));
+    }
+    return true;
+}
+
+using LutAbsMap = std::map<std::pair<std::string, std::string>, bool>;
+
+LutAbsMap ParseCgfxLutsAbs(std::span<const uint8_t> d) {
+    LutAbsMap out;
+    if (d.size() < 0x14U || std::memcmp(d.data(), "CGFX", 4U) != 0) return out;
+    const size_t dataOff = ReadLe16(d, 6U);
+    if (!CheckRange(d.size(), dataOff, 32U) || std::memcmp(d.data() + dataOff, "DATA", 4U) != 0) {
+        return out;
+    }
+    if (ReadLe32(d, dataOff + 24U) == 0U) return out;
+    const size_t dictOff = ReadRelPtr(d, dataOff + 28U);
+    if (dictOff == 0U) return out;
+    std::vector<DictEntry> tables;
+    if (!ParseCgfxDict(d, dictOff, tables)) return out;
+    std::vector<DictEntry> curves;
+    for (const auto& table : tables) {
+        if (table.DataOffset == 0U || !CheckRange(d.size(), table.DataOffset, 0x20U)) continue;
+        const size_t sub = ReadRelPtr(d, table.DataOffset + 0x1CU);
+        if (sub == 0U || !ParseCgfxDict(d, sub, curves)) continue;
+        for (const auto& curve : curves) {
+            if (curve.DataOffset == 0U || !CheckRange(d.size(), curve.DataOffset, 12U)) continue;
+            const bool isAbs = (ReadLe32(d, curve.DataOffset + 8U) & 1U) != 0U;
+            out.emplace(std::make_pair(table.Name, curve.Name), isAbs);
+        }
+    }
+    return out;
+}
+
+void SetReg(RegMap& regs, uint32_t reg, uint32_t val) {
+    for (auto& kv : regs) {
+        if (kv.first == reg) {
+            kv.second = val;
+            return;
+        }
+    }
+    regs.emplace_back(reg, val);
+}
+
+void SortRegs(RegMap& regs) {
+    std::sort(regs.begin(), regs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+}
+
+uint64_t HashRegMap(const RegMap& regs) noexcept {
+    uint64_t h = 1469598103934665603ULL;
+    auto mix = [&](uint32_t v) {
+        for (unsigned shift = 0U; shift < 32U; shift += 8U) {
+            h ^= (v >> shift) & 0xFFU;
+            h *= 1099511628211ULL;
+        }
+    };
+    for (const auto& [reg, val] : regs) {
+        mix(reg);
+        mix(val);
+    }
+    return h;
+}
+
+RegMap MakeBlankTev(uint32_t texMask) {
+    RegMap regs;
+    regs.reserve(32U);
+    regs.emplace_back(0x080U, texMask);
+    regs.emplace_back(0x0E0U, 0U);
+    for (uint32_t base : kStageBases) {
+        regs.emplace_back(base + 0U, 0x0FFF0FFFU);
+        regs.emplace_back(base + 1U, 0U);
+        regs.emplace_back(base + 2U, 0U);
+        regs.emplace_back(base + 4U, 0U);
+    }
+    return regs;
+}
+
+bool ExtractCgfxMaterial(std::span<const uint8_t> d, size_t mtob, const LutAbsMap& lutAbs,
+                         RegMap& outRegs, bool& outIsLit) {
+    outRegs.clear();
+    outIsLit = false;
+    if (!CheckRange(d.size(), mtob, kMtobFragShaderOffset + 4U) ||
+        std::memcmp(d.data() + mtob + 4U, "MTOB", 4U) != 0) {
+        return false;
+    }
+    const uint32_t flags = ReadLe32(d, mtob + kMtobFlagsOffset);
+    const size_t fs = ReadRelPtr(d, mtob + kMtobFragShaderOffset);
+    if (fs == 0U || !CheckRange(d.size(), fs, kFsTailOffset + 0x20U)) {
+        return false;
+    }
+    outRegs.reserve(36U);
+    for (size_t stage = 0U; stage < kStageBases.size(); ++stage) {
+        const uint32_t base = kStageBases[stage];
+        const size_t at = fs + kFsStagesOffset + stage * kFsStageSize;
+        if (!CheckRange(d.size(), at, 28U)) return false;
+        const uint32_t source = ReadLe32(d, at + 4U);
+        const uint32_t header = ReadLe32(d, at + 8U);
+        const uint32_t operand = ReadLe32(d, at + 12U);
+        const uint32_t combine = ReadLe32(d, at + 16U);
+        const uint32_t scale = ReadLe32(d, at + 24U);
+        if (header != (0x804F0000U | base)) return false;
+        outRegs.emplace_back(base + 0U, source);
+        outRegs.emplace_back(base + 1U, operand);
+        outRegs.emplace_back(base + 2U, combine);
+        outRegs.emplace_back(base + 4U, scale);
+    }
+    const uint32_t h0 = ReadLe32(d, fs + kFsTailOffset + 4U);
+    const uint32_t h1 = ReadLe32(d, fs + kFsTailOffset + 12U);
+    const uint32_t h2 = ReadLe32(d, fs + kFsTailOffset + 20U);
+    const uint32_t h3 = ReadLe32(d, fs + kFsTailOffset + 28U);
+    if (h0 != 0x000F0104U || h1 != 0x000F00FDU || h2 != 0x000200E0U || h3 != 0x000201C3U) {
+        return false;
+    }
+    const uint32_t alpha = ReadLe32(d, fs + kFsTailOffset + 0U);
+    const uint32_t buffer = ReadLe32(d, fs + kFsTailOffset + 16U);
+    const uint32_t tail6 = ReadLe32(d, fs + kFsTailOffset + 24U);
+    outRegs.emplace_back(0x0E0U, buffer & 0xFF00U);
+
+    uint32_t texture = 0U;
+    for (uint32_t unit = 0U; unit < 3U; ++unit) {
+        if (ReadLe32(d, mtob + kMtobMappersOffset + unit * 4U) != 0U) {
+            texture |= (1U << unit);
+        }
+    }
+    uint32_t tcConfig = ReadLe32(d, mtob + kMtobTexCoordOffset);
+    if (tcConfig > 5U) tcConfig = 0U;
+    static constexpr std::array<std::pair<bool, uint32_t>, 6> kTexCoordConfig = {{
+        {false, 0U}, {true, 0U}, {true, 1U}, {true, 2U}, {false, 1U}, {false, 2U},
+    }};
+    const auto [tex2Coord1, procCoord] = kTexCoordConfig[tcConfig];
+    if (tex2Coord1 && (texture & 4U) != 0U) {
+        texture |= (1U << 13U);
+    }
+    if (ReadLe32(d, mtob + kMtobProctexOffset) != 0U) {
+        texture |= (1U << 10U) | (procCoord << 8U);
+    }
+    outRegs.emplace_back(0x080U, texture);
+    if ((alpha & 1U) != 0U) {
+        outRegs.emplace_back(0x104U, alpha & 0xFF71U);
+    }
+
+    outIsLit = (flags & 1U) != 0U;
+    if (outIsLit) {
+        const uint32_t fsFl = ReadLe32(d, fs + 0x10U);
+        const uint32_t envCfg = ReadLe32(d, fs + 0x14U);
+        const uint32_t fresnel = ReadLe32(d, fs + 0x18U);
+        const uint32_t bumpTex = ReadLe32(d, fs + 0x1CU);
+        const uint32_t bumpMode = ReadLe32(d, fs + 0x20U);
+        const uint32_t recalc = ReadLe32(d, fs + 0x24U);
+        const uint32_t notRecalc = (bumpMode != 0U && recalc == 0U) ? 1U : 0U;
+        outRegs.emplace_back(0x08FU, 1U);
+        outRegs.emplace_back(0x1C2U, 0U);
+        outRegs.emplace_back(0x1C3U, ((fresnel & 3U) << 2U) | ((envCfg & 0xFU) << 4U) |
+                                         ((bumpTex & 3U) << 22U) | ((bumpMode & 3U) << 28U) |
+                                         (notRecalc << 30U) | (tail6 & 0xFF00U));
+        outRegs.emplace_back(0x149U, 1U | (((fsFl >> 3U) & 1U) << 2U) | (((fsFl >> 4U) & 1U) << 3U));
+
+        uint32_t config1 = 0xFF00FFFFU;
+        uint32_t regAbs = 0U;
+        uint32_t regInp = 0U;
+        uint32_t regScl = 0U;
+        const size_t lutP = ReadRelPtr(d, fs + 0x28U);
+        static constexpr std::array<std::pair<uint32_t, uint32_t>, 6> kLutSlots = {{
+            {6U, 20U}, {5U, 21U}, {4U, 22U}, {0U, 16U}, {1U, 17U}, {3U, 19U},
+        }};
+        for (size_t slotIdx = 0U; slotIdx < kLutSlots.size(); ++slotIdx) {
+            const auto [picaSlot, disableBit] = kLutSlots[slotIdx];
+            const bool slotAllowed = (slotIdx == 3U)   ? ((fsFl & 2U) != 0U)
+                                     : (slotIdx == 5U) ? (fresnel != 0U)
+                                                       : ((fsFl & 4U) != 0U);
+            const size_t sp = (lutP != 0U && slotAllowed) ? ReadRelPtr(d, lutP + slotIdx * 4U) : 0U;
+            if (sp == 0U || !CheckRange(d.size(), sp, 0x18U)) {
+                config1 |= (1U << disableBit);
+                continue;
+            }
+            const uint32_t inp = ReadLe32(d, sp + 0U);
+            const uint32_t scl = ReadLe32(d, sp + 4U);
+            const std::string tname = ReadCStringPtr(d, sp + 0x10U);
+            const std::string cname = ReadCStringPtr(d, sp + 0x14U);
+            const auto found = lutAbs.find({tname, cname});
+            const bool isAbs = found != lutAbs.end() && found->second;
+            const uint32_t shift = picaSlot * 4U;
+            regInp |= (inp & 7U) << shift;
+            regScl |= (scl & 7U) << shift;
+            if (!isAbs) {
+                regAbs |= (1U << (shift + 1U));
+            }
+        }
+        outRegs.emplace_back(0x1C4U, config1);
+        outRegs.emplace_back(0x1D0U, regAbs);
+        outRegs.emplace_back(0x1D1U, regInp);
+        outRegs.emplace_back(0x1D2U, regScl);
+    }
+    SortRegs(outRegs);
+    return true;
+}
+
+bool ContainsAscii4(std::span<const uint8_t> data, const char tag[4]) noexcept {
+    if (data.size() < 4U) return false;
+    const uint8_t first = static_cast<uint8_t>(tag[0]);
+    for (size_t i = 0U; i + 4U <= data.size(); ++i) {
+        if (data[i] == first && std::memcmp(data.data() + i, tag, 4U) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ParseNarcBlobs(std::span<const uint8_t> data, std::vector<std::span<const uint8_t>>& outBlobs) {
+    outBlobs.clear();
+    if (data.size() < 0x10U || std::memcmp(data.data(), "NARC", 4U) != 0) return false;
+    const size_t btafOff = ReadLe16(data, 0x0CU);
+    if (!CheckRange(data.size(), btafOff, 12U) || std::memcmp(data.data() + btafOff, "BTAF", 4U) != 0) {
+        return false;
+    }
+    const uint32_t btafSize = ReadLe32(data, btafOff + 4U);
+    const uint16_t fileCount = ReadLe16(data, btafOff + 8U);
+    if (btafSize < 12U || !CheckRange(data.size(), btafOff, btafSize)) return false;
+    if (12U + static_cast<size_t>(fileCount) * 8U > btafSize) return false;
+
+    const size_t btnfOff = btafOff + btafSize;
+    if (!CheckRange(data.size(), btnfOff, 8U) || std::memcmp(data.data() + btnfOff, "BTNF", 4U) != 0) {
+        return false;
+    }
+    const uint32_t btnfSize = ReadLe32(data, btnfOff + 4U);
+    if (btnfSize < 8U || !CheckRange(data.size(), btnfOff, btnfSize)) return false;
+
+    const size_t gmifOff = btnfOff + btnfSize;
+    if (!CheckRange(data.size(), gmifOff, 8U) || std::memcmp(data.data() + gmifOff, "GMIF", 4U) != 0) {
+        return false;
+    }
+    const size_t dataBase = gmifOff + 8U;
+    outBlobs.reserve(fileCount);
+    for (uint16_t i = 0U; i < fileCount; ++i) {
+        const uint32_t start = ReadLe32(data, btafOff + 12U + static_cast<size_t>(i) * 8U);
+        const uint32_t end = ReadLe32(data, btafOff + 16U + static_cast<size_t>(i) * 8U);
+        if (end < start || !CheckRange(data.size(), dataBase + start, end - start)) continue;
+        outBlobs.push_back(data.subspan(dataBase + start, end - start));
+    }
+    return true;
+}
+
+bool EndsWithAsciiInsensitiveUtf16Le(std::span<const uint8_t> nameBytes,
+                                     std::string_view suffix) noexcept {
+    const size_t suffixBytes = suffix.size() * 2U;
+    if (nameBytes.size() < suffixBytes || (nameBytes.size() & 1U) != 0U) return false;
+    const size_t base = nameBytes.size() - suffixBytes;
+    for (size_t i = 0U; i < suffix.size(); ++i) {
+        uint16_t ch = ReadLe16(nameBytes, base + i * 2U);
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<uint16_t>(ch + ('a' - 'A'));
+        if (ch != static_cast<uint16_t>(static_cast<unsigned char>(suffix[i]))) return false;
+    }
+    return true;
+}
+
+bool HasPrecompileExtUtf16Le(std::span<const uint8_t> nameBytes) noexcept {
+    return EndsWithAsciiInsensitiveUtf16Le(nameBytes, ".szs") ||
+           EndsWithAsciiInsensitiveUtf16Le(nameBytes, ".bsm") ||
+           EndsWithAsciiInsensitiveUtf16Le(nameBytes, ".shbin") ||
+           EndsWithAsciiInsensitiveUtf16Le(nameBytes, ".bcsdr") ||
+           EndsWithAsciiInsensitiveUtf16Le(nameBytes, ".bcres") ||
+           EndsWithAsciiInsensitiveUtf16Le(nameBytes, ".bcmdl");
+}
+
+bool HasPrecompileExtPath(const std::filesystem::path& path) {
+    std::string ext = path.extension().string();
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+    }
+    return ext == ".szs" || ext == ".bsm" || ext == ".shbin" ||
+           ext == ".bcsdr" || ext == ".bcres" || ext == ".bcmdl";
+}
+
+struct RomfsSzsExtent {
+    uint64_t FileOffset = 0U;
+    uint64_t Size = 0U;
+};
+
+bool CollectIvfcSzsExtents(std::ifstream& img, std::vector<RomfsSzsExtent>& outExtents) {
+    outExtents.clear();
+    std::array<uint8_t, 0x60> head{};
+    img.seekg(0);
+    if (!img.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()))) {
+        return false;
+    }
+    if (std::memcmp(head.data(), "IVFC", 4U) != 0) return false;
+    const uint32_t mhs = ReadLe32(head, 0x08U);
+    const uint32_t bb = ReadLe32(head, 0x4CU);
+    if (bb >= 31U) return false;
+    const uint64_t blockMask = (uint64_t{1} << bb) - 1U;
+    const uint64_t l3 = (0x60ULL + mhs + blockMask) & ~blockMask;
+
+    std::array<uint8_t, 40> l3Header{};
+    img.seekg(static_cast<std::streamoff>(l3));
+    if (!img.read(reinterpret_cast<char*>(l3Header.data()), static_cast<std::streamsize>(l3Header.size()))) {
+        return false;
+    }
+    const uint32_t dmo = ReadLe32(l3Header, 12U);
+    const uint32_t dml = ReadLe32(l3Header, 16U);
+    const uint32_t fmo = ReadLe32(l3Header, 28U);
+    const uint32_t fml = ReadLe32(l3Header, 32U);
+    const uint32_t fdo = ReadLe32(l3Header, 36U);
+    if (dml > (32U << 20) || fml > (32U << 20)) return false;
+
+    std::vector<uint8_t> dirmeta(dml);
+    img.seekg(static_cast<std::streamoff>(l3 + dmo));
+    if (!img.read(reinterpret_cast<char*>(dirmeta.data()), static_cast<std::streamsize>(dirmeta.size()))) {
+        return false;
+    }
+    std::vector<uint8_t> filemeta(fml);
+    img.seekg(static_cast<std::streamoff>(l3 + fmo));
+    if (!img.read(reinterpret_cast<char*>(filemeta.data()), static_cast<std::streamsize>(filemeta.size()))) {
+        return false;
+    }
+
+    std::vector<uint32_t> dirStack;
+    dirStack.push_back(0U);
+    size_t visitedDirs = 0U;
+    while (!dirStack.empty() && visitedDirs < 65536U) {
+        const uint32_t doff = dirStack.back();
+        dirStack.pop_back();
+        ++visitedDirs;
+        if (!CheckRange(dirmeta.size(), doff, 24U)) continue;
+        const uint32_t child = ReadLe32(dirmeta, doff + 8U);
+        const uint32_t firstFile = ReadLe32(dirmeta, doff + 12U);
+
+        uint32_t f = firstFile;
+        size_t visitedFiles = 0U;
+        while (f != 0xFFFFFFFFU && visitedFiles < 65536U) {
+            ++visitedFiles;
+            if (!CheckRange(filemeta.size(), f, 32U)) break;
+            const uint32_t fsib = ReadLe32(filemeta, f + 4U);
+            const uint64_t dofs = ReadLe64(filemeta, f + 8U);
+            const uint64_t fsize = ReadLe64(filemeta, f + 16U);
+            const uint32_t fnl = ReadLe32(filemeta, f + 28U);
+            if (CheckRange(filemeta.size(), f + 32U, fnl) &&
+                HasPrecompileExtUtf16Le(std::span<const uint8_t>(filemeta).subspan(f + 32U, fnl))) {
+                outExtents.push_back({l3 + fdo + dofs, fsize});
+            }
+            f = fsib;
+        }
+        uint32_t c = child;
+        size_t siblingCount = 0U;
+        while (c != 0xFFFFFFFFU && siblingCount < 65536U) {
+            ++siblingCount;
+            dirStack.push_back(c);
+            if (!CheckRange(dirmeta.size(), c, 8U)) break;
+            c = ReadLe32(dirmeta, c + 4U);
+        }
+    }
+    // Sort by physical offset in romfs.bin for sequential SD-card reads.
+    std::sort(outExtents.begin(), outExtents.end(),
+              [](const RomfsSzsExtent& a, const RomfsSzsExtent& b) { return a.FileOffset < b.FileOffset; });
+    return true;
+}
+
+Sm3dlPicaDrawPacket BaseFragmentPacket() {
+    Sm3dlPicaDrawPacket packet;
+    packet.VertexShader.ProgramWordCount = 1U;
+    packet.Registers[0x04FU] = 1U;
+    packet.Registers[0x050U] = 0x03020100U;
+    packet.Registers[0x080U] = 1U;
+    packet.Registers[0x103U] = 0x00000F01U;
+    for (const uint32_t stage : kStageBases) {
+        packet.Registers[stage + 0U] = 0x000F000FU;
+        packet.Registers[stage + 3U] = 0xFFFFFFFFU;
+    }
+    return packet;
+}
+
+Sm3dlPicaDecodedDrawState BaseFragmentState() {
+    Sm3dlPicaDecodedDrawState state;
+    state.ShaderInterface.OutputMask = 1U;
+    state.VertexInput.AttributeCount = 1U;
+    state.VertexInput.Attributes[0].Format = Sm3dlPicaVertexFormat::Float;
+    state.VertexInput.Attributes[0].ComponentCount = 3U;
+    state.VertexInput.Loaders[0].ByteStride = 12U;
+    state.VertexInput.Loaders[0].ComponentCount = 1U;
+    state.VertexInput.VertexCount = 3U;
+    state.Framebuffer.Width = 240U;
+    state.Framebuffer.Height = 400U;
+    state.OutputMerger.ColorWriteMask = 0x0FU;
+    state.Viewport.ZBuffering = true;
+    state.Viewport.DepthRange = -1.0F;
+    state.Viewport.NearPlane = 0.0F;
+    return state;
+}
+
+struct RegBucket {
+    RegMap Regs;
+    uint32_t Weight = 0U;
+};
+
+class UniqueRegCollector {
+  public:
+    void Add(RegMap regs, uint32_t weight) {
+        SortRegs(regs);
+        const uint64_t h = HashRegMap(regs);
+        auto& bucket = mBuckets[h];
+        for (size_t idx : bucket) {
+            if (mItems[idx].Regs == regs) {
+                mItems[idx].Weight += weight;
+                return;
+            }
+        }
+        const size_t next = mItems.size();
+        mItems.push_back({std::move(regs), weight});
+        bucket.push_back(next);
+    }
+
+    const std::vector<RegBucket>& Items() const noexcept { return mItems; }
+
+  private:
+    std::vector<RegBucket> mItems;
+    std::unordered_map<uint64_t, std::vector<size_t>> mBuckets;
+};
+
+void CollectCodeBinFragmentRegs(std::span<const uint8_t> codeBytes,
+                                UniqueRegCollector& collector,
+                                bool& foundEftTable) {
+    foundEftTable = false;
+    // 1. Structural table of 28 nw::eft particle combiners (stride 0x28).
+    constexpr size_t kEftCount = 28U;
+    constexpr size_t kEftStride = 0x28U;
+    if (codeBytes.size() >= kEftCount * kEftStride) {
+        for (size_t pos = 0U; pos + kEftCount * kEftStride <= codeBytes.size(); pos += 4U) {
+            if (ReadLe32(codeBytes, pos + 4U) != 0x804F00C0U ||
+                ReadLe32(codeBytes, pos + 28U) != 0x802F00C8U) {
+                continue;
+            }
+            bool allMatch = true;
+            for (size_t i = 1U; i < kEftCount; ++i) {
+                if (ReadLe32(codeBytes, pos + i * kEftStride + 4U) != 0x804F00C0U ||
+                    ReadLe32(codeBytes, pos + i * kEftStride + 28U) != 0x802F00C8U) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) {
+                foundEftTable = true;
+                for (size_t i = 0U; i < kEftCount; ++i) {
+                    const size_t at = pos + i * kEftStride;
+                    RegMap base = MakeBlankTev(0x7U);
+                    SetReg(base, 0x0C0U, ReadLe32(codeBytes, at + 0U));
+                    SetReg(base, 0x0C1U, ReadLe32(codeBytes, at + 8U));
+                    SetReg(base, 0x0C2U, ReadLe32(codeBytes, at + 12U));
+                    SetReg(base, 0x0C4U, ReadLe32(codeBytes, at + 20U));
+                    SetReg(base, 0x0C8U, ReadLe32(codeBytes, at + 24U));
+                    SetReg(base, 0x0C9U, ReadLe32(codeBytes, at + 32U));
+                    SetReg(base, 0x0CAU, ReadLe32(codeBytes, at + 36U));
+                    SetReg(base, 0x0CCU, 0U);
+                    for (uint32_t e0 : {0U, 5U}) {
+                        for (uint32_t atVal : {0U, 0x51U, 0x61U}) {
+                            RegMap r = base;
+                            SetReg(r, 0x0E0U, e0);
+                            if (atVal != 0U) SetReg(r, 0x104U, atVal);
+                            collector.Add(std::move(r), 4U);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // 2. Fixed nw::lyt UI templates and primitive fills.
+    std::vector<RegMap> lytTemplates;
+    for (uint32_t d8Src : {0x0EE30EE3U, 0x0FE30FE3U}) {
+        for (uint32_t d9 : {0x0U, 0x1U}) {
+            for (uint32_t f1 : {0x1001U, 0x1000U}) {
+                for (uint32_t f8Src : {0x0FF00FF0U, 0x0EE00EE0U}) {
+                    RegMap r = MakeBlankTev(0x7U);
+                    SetReg(r, 0x0D8U, d8Src);
+                    SetReg(r, 0x0D9U, d9);
+                    SetReg(r, 0x0DAU, 0x00010001U);
+                    SetReg(r, 0x0F0U, 0x0FE30FE3U);
+                    SetReg(r, 0x0F1U, f1);
+                    SetReg(r, 0x0F2U, 0x00080008U);
+                    SetReg(r, 0x0F8U, f8Src);
+                    SetReg(r, 0x0F9U, 0U);
+                    SetReg(r, 0x0FAU, 0x00010001U);
+                    lytTemplates.push_back(std::move(r));
+                }
+            }
+        }
+    }
+    for (uint32_t d8Src : {0x0E3E0E3EU, 0x0F3E0F3EU}) {
+        for (uint32_t f8Src : {0x0FF00FF0U, 0x0EE00EE0U}) {
+            RegMap r = MakeBlankTev(0x7U);
+            SetReg(r, 0x0D8U, d8Src);
+            SetReg(r, 0x0D9U, 0x00010010U);
+            SetReg(r, 0x0DAU, 0x00010001U);
+            SetReg(r, 0x0F0U, 0x0F3E0F3EU);
+            SetReg(r, 0x0F1U, 0U);
+            SetReg(r, 0x0F2U, 0x00080008U);
+            SetReg(r, 0x0F8U, f8Src);
+            SetReg(r, 0x0F9U, 0U);
+            SetReg(r, 0x0FAU, 0x00010001U);
+            lytTemplates.push_back(std::move(r));
+        }
+    }
+    for (uint32_t d8Src : {0x0E430E43U, 0x0F430F43U}) {
+        RegMap r = MakeBlankTev(0x7U);
+        SetReg(r, 0x0D8U, d8Src);
+        SetReg(r, 0x0D9U, 0x200U);
+        SetReg(r, 0x0DAU, 0x00040004U);
+        SetReg(r, 0x0F0U, 0x0FDE0FDEU);
+        SetReg(r, 0x0F1U, 0U);
+        SetReg(r, 0x0F2U, 0x00040004U);
+        SetReg(r, 0x0F8U, 0x0FF00FF0U);
+        SetReg(r, 0x0F9U, 0U);
+        SetReg(r, 0x0FAU, 0x00010001U);
+        lytTemplates.push_back(std::move(r));
+    }
+    for (uint32_t c8Src : {0x0EE30EE3U, 0x0FE30FE3U}) {
+        RegMap r = MakeBlankTev(0x7U);
+        SetReg(r, 0x0C8U, c8Src);
+        SetReg(r, 0x0C9U, 0x20U);
+        SetReg(r, 0x0CAU, 0x00010001U);
+        SetReg(r, 0x0D0U, 0x0FE40FE4U);
+        SetReg(r, 0x0D1U, 0x000600C0U);
+        SetReg(r, 0x0D2U, 0x00080008U);
+        SetReg(r, 0x0D8U, 0x0FE50FE5U);
+        SetReg(r, 0x0D9U, 0x00040080U);
+        SetReg(r, 0x0DAU, 0x00080008U);
+        SetReg(r, 0x0F0U, 0x0FDE0FDEU);
+        SetReg(r, 0x0F1U, 0U);
+        SetReg(r, 0x0F2U, 0x00040004U);
+        SetReg(r, 0x0F8U, 0x0FF00FF0U);
+        SetReg(r, 0x0F9U, 0U);
+        SetReg(r, 0x0FAU, 0x00010001U);
+        lytTemplates.push_back(std::move(r));
+    }
+    for (uint32_t c0Src : {0x0EEE0EEEU, 0x0EE00EEEU, 0x0EEE0EE0U, 0x0FF00FF0U, 0x0FF30FF3U}) {
+        for (uint32_t texMask : {0x0U, 0x1U, 0x7U}) {
+            RegMap r = MakeBlankTev(texMask);
+            SetReg(r, 0x0C0U, c0Src);
+            lytTemplates.push_back(std::move(r));
+        }
+    }
+    for (const auto& tmpl : lytTemplates) {
+        bool c0IsBlank = false;
+        for (const auto& [k, v] : tmpl) {
+            if (k == 0x0C0U && v == 0x0FFF0FFFU) {
+                c0IsBlank = true;
+                break;
+            }
+        }
+        std::vector<RegMap> variants;
+        variants.push_back(tmpl);
+        if (c0IsBlank) {
+            RegMap v2 = tmpl;
+            SetReg(v2, 0x0C0U, 0x0FF00FF0U);
+            variants.push_back(std::move(v2));
+        }
+        for (const auto& v : variants) {
+            for (uint32_t e0 : {0U, 5U, 0x100U}) {
+                for (uint32_t atVal : {0U, 0x51U, 0x61U}) {
+                    RegMap r = v;
+                    SetReg(r, 0x0E0U, e0);
+                    if (atVal != 0U) SetReg(r, 0x104U, atVal);
+                    collector.Add(std::move(r), 8U);
+                }
+            }
+        }
+    }
+
+    // 3. Mii CFL profile icon shaders.
+    struct MiiTemplate {
+        RegMap Base;
+        uint32_t BaseE0 = 0U;
+        std::vector<uint32_t> AlphaTests;
+        std::vector<uint32_t> LightModes;
+    };
+    std::vector<MiiTemplate> miiTemplates;
+    {
+        RegMap r = MakeBlankTev(0x7U);
+        SetReg(r, 0x0C0U, 0x0FF30FF3U);
+        SetReg(r, 0x0C8U, 0x0FFF0FE1U);
+        SetReg(r, 0x0C9U, 1U);
+        SetReg(r, 0x0CAU, 1U);
+        SetReg(r, 0x0D0U, 0x0FFF02DFU);
+        SetReg(r, 0x0D1U, 1U);
+        SetReg(r, 0x0D2U, 8U);
+        SetReg(r, 0x0E0U, 0x100U);
+        miiTemplates.push_back({std::move(r), 0x100U, {0U, 0x61U}, {1U}});
+    }
+    {
+        RegMap r = MakeBlankTev(0x7U);
+        SetReg(r, 0x0C0U, 0x0F300F31U);
+        SetReg(r, 0x0C2U, 0x00010001U);
+        SetReg(r, 0x0C8U, 0x0FFF0FF2U);
+        SetReg(r, 0x0CAU, 2U);
+        miiTemplates.push_back({std::move(r), 0U, {0U, 0x61U}, {1U}});
+    }
+    for (const auto& [c0Src, c2Op, hasD] : std::array<std::tuple<uint32_t, uint32_t, bool>, 3>{{
+             {0x0FE00FE2U, 0x00010002U, true},
+             {0x0FF00F21U, 0x00000002U, false},
+             {0x0F300FFEU, 0x00010000U, false},
+         }}) {
+        RegMap r = MakeBlankTev(0x7U);
+        SetReg(r, 0x0C0U, c0Src);
+        SetReg(r, 0x0C2U, c2Op);
+        std::vector<uint32_t> modes = {1U};
+        if (hasD) modes.push_back(0xDU);
+        miiTemplates.push_back({std::move(r), 0U, {0U}, std::move(modes)});
+    }
+    for (const auto& tmpl : miiTemplates) {
+        for (uint32_t e0Low : {0U, 5U}) {
+            for (uint32_t atVal : tmpl.AlphaTests) {
+                for (uint32_t lmode : tmpl.LightModes) {
+                    for (uint32_t d0Abs : {0U, 2U}) {
+                        RegMap r = tmpl.Base;
+                        SetReg(r, 0x0E0U, (tmpl.BaseE0 & ~7U) | e0Low);
+                        if (atVal != 0U) SetReg(r, 0x104U, atVal);
+                        SetReg(r, 0x08FU, 1U);
+                        SetReg(r, 0x149U, lmode);
+                        SetReg(r, 0x1C2U, 0U);
+                        SetReg(r, 0x1C3U, 0U);
+                        SetReg(r, 0x1C4U, 0xFF7EFFFFU);
+                        SetReg(r, 0x1D0U, d0Abs);
+                        SetReg(r, 0x1D1U, 0U);
+                        SetReg(r, 0x1D2U, 0U);
+                        collector.Add(std::move(r), 6U);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void EmitVertexJobsFromBytes(std::span<const uint8_t> raw,
+                             std::unordered_set<uint64_t>& seenVertexKeys,
+                             std::vector<StaticPrecompileShaderJob>& outJobs,
+                             StaticPrecompileExtractionStats& stats) {
+    if (!ContainsAscii4(raw, "DVLB")) return;
+    const auto extracted = ExtractPicaDvlbVertexPrograms(raw, true);
+    for (const auto& entry : extracted) {
+        Sm3dlPicaGeneratedVertexShader generated;
+        std::string err;
+        if (!GenerateSm3dlPicaVertexShader(entry.Packet, entry.State, generated, &err)) {
+            continue;
+        }
+        std::string translated;
+        if (!Fast::Renderer3ds::TranslatePicaShaderToOpenGl43(generated.Source, translated, &err)) {
+            ++stats.GenerationFailures;
+            continue;
+        }
+        const uint64_t key = Fast::Deko3d::ShaderTextKey(Fast::Deko3d::ShaderStage::Vertex, translated);
+        if (seenVertexKeys.insert(key).second) {
+            outJobs.push_back({Fast::Deko3d::ShaderStage::Vertex, key, 1000000U, std::move(translated)});
+            ++stats.UniqueVertexJobs;
+        }
+    }
+}
+
+bool ReadFileBytes(const std::filesystem::path& path, std::vector<uint8_t>& out) {
+    out.clear();
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    const std::streamoff sz = in.tellg();
+    if (sz < 0) return false;
+    out.resize(static_cast<size_t>(sz));
+    in.seekg(0);
+    if (sz == 0) return true;
+    return static_cast<bool>(in.read(reinterpret_cast<char*>(out.data()), sz));
+}
+
+bool AtomicRenameOverwrite(const std::filesystem::path& src, const std::filesystem::path& dst,
+                           std::string* error) {
+    std::error_code ec;
+    std::filesystem::rename(src, dst, ec);
+    if (ec == std::errc::file_exists) {
+        std::error_code rmEc;
+        std::filesystem::remove(dst, rmEc);
+        ec.clear();
+        std::filesystem::rename(src, dst, ec);
+    }
+    if (ec) {
+        std::error_code rmEc;
+        std::filesystem::remove(src, rmEc);
+        if (error != nullptr) *error = "rename failed: " + ec.message();
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool ExtractStaticSm3dlShaders(const std::filesystem::path& romfsPath,
+                               const std::filesystem::path& codeBinPath,
+                               std::vector<StaticPrecompileShaderJob>& outJobs,
+                               StaticPrecompileExtractionStats* outStats,
+                               std::string* error) {
+    outJobs.clear();
+    StaticPrecompileExtractionStats stats;
+    std::unordered_set<uint64_t> seenVertexKeys;
+    UniqueRegCollector fragRegs;
+
+    // 1. Scan code.bin (DVLB vertex programs + fixed eft/lyt/Mii fragment combiners).
+    if (!codeBinPath.empty()) {
+        std::vector<uint8_t> codeBytes;
+        if (!ReadFileBytes(codeBinPath, codeBytes)) {
+            if (error != nullptr) *error = "could not read code.bin: " + codeBinPath.string();
+            return false;
+        }
+        EmitVertexJobsFromBytes(codeBytes, seenVertexKeys, outJobs, stats);
+        CollectCodeBinFragmentRegs(codeBytes, fragRegs, stats.FoundCodeBinEftTable);
+    }
+
+    // 2. Scan romfs.bin (IVFC) or extracted directory for .szs archives.
+    auto processSzs = [&](std::span<const uint8_t> rawSzs) {
+        ++stats.SzsArchivesScanned;
+        const std::vector<uint8_t> dec = DecompressYaz0IfNeeded(rawSzs);
+        if (dec.empty()) return;
+        EmitVertexJobsFromBytes(dec, seenVertexKeys, outJobs, stats);
+        std::vector<std::span<const uint8_t>> blobs;
+        if (!ParseNarcBlobs(dec, blobs)) {
+            if (dec.size() >= 0x14U && std::memcmp(dec.data(), "CGFX", 4U) == 0) {
+                blobs.push_back(dec);
+            } else {
+                return;
+            }
+        }
+
+        std::unordered_set<uint64_t> seenInArchive;
+        for (const auto& blob : blobs) {
+            if (blob.size() < 0x14U || std::memcmp(blob.data(), "CGFX", 4U) != 0) continue;
+            ++stats.CgfxFilesScanned;
+            const size_t dataOff = ReadLe16(blob, 6U);
+            if (!CheckRange(blob.size(), dataOff, 0x10U) ||
+                std::memcmp(blob.data() + dataOff, "DATA", 4U) != 0) {
+                continue;
+            }
+            if (ReadLe32(blob, dataOff + 8U) == 0U) continue;
+            const size_t modelsDict = ReadRelPtr(blob, dataOff + 0x0CU);
+            if (modelsDict == 0U) continue;
+            const LutAbsMap lutAbs = ParseCgfxLutsAbs(blob);
+            std::vector<DictEntry> models;
+            if (!ParseCgfxDict(blob, modelsDict, models)) continue;
+            std::vector<DictEntry> materials;
+            for (const auto& model : models) {
+                if (model.DataOffset == 0U ||
+                    !CheckRange(blob.size(), model.DataOffset, kCmdlMaterialsOffset + 8U) ||
+                    std::memcmp(blob.data() + model.DataOffset + 4U, "CMDL", 4U) != 0) {
+                    continue;
+                }
+                ++stats.ModelsScanned;
+                const uint32_t matCount = ReadLe32(blob, model.DataOffset + kCmdlMaterialsOffset);
+                if (matCount == 0U) continue;
+                const size_t matDict = ReadRelPtr(blob, model.DataOffset + kCmdlMaterialsOffset + 4U);
+                if (matDict == 0U || !ParseCgfxDict(blob, matDict, materials)) continue;
+                for (const auto& mat : materials) {
+                    RegMap regs;
+                    bool isLit = false;
+                    if (!ExtractCgfxMaterial(blob, mat.DataOffset, lutAbs, regs, isLit)) continue;
+                    ++stats.MaterialsScanned;
+                    const uint64_t archiveHash = HashRegMap(regs);
+                    const uint32_t weight = seenInArchive.insert(archiveHash).second ? 1U : 0U;
+                    RegMap fogRegs = regs;
+                    for (auto& [k, v] : fogRegs) {
+                        if (k == 0x0E0U) {
+                            v = (v & ~7U) | 5U;
+                            break;
+                        }
+                    }
+                    fragRegs.Add(std::move(fogRegs), weight > 0U ? weight + 1U : 0U);
+                    fragRegs.Add(std::move(regs), weight);
+                }
+            }
+        }
+    };
+
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(romfsPath, ec)) {
+        std::ifstream img(romfsPath, std::ios::binary);
+        if (!img) {
+            if (error != nullptr) *error = "could not open romfs.bin: " + romfsPath.string();
+            return false;
+        }
+        std::vector<RomfsSzsExtent> extents;
+        if (!CollectIvfcSzsExtents(img, extents)) {
+            if (error != nullptr) *error = "invalid IVFC romfs.bin header: " + romfsPath.string();
+            return false;
+        }
+        std::vector<uint8_t> buf;
+        for (const auto& ext : extents) {
+            if (ext.Size == 0U || ext.Size > (32ULL << 20)) continue;
+            buf.resize(static_cast<size_t>(ext.Size));
+            img.seekg(static_cast<std::streamoff>(ext.FileOffset));
+            if (!img.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(ext.Size))) {
+                continue;
+            }
+            processSzs(buf);
+        }
+    } else if (std::filesystem::is_directory(romfsPath, ec)) {
+        std::vector<std::filesystem::path> szsFiles;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(romfsPath, ec)) {
+            if (entry.is_regular_file() && HasPrecompileExtPath(entry.path())) {
+                szsFiles.push_back(entry.path());
+            }
+        }
+        std::sort(szsFiles.begin(), szsFiles.end());
+        std::vector<uint8_t> buf;
+        for (const auto& path : szsFiles) {
+            if (ReadFileBytes(path, buf)) {
+                processSzs(buf);
+            }
+        }
+    } else {
+        if (error != nullptr) *error = "romfs path not found: " + romfsPath.string();
+        return false;
+    }
+
+    // 3. Translate every unique register set into GLSL 4.3 and deduplicate by ShaderTextKey.
+    std::unordered_map<uint64_t, size_t> fragKeyToIndex;
+    fragKeyToIndex.reserve(fragRegs.Items().size());
+    for (const auto& bucket : fragRegs.Items()) {
+        auto packet = BaseFragmentPacket();
+        for (const auto& [reg, val] : bucket.Regs) {
+            if (reg < packet.Registers.size()) {
+                packet.Registers[reg] = val;
+            }
+        }
+        auto state = BaseFragmentState();
+        for (unsigned unit = 0U; unit < 3U; ++unit) {
+            state.Textures[unit].Enabled = ((packet.Registers[0x080U] >> unit) & 1U) != 0U;
+        }
+        state.Texture2UsesCoordinate1 = ((packet.Registers[0x080U] >> 13U) & 1U) != 0U;
+
+        Sm3dlPicaGeneratedFragmentShader generated;
+        std::string genErr;
+        std::string translated;
+        if (!GenerateSm3dlPicaFragmentShader(packet, state, generated, &genErr,
+                                             Sm3dlPicaShaderBuildPurpose::OfflineSource) ||
+            !Fast::Renderer3ds::TranslatePicaShaderToOpenGl43(generated.Source, translated, &genErr)) {
+            ++stats.GenerationFailures;
+            continue;
+        }
+        const uint64_t key = Fast::Deko3d::ShaderTextKey(Fast::Deko3d::ShaderStage::Fragment, translated);
+        const auto existing = fragKeyToIndex.find(key);
+        if (existing != fragKeyToIndex.end()) {
+            outJobs[existing->second].PriorityWeight += bucket.Weight;
+        } else {
+            fragKeyToIndex.emplace(key, outJobs.size());
+            outJobs.push_back({Fast::Deko3d::ShaderStage::Fragment, key, bucket.Weight, std::move(translated)});
+            ++stats.UniqueFragmentJobs;
+        }
+    }
+
+    // Deterministic order: Vertex shaders first, then higher-priority fragments first.
+    std::sort(outJobs.begin(), outJobs.end(), [](const StaticPrecompileShaderJob& a, const StaticPrecompileShaderJob& b) {
+        if (a.Stage != b.Stage) {
+            return static_cast<uint32_t>(a.Stage) < static_cast<uint32_t>(b.Stage);
+        }
+        if (a.PriorityWeight != b.PriorityWeight) {
+            return a.PriorityWeight > b.PriorityWeight;
+        }
+        return a.Key < b.Key;
+    });
+
+    if (outStats != nullptr) {
+        *outStats = stats;
+    }
+    return !outJobs.empty();
+}
+
+bool WriteDeko3dShaderPack(const std::filesystem::path& packPath,
+                           std::vector<CompiledShaderBlob> entries,
+                           size_t* writtenCount,
+                           std::string* error) {
+    if (writtenCount != nullptr) *writtenCount = 0U;
+    std::vector<CompiledShaderBlob> valid;
+    valid.reserve(entries.size());
+    for (auto& item : entries) {
+        const auto scratch = Fast::Deko3d::DkshPerWarpScratchBytes(item.Dksh);
+        if (!scratch.has_value() || *scratch > Fast::Deko3d::kPerWarpScratchBytes) {
+            continue;
+        }
+        valid.push_back(std::move(item));
+    }
+    std::sort(valid.begin(), valid.end(), [](const CompiledShaderBlob& a, const CompiledShaderBlob& b) {
+        return a.Key < b.Key;
+    });
+    // Deduplicate identical keys (keep first).
+    valid.erase(std::unique(valid.begin(), valid.end(),
+                            [](const CompiledShaderBlob& a, const CompiledShaderBlob& b) { return a.Key == b.Key; }),
+                valid.end());
+
+    const uint32_t count = static_cast<uint32_t>(valid.size());
+    const uint32_t headerBytes = 16U;
+    const uint32_t tableBytes = count * static_cast<uint32_t>(sizeof(Fast::Deko3d::ShaderPackEntry));
+    uint64_t cursor = static_cast<uint64_t>(headerBytes) + tableBytes;
+    std::vector<Fast::Deko3d::ShaderPackEntry> table(count);
+    for (size_t i = 0U; i < valid.size(); ++i) {
+        if (cursor > UINT32_MAX || valid[i].Dksh.size() > UINT32_MAX) {
+            if (error != nullptr) *error = "shader pack exceeds 4 GiB";
+            return false;
+        }
+        table[i].Key = valid[i].Key;
+        table[i].Offset = static_cast<uint32_t>(cursor);
+        table[i].Size = static_cast<uint32_t>(valid[i].Dksh.size());
+        table[i].Stage = static_cast<uint32_t>(valid[i].Stage);
+        table[i].Reserved = 0U;
+        cursor += valid[i].Dksh.size();
+    }
+
+    std::error_code dirEc;
+    std::filesystem::create_directories(packPath.parent_path(), dirEc);
+    const std::filesystem::path tmpPath = packPath.string() + ".tmp";
+    {
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            if (error != nullptr) *error = "could not open temp shader pack for write";
+            return false;
+        }
+        const uint32_t header[4] = {Fast::Deko3d::kShaderPackMagic, Fast::Deko3d::kShaderPackVersion, count, 0U};
+        out.write(reinterpret_cast<const char*>(header), sizeof(header));
+        if (!table.empty()) {
+            out.write(reinterpret_cast<const char*>(table.data()),
+                      static_cast<std::streamsize>(table.size() * sizeof(Fast::Deko3d::ShaderPackEntry)));
+        }
+        for (const auto& item : valid) {
+            out.write(reinterpret_cast<const char*>(item.Dksh.data()),
+                      static_cast<std::streamsize>(item.Dksh.size()));
+        }
+        out.close();
+        if (!out) {
+            std::error_code rmEc;
+            std::filesystem::remove(tmpPath, rmEc);
+            if (error != nullptr) *error = "short write on temp shader pack";
+            return false;
+        }
+    }
+    if (!AtomicRenameOverwrite(tmpPath, packPath, error)) {
+        return false;
+    }
+    if (writtenCount != nullptr) *writtenCount = valid.size();
+    return true;
+}
+
+size_t LoadPartialPrecompileLog(const std::filesystem::path& partPath,
+                                std::vector<CompiledShaderBlob>& outEntries) {
+    outEntries.clear();
+    std::ifstream in(partPath, std::ios::binary);
+    if (!in) return 0U;
+    uint32_t header[2]{};
+    if (!in.read(reinterpret_cast<char*>(header), sizeof(header))) return 0U;
+    if (header[0] != kPartialLogMagic || header[1] != kPartialLogVersion) return 0U;
+
+    size_t loaded = 0U;
+    while (in.good()) {
+        uint64_t key = 0U;
+        uint32_t stage = 0U;
+        uint32_t size = 0U;
+        if (!in.read(reinterpret_cast<char*>(&key), sizeof(key)) ||
+            !in.read(reinterpret_cast<char*>(&stage), sizeof(stage)) ||
+            !in.read(reinterpret_cast<char*>(&size), sizeof(size))) {
+            break;
+        }
+        if (stage > static_cast<uint32_t>(Fast::Deko3d::ShaderStage::Fragment) ||
+            size < 24U || size > (4U << 20)) {
+            break;
+        }
+        std::vector<uint8_t> dksh(size);
+        if (!in.read(reinterpret_cast<char*>(dksh.data()), static_cast<std::streamsize>(size))) {
+            break;
+        }
+        const auto scratch = Fast::Deko3d::DkshPerWarpScratchBytes(dksh);
+        if (!scratch.has_value() || *scratch > Fast::Deko3d::kPerWarpScratchBytes) {
+            continue;
+        }
+        outEntries.push_back({static_cast<Fast::Deko3d::ShaderStage>(stage), key, std::move(dksh)});
+        ++loaded;
+    }
+    return loaded;
+}
+
+bool AppendPartialPrecompileLog(const std::filesystem::path& partPath,
+                                std::span<const CompiledShaderBlob> entries) {
+    if (entries.empty()) return true;
+    std::error_code ec;
+    std::filesystem::create_directories(partPath.parent_path(), ec);
+    const bool exists = std::filesystem::is_regular_file(partPath, ec) &&
+                        std::filesystem::file_size(partPath, ec) >= 8U;
+    std::ofstream out(partPath, std::ios::binary | std::ios::app);
+    if (!out) return false;
+    if (!exists) {
+        const uint32_t header[2] = {kPartialLogMagic, kPartialLogVersion};
+        out.write(reinterpret_cast<const char*>(header), sizeof(header));
+    }
+    for (const auto& item : entries) {
+        const uint32_t stage = static_cast<uint32_t>(item.Stage);
+        const uint32_t size = static_cast<uint32_t>(item.Dksh.size());
+        out.write(reinterpret_cast<const char*>(&item.Key), sizeof(item.Key));
+        out.write(reinterpret_cast<const char*>(&stage), sizeof(stage));
+        out.write(reinterpret_cast<const char*>(&size), sizeof(size));
+        out.write(reinterpret_cast<const char*>(item.Dksh.data()), static_cast<std::streamsize>(size));
+    }
+    out.flush();
+    return static_cast<bool>(out);
+}
+
+std::string BuildShaderPrecompileStamp(std::string_view uamIdentity,
+                                       bool fastMath,
+                                       uint64_t romfsSize,
+                                       uint64_t codeSize,
+                                       uint32_t recipeVersion) {
+    std::ostringstream oss;
+    oss << "recipe=" << recipeVersion
+        << " uam=" << (uamIdentity.empty() ? "none" : uamIdentity)
+        << " fast=" << (fastMath ? 1 : 0)
+        << " romfs=" << romfsSize
+        << " code=" << codeSize << "\n";
+    return oss.str();
+}
+
+bool ShaderPrecompileStampMatchesCompiler(std::string_view stamp,
+                                          std::string_view uamIdentity,
+                                          bool fastMath) {
+    if (uamIdentity.empty()) {
+        return false;
+    }
+    const std::string wantUam = " uam=" + std::string(uamIdentity) + " ";
+    const std::string wantFast = fastMath ? " fast=1 " : " fast=0 ";
+    return stamp.find(wantUam) != std::string_view::npos &&
+           stamp.find(wantFast) != std::string_view::npos;
+}
+
+bool RunSwitchShaderPrecompileIfNeeded(const std::filesystem::path& switchRootDir,
+                                       const std::filesystem::path& romfsPath,
+                                       const std::filesystem::path& codeBinPath) {
+#if !defined(__SWITCH__)
+    (void)switchRootDir;
+    (void)romfsPath;
+    (void)codeBinPath;
+    return true;
+#else
+    if (!Fast::Deko3d::ShaderCompilerOnConsole()) {
+        return true;
+    }
+    const auto readSwitchFlagDefaultOn = [&](const char* name) -> bool {
+        if (std::FILE* f = std::fopen((switchRootDir / "config" / name).c_str(), "rb")) {
+            const int ch = std::fgetc(f);
+            std::fclose(f);
+            return ch != '0';
+        }
+        return true;
+    };
+    if (!readSwitchFlagDefaultOn("shader_precompile")) {
+        std::fprintf(stderr, "SM3DL_SHADER_PRECOMPILE skipped (config/shader_precompile=0)\n");
+        return true;
+    }
+
+    const bool fastMath = readSwitchFlagDefaultOn("shader_fast");
+    const std::filesystem::path cacheDir = switchRootDir / "shadercache";
+    const std::filesystem::path packPath = cacheDir / (fastMath ? "deko3d-fast.pack" : "deko3d.pack");
+    const std::filesystem::path stampPath = cacheDir / (fastMath ? "precompile-fast.stamp" : "precompile-exact.stamp");
+    const std::filesystem::path partPath = cacheDir / (fastMath ? "deko3d-fast.pack.part" : "deko3d.pack.part");
+    const std::filesystem::path compiledDir = cacheDir / "compiled";
+
+    std::error_code ec;
+    if (!std::filesystem::exists(romfsPath, ec) || !std::filesystem::exists(codeBinPath, ec)) {
+        return true;
+    }
+    const uint64_t romfsSize = std::filesystem::is_regular_file(romfsPath, ec)
+                                   ? std::filesystem::file_size(romfsPath, ec)
+                                   : 0U;
+    const uint64_t codeSize = std::filesystem::is_regular_file(codeBinPath, ec)
+                                  ? std::filesystem::file_size(codeBinPath, ec)
+                                  : 0U;
+    const std::string expectedStamp = BuildShaderPrecompileStamp(
+        Fast::Deko3d::ShaderCompilerIdentity(), fastMath, romfsSize, codeSize);
+
+    // Fast path: stamp matches and pack file exists with a valid DKP1 header.
+    if (std::filesystem::is_regular_file(packPath, ec) && std::filesystem::file_size(packPath, ec) >= 16U) {
+        std::ifstream sf(stampPath, std::ios::binary);
+        if (sf) {
+            const std::string existingStamp((std::istreambuf_iterator<char>(sf)),
+                                            std::istreambuf_iterator<char>());
+            if (existingStamp == expectedStamp) {
+                uint32_t magic = 0U;
+                std::ifstream pf(packPath, std::ios::binary);
+                if (pf.read(reinterpret_cast<char*>(&magic), sizeof(magic)) &&
+                    magic == Fast::Deko3d::kShaderPackMagic) {
+                    std::fprintf(stderr, "SM3DL_SHADER_PRECOMPILE up to date (%s)\n", packPath.c_str());
+                    return true;
+                }
+            }
+        }
+    }
+
+    // Remove stale partial log if compiler identity or stamp base changed.
+    const std::filesystem::path partStampPath = cacheDir / (fastMath ? "precompile-fast.part.stamp" : "precompile-exact.part.stamp");
+    {
+        std::ifstream psf(partStampPath, std::ios::binary);
+        const std::string existingPartStamp = psf ? std::string((std::istreambuf_iterator<char>(psf)),
+                                                                std::istreambuf_iterator<char>())
+                                                  : std::string();
+        if (existingPartStamp != expectedStamp) {
+            std::error_code rmEc;
+            std::filesystem::remove(partPath, rmEc);
+            std::filesystem::create_directories(cacheDir, rmEc);
+            std::ofstream out(partStampPath, std::ios::binary | std::ios::trunc);
+            out << expectedStamp;
+        }
+    }
+
+    struct ScopedFastLoadBoost {
+        ScopedFastLoadBoost() noexcept { appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad); }
+        ~ScopedFastLoadBoost() noexcept { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); }
+    } boostGuard;
+
+    const auto totalStart = std::chrono::steady_clock::now();
+    SwitchLoadingScreen::Instance().SetStage("preparing_shaders", "First-time setup: scanning game data...");
+
+    std::vector<StaticPrecompileShaderJob> jobs;
+    StaticPrecompileExtractionStats extractStats;
+    std::string extractError;
+    if (!ExtractStaticSm3dlShaders(romfsPath, codeBinPath, jobs, &extractStats, &extractError)) {
+        std::fprintf(stderr, "SM3DL_SHADER_PRECOMPILE scan skipped: %s\n", extractError.c_str());
+        return true;
+    }
+
+    const double scanSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - totalStart).count();
+    std::fprintf(stderr,
+                 "SM3DL_SHADER_PRECOMPILE scanned szs=%zu cgfx=%zu mats=%zu vertex=%zu fragment=%zu (%.2fs)\n",
+                 extractStats.SzsArchivesScanned, extractStats.CgfxFilesScanned,
+                 extractStats.MaterialsScanned, extractStats.UniqueVertexJobs,
+                 extractStats.UniqueFragmentJobs, scanSec);
+
+    // Collect already-compiled shaders from any existing same-compiler pack (for fast
+    // incremental OTA recipe upgrades), resumable partial log, and shadercache/compiled/.
+    std::vector<CompiledShaderBlob> compiled;
+    std::unordered_set<uint64_t> readyKeys;
+    readyKeys.reserve(jobs.size());
+    const char* compilerId = Fast::Deko3d::ShaderCompilerIdentity();
+    if (compilerId != nullptr && compilerId[0] != '\0' &&
+        std::filesystem::is_regular_file(packPath, ec) &&
+        std::filesystem::is_regular_file(stampPath, ec)) {
+        std::ifstream sf(stampPath, std::ios::binary);
+        const std::string prevStamp = sf ? std::string((std::istreambuf_iterator<char>(sf)),
+                                                       std::istreambuf_iterator<char>())
+                                         : std::string();
+        if (ShaderPrecompileStampMatchesCompiler(prevStamp, compilerId, fastMath)) {
+            std::vector<uint8_t> prevBytes;
+            Fast::Deko3d::ShaderPackIndex prevIndex;
+            if (ReadFileBytes(packPath, prevBytes) && prevIndex.Parse(std::move(prevBytes), nullptr)) {
+                for (const auto& job : jobs) {
+                    Fast::Deko3d::ShaderStage foundStage = job.Stage;
+                    const auto blob = prevIndex.Find(job.Key, &foundStage);
+                    if (!blob.empty() && foundStage == job.Stage) {
+                        const auto scratch = Fast::Deko3d::DkshPerWarpScratchBytes(blob);
+                        if (scratch.has_value() && *scratch <= Fast::Deko3d::kPerWarpScratchBytes &&
+                            readyKeys.insert(job.Key).second) {
+                            compiled.push_back({job.Stage, job.Key,
+                                                std::vector<uint8_t>(blob.begin(), blob.end())});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    {
+        std::vector<CompiledShaderBlob> partial;
+        LoadPartialPrecompileLog(partPath, partial);
+        for (auto& entry : partial) {
+            if (readyKeys.insert(entry.Key).second) {
+                compiled.push_back(std::move(entry));
+            }
+        }
+    }
+    if (std::filesystem::is_directory(compiledDir, ec)) {
+        if (compilerId != nullptr && compilerId[0] != '\0') {
+            (void)Fast::Deko3d::ResetCompiledCacheForCompiler(compiledDir, compilerId);
+        }
+        for (const auto& job : jobs) {
+            if (readyKeys.count(job.Key) != 0U) continue;
+            char name[32];
+            std::snprintf(name, sizeof(name), "%016llx.dksh", static_cast<unsigned long long>(job.Key));
+            const std::filesystem::path existingPath = compiledDir / name;
+            std::vector<uint8_t> bytes;
+            if (ReadFileBytes(existingPath, bytes)) {
+                const auto scratch = Fast::Deko3d::DkshPerWarpScratchBytes(bytes);
+                if (scratch.has_value() && *scratch <= Fast::Deko3d::kPerWarpScratchBytes) {
+                    readyKeys.insert(job.Key);
+                    compiled.push_back({job.Stage, job.Key, std::move(bytes)});
+                }
+            }
+        }
+    }
+
+    const size_t reusedCount = readyKeys.size();
+    std::vector<const StaticPrecompileShaderJob*> pending;
+    pending.reserve(jobs.size());
+    for (const auto& job : jobs) {
+        if (readyKeys.count(job.Key) == 0U) {
+            pending.push_back(&job);
+        }
+    }
+
+    // Run UAM compilation on a dedicated 4 MiB stack thread (libnx main/std::thread
+    // stacks are too small for Mesa/uam GLSL recursion) while checking appletMainLoop()
+    // so HOME -> Close exits promptly.
+    struct CompileCtx {
+        const std::vector<const StaticPrecompileShaderJob*>* Pending = nullptr;
+        std::vector<CompiledShaderBlob>* Compiled = nullptr;
+        const std::filesystem::path* PartPath = nullptr;
+        size_t TotalJobs = 0U;
+        size_t AlreadyDone = 0U;
+        std::atomic<bool> Cancel{false};
+        std::atomic<bool> Done{false};
+        std::atomic<size_t> CompiledOk{0U};
+        std::atomic<size_t> CompiledFailed{0U};
+    };
+
+    CompileCtx ctx;
+    ctx.Pending = &pending;
+    ctx.Compiled = &compiled;
+    ctx.PartPath = &partPath;
+    ctx.TotalJobs = jobs.size();
+    ctx.AlreadyDone = reusedCount;
+
+    if (!pending.empty()) {
+        auto workerEntry = [](void* arg) {
+            auto* c = static_cast<CompileCtx*>(arg);
+            std::vector<CompiledShaderBlob> batch;
+            batch.reserve(32U);
+            const size_t total = std::max<size_t>(1U, c->TotalJobs);
+            for (size_t i = 0U; i < c->Pending->size(); ++i) {
+                if (c->Cancel.load(std::memory_order_acquire)) break;
+                const StaticPrecompileShaderJob* job = (*c->Pending)[i];
+                std::vector<uint8_t> dksh;
+                if (Fast::Deko3d::CompileGlslStageToDksh(job->Stage, job->Glsl, dksh)) {
+                    const auto scratch = Fast::Deko3d::DkshPerWarpScratchBytes(dksh);
+                    if (scratch.has_value() && *scratch <= Fast::Deko3d::kPerWarpScratchBytes) {
+                        batch.push_back({job->Stage, job->Key, dksh});
+                        c->Compiled->push_back({job->Stage, job->Key, std::move(dksh)});
+                        c->CompiledOk.fetch_add(1U, std::memory_order_relaxed);
+                    } else {
+                        c->CompiledFailed.fetch_add(1U, std::memory_order_relaxed);
+                    }
+                } else {
+                    c->CompiledFailed.fetch_add(1U, std::memory_order_relaxed);
+                }
+                if (batch.size() >= 32U) {
+                    (void)AppendPartialPrecompileLog(*c->PartPath, batch);
+                    batch.clear();
+                }
+                const size_t doneNow = c->AlreadyDone + i + 1U;
+                const unsigned pct = static_cast<unsigned>((doneNow * 100U) / total);
+                const float barFrac = 0.07F + 0.78F * (static_cast<float>(doneNow) / static_cast<float>(total));
+                char detail[96];
+                std::snprintf(detail, sizeof(detail), "First-time shader setup: %zu / %zu (%u%%)",
+                              doneNow, total, pct);
+                SwitchLoadingScreen::Instance().SetProgress(barFrac, detail);
+            }
+            if (!batch.empty()) {
+                (void)AppendPartialPrecompileLog(*c->PartPath, batch);
+                batch.clear();
+            }
+            c->Done.store(true, std::memory_order_release);
+        };
+
+        Thread worker{};
+        if (R_SUCCEEDED(threadCreate(&worker, workerEntry, &ctx, nullptr, 4U << 20, 0x2C, -2)) &&
+            R_SUCCEEDED(svcSetThreadCoreMask(worker.handle, -1, 0x7)) &&
+            R_SUCCEEDED(threadStart(&worker))) {
+            while (!ctx.Done.load(std::memory_order_acquire)) {
+                if (!appletMainLoop()) {
+                    ctx.Cancel.store(true, std::memory_order_release);
+                    break;
+                }
+                svcSleepThread(25'000'000ULL);
+            }
+            threadWaitForExit(&worker);
+            threadClose(&worker);
+        } else {
+            std::fprintf(stderr, "SM3DL_SHADER_PRECOMPILE failed to start 4 MiB compile thread\n");
+            return true;
+        }
+    }
+
+    if (ctx.Cancel.load(std::memory_order_acquire)) {
+        std::fprintf(stderr, "SM3DL_SHADER_PRECOMPILE interrupted by HOME close (progress saved)\n");
+        return false;
+    }
+
+    SwitchLoadingScreen::Instance().SetProgress(0.86F, "Saving shader cache...");
+    size_t packEntries = 0U;
+    std::string writeErr;
+    if (!WriteDeko3dShaderPack(packPath, std::move(compiled), &packEntries, &writeErr)) {
+        std::fprintf(stderr, "SM3DL_SHADER_PRECOMPILE write failed: %s\n", writeErr.c_str());
+        return true;
+    }
+
+    {
+        std::ofstream sf(stampPath, std::ios::binary | std::ios::trunc);
+        sf << expectedStamp;
+    }
+    std::error_code rmEc;
+    std::filesystem::remove(partPath, rmEc);
+    std::filesystem::remove(partStampPath, rmEc);
+
+    const double totalSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - totalStart).count();
+    const uint64_t packBytes = std::filesystem::file_size(packPath, ec);
+    std::fprintf(stderr,
+                 "SM3DL_SHADER_PRECOMPILE complete: entries=%zu compiled=%zu reused=%zu failed=%zu "
+                 "pack_kib=%llu elapsed_s=%.2f\n",
+                 packEntries, ctx.CompiledOk.load(std::memory_order_relaxed), reusedCount,
+                 ctx.CompiledFailed.load(std::memory_order_relaxed),
+                 static_cast<unsigned long long>(packBytes >> 10), totalSec);
+    return true;
+#endif
+}
+
+} // namespace Sm3dlNativeGame
