@@ -12,6 +12,7 @@
 #include <bit>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -123,18 +124,52 @@ bool PicaResources::Init(Device& device) {
     std::ifstream budget(SwitchPath("config/gl_texture_budget_mb"));
     const std::string text((std::istreambuf_iterator<char>(budget)), std::istreambuf_iterator<char>());
     mBudgetBytes = PicaGlResidency::ParseBudgetBytes(text, PicaGlResidency::Policy{}.BudgetBytes);
-    if (std::ifstream pack(SwitchPath("config/texture_pack")); pack) {
-        std::string folder;
-        std::getline(pack, folder);
-        while (!folder.empty() && (folder.back() == '\r' || folder.back() == ' ')) {
-            folder.pop_back();
+    {
+        bool enablePack = false;
+        std::filesystem::path packDir;
+        bool autoDetected = false;
+        if (std::ifstream pack(SwitchPath("config/texture_pack")); pack) {
+            std::string folder;
+            std::getline(pack, folder);
+            while (!folder.empty() && (folder.back() == '\r' || folder.back() == ' ' || folder.back() == '\t')) {
+                folder.pop_back();
+            }
+            size_t first = 0U;
+            while (first < folder.size() && (folder[first] == ' ' || folder[first] == '\t')) {
+                ++first;
+            }
+            folder.erase(0U, first);
+            if (!folder.empty() && folder[0] == '0') {
+                enablePack = false;
+            } else {
+                enablePack = true;
+                packDir = (folder.empty() || folder == "1") ? std::filesystem::path(SwitchPath("textures"))
+                                                            : std::filesystem::path(folder);
+            }
+        } else {
+            const std::filesystem::path defaultDir(SwitchPath("textures"));
+            std::error_code ec;
+            if (std::filesystem::is_directory(defaultDir, ec) && !ec) {
+                for (std::filesystem::directory_iterator it(defaultDir, ec), end; !ec && it != end; it.increment(ec)) {
+                    const std::string name = it->path().filename().string();
+                    if (!name.empty() && name[0] != '.') {
+                        enablePack = true;
+                        packDir = defaultDir;
+                        autoDetected = true;
+                        break;
+                    }
+                }
+            }
         }
-        ::Sm3dl::Renderer::AzaharTexturePackConfiguration configuration;
-        configuration.LoadCustomTextures = true;
-        configuration.LoadDirectory = folder.empty() ? SwitchPath("textures") : folder;
-        ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().Configure(configuration);
-        mTexturePack = true;
-        Log("resources: texture pack from %s", configuration.LoadDirectory.string().c_str());
+        if (enablePack) {
+            ::Sm3dl::Renderer::AzaharTexturePackConfiguration configuration;
+            configuration.LoadCustomTextures = true;
+            configuration.LoadDirectory = std::move(packDir);
+            ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().Configure(configuration);
+            mTexturePack = true;
+            Log("resources: texture pack %sfrom %s", autoDetected ? "(auto) " : "",
+                configuration.LoadDirectory.string().c_str());
+        }
     }
     if (std::ifstream trim(SwitchPath("config/gl_uniform_trim")); trim) {
         std::string line;
