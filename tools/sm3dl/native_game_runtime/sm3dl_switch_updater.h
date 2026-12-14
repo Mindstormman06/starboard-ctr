@@ -255,7 +255,8 @@ using SwitchUpdateProgressCallback = void (*)(uint64_t downloadedBytes,
 [[nodiscard]] bool FetchSwitchReleaseManifestHttps(std::string_view manifestUrl,
                                                    SwitchReleaseManifest& out,
                                                    std::string* error = nullptr,
-                                                   const std::atomic<bool>* cancelFlag = nullptr);
+                                                   const std::atomic<bool>* cancelFlag = nullptr,
+                                                   bool silentBackground = false);
 
 // Streams the NRO referenced by manifest directly to targetNroPath.part over
 // verified HTTPS, re-verifies NRO0/ASET + SHA-256 on storage, and atomically

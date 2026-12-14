@@ -1002,6 +1002,17 @@ void NativeA32WindowSession::Setup() {
     }
     (void)hitchWriter->Push(sessionStart + "\n");
   }
+  switchHeapStatsEnabled =
+      std::ifstream(titleHooks.Identity.SwitchConfigPath("heap_stats")).good() ||
+      std::ifstream(titleHooks.Identity.SwitchConfigPath("gpu_timing")).good();
+  {
+    std::ifstream input(titleHooks.Identity.SwitchConfigPath("heap_check_windows"));
+    long long value = 0;
+    switchHeapCheckWindows =
+        input && (input >> value) && value >= 1 && value <= 1000
+            ? static_cast<uint32_t>(value)
+            : 0U;
+  }
 #endif
 
   hostArgs = launch.Host;

@@ -13,6 +13,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <fstream>
@@ -24,6 +25,22 @@ namespace Fast {
 // clock, GPU frame timer); shared by both backends.
 using WindowAcquireHook = void (*)(bool after);
 WindowAcquireHook GetWindowAcquireHook();
+
+namespace {
+std::atomic<uint32_t> gDeko3dWindowWidth{0U};
+std::atomic<uint32_t> gDeko3dWindowHeight{0U};
+} // namespace
+
+bool Deko3dWindowDimensions(uint32_t* width, uint32_t* height) noexcept {
+    const uint32_t w = gDeko3dWindowWidth.load(std::memory_order_acquire);
+    const uint32_t h = gDeko3dWindowHeight.load(std::memory_order_acquire);
+    if (w == 0U || h == 0U) {
+        return false;
+    }
+    if (width != nullptr) *width = w;
+    if (height != nullptr) *height = h;
+    return true;
+}
 
 GfxRenderingAPI* CreateDeko3dRenderingApi() {
     return new GfxRenderingAPIDeko3d();
@@ -109,6 +126,8 @@ void GfxRenderingAPIDeko3d::Init() {
         throw std::runtime_error("deko3d: descriptor/fallback memory");
     }
     mDeviceReady = true;
+    gDeko3dWindowWidth.store(width, std::memory_order_release);
+    gDeko3dWindowHeight.store(height, std::memory_order_release);
     InitPica();
     InitUi();
     if (mFramebuffers.empty()) {
@@ -137,6 +156,8 @@ void GfxRenderingAPIDeko3d::Shutdown() {
         mShaders.Shutdown();
         mDevice.Destroy();
         mDeviceReady = false;
+        gDeko3dWindowWidth.store(0U, std::memory_order_release);
+        gDeko3dWindowHeight.store(0U, std::memory_order_release);
     }
 }
 
@@ -157,6 +178,8 @@ void GfxRenderingAPIDeko3d::OnResize() {
     }
     {
         mLastDocked = docked;
+        gDeko3dWindowWidth.store(width, std::memory_order_release);
+        gDeko3dWindowHeight.store(height, std::memory_order_release);
         if (!mFramebuffers.empty()) {
             mFramebuffers[0].Width = width;
             mFramebuffers[0].Height = height;
@@ -794,6 +817,9 @@ GfxRenderingAPI* CreateDeko3dRenderingApi() {
     return nullptr;
 }
 void Deko3dRenderImGuiDrawData(const ImDrawData*) {
+}
+bool Deko3dWindowDimensions(uint32_t*, uint32_t*) noexcept {
+    return false;
 }
 std::string Deko3dPerfReport(unsigned long long) {
     return {};

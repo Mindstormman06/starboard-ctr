@@ -16,6 +16,7 @@
 #include <cstring>
 #include <condition_variable>
 #include <deque>
+#include <locale>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -1320,29 +1321,23 @@ bool Device::CheckpointSlow(const char* what, uint64_t a, uint64_t b) {
 
 namespace Fast {
 namespace {
-std::string CpuWaitReport(const char* name, Deko3d::CpuWait& wait) {
+void AppendCpuWaitReport(std::ostringstream& out, const char* name, Deko3d::CpuWait& wait) {
     const uint64_t count = wait.Count.exchange(0, std::memory_order_relaxed);
     const uint64_t ns = wait.Ns.exchange(0, std::memory_order_relaxed);
-    std::ostringstream out;
     out << ' ' << name << "_cpu_ms=" << (count != 0U ? static_cast<double>(ns) / static_cast<double>(count) / 1.0e6 : 0.0)
         << ' ' << name << "_cpu_max_ms=" << static_cast<double>(wait.MaxNs.exchange(0, std::memory_order_relaxed)) / 1.0e6
         << ' ' << name << "_slow=" << wait.Slow.exchange(0, std::memory_order_relaxed);
-    return out.str();
 }
-} // namespace
 
-namespace {
 // " <name>_frames=N <name>_late=N <name>_swap_gap_ms=X": tagged frames of a
 // kind, those not finished when their swap's commands arrived, and the mean
 // time between the scene's end and those commands.
-std::string SwapGapReport(const char* name, Deko3d::SwapGap& gap) {
+void AppendSwapGapReport(std::ostringstream& out, const char* name, Deko3d::SwapGap& gap) {
     const uint64_t frames = gap.Frames.exchange(0, std::memory_order_relaxed);
     const uint64_t late = gap.Late.exchange(0, std::memory_order_relaxed);
     const uint64_t ns = gap.GapNs.exchange(0, std::memory_order_relaxed);
-    std::ostringstream out;
     out << ' ' << name << "_frames=" << frames << ' ' << name << "_late=" << late << ' ' << name
         << "_swap_gap_ms=" << (frames != 0U ? static_cast<double>(ns) / static_cast<double>(frames) / 1.0e6 : 0.0);
-    return out.str();
 }
 } // namespace
 
@@ -1364,6 +1359,7 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
     const double count = frames != 0U ? static_cast<double>(frames) : 1.0;
     const double splitCount = split != 0U ? static_cast<double>(split) : 1.0;
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << "dkperf host_frames=" << hostFrames << " frames=" << frames
         << " gpu_ms=" << static_cast<double>(gpuNs) / count / 1.0e6
         << " gpu_max_ms=" << static_cast<double>(gpuMaxNs) / 1.0e6
@@ -1378,17 +1374,20 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " gpu_stencil_ms=" << static_cast<double>(gPerfMarkNs[3].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_idle_ms=" << static_cast<double>(gPerfIdleNs.exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " split_frames=" << split
-        << " late_scene_frames=" << gPerfLateSceneFrames.exchange(0, std::memory_order_relaxed)
-        << SwapGapReport("step", gPerfSwapGap[0]) << SwapGapReport("inbetween", gPerfSwapGap[1])
-        << " submits_per_frame=" << static_cast<double>(submits) / count
-        << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0
-        << CpuWaitReport("fence", gFenceWait) << CpuWaitReport("acquire", gAcquireWait)
-        << CpuWaitReport("present", gPresentWait) << CpuWaitReport("submit", gSubmitWait)
-        << " part_submits_per_frame=" << static_cast<double>(gPartSubmitWait.Count.load(std::memory_order_relaxed)) / count
-        << CpuWaitReport("part_submit", gPartSubmitWait)
-        << " early_tails=" << gPerfEarlyTails.exchange(0, std::memory_order_relaxed)
-        << CpuWaitReport("queue_buffer", gQueueBufferWait)
-        << " swap_acquires=" << gSwapAcquires.exchange(0, std::memory_order_relaxed)
+        << " late_scene_frames=" << gPerfLateSceneFrames.exchange(0, std::memory_order_relaxed);
+    AppendSwapGapReport(out, "step", gPerfSwapGap[0]);
+    AppendSwapGapReport(out, "inbetween", gPerfSwapGap[1]);
+    out << " submits_per_frame=" << static_cast<double>(submits) / count
+        << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0;
+    AppendCpuWaitReport(out, "fence", gFenceWait);
+    AppendCpuWaitReport(out, "acquire", gAcquireWait);
+    AppendCpuWaitReport(out, "present", gPresentWait);
+    AppendCpuWaitReport(out, "submit", gSubmitWait);
+    out << " part_submits_per_frame=" << static_cast<double>(gPartSubmitWait.Count.load(std::memory_order_relaxed)) / count;
+    AppendCpuWaitReport(out, "part_submit", gPartSubmitWait);
+    out << " early_tails=" << gPerfEarlyTails.exchange(0, std::memory_order_relaxed);
+    AppendCpuWaitReport(out, "queue_buffer", gQueueBufferWait);
+    out << " swap_acquires=" << gSwapAcquires.exchange(0, std::memory_order_relaxed)
         << " mailbox_copies=" << gMailboxCopies.exchange(0, std::memory_order_relaxed)
         << " mailbox_dropped=" << gMailboxDropped.exchange(0, std::memory_order_relaxed)
         << " sync_check=" << (gPerfSyncCheck.load(std::memory_order_relaxed) ? 1 : 0)

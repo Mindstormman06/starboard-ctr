@@ -211,11 +211,13 @@ void FillRoundedRect(uint8_t* pixels, uint32_t width, uint32_t height, uint32_t 
     for (int y = minY; y <= maxY; ++y) {
         uint8_t* row = pixels + static_cast<size_t>(y) * strideBytes;
         const float py = static_cast<float>(y) + 0.5F;
-        const float dy = std::max(0.0F, std::fabs(py - cy) - innerH);
+        const float qy = std::fabs(py - cy) - innerH;
+        const float dy = std::max(0.0F, qy);
         for (int x = minX; x <= maxX; ++x) {
             const float px = static_cast<float>(x) + 0.5F;
-            const float dx = std::max(0.0F, std::fabs(px - cx) - innerW);
-            const float dist = std::sqrt(dx * dx + dy * dy) - rad;
+            const float qx = std::fabs(px - cx) - innerW;
+            const float dx = std::max(0.0F, qx);
+            const float dist = std::sqrt(dx * dx + dy * dy) + std::min(std::max(qx, qy), 0.0F) - rad;
             const float cov = std::clamp(0.5F - dist, 0.0F, 1.0F);
             if (cov <= 0.0F) continue;
             const auto effAlpha = static_cast<uint8_t>(std::lround(cov * static_cast<float>(a)));
@@ -533,6 +535,21 @@ void LoadingScreenSoftwareRenderer::RenderRgba8888(uint8_t* pixels, uint32_t wid
     const int detailPx = static_cast<int>(std::lround(20.0F * scale));
     const float titleTopY = centerY - 56.0F * scale;
     const float detailTopY = centerY - 14.0F * scale;
+
+    // Subtle Starboard tricolor horizon accent above the stage title
+    // (Port Red / Sail White / Starboard Cyan, matching sm3dl-switch-setup).
+    const float accentW = 96.0F * scale;
+    const float accentH = 4.0F * scale;
+    const float accentY0 = titleTopY - 22.0F * scale;
+    const float accentY1 = accentY0 + accentH;
+    const float accentX0 = centerX - accentW * 0.5F;
+    const float segW = accentW / 3.0F;
+    FillRoundedRect(pixels, width, height, strideBytes, accentX0, accentY0, accentX0 + segW,
+                    accentY1, accentH * 0.5F, 255U, 59U, 78U, 245U);
+    FillRoundedRect(pixels, width, height, strideBytes, accentX0 + segW - 1.0F, accentY0,
+                    accentX0 + segW * 2.0F + 1.0F, accentY1, 0.0F, 248U, 250U, 252U, 255U);
+    FillRoundedRect(pixels, width, height, strideBytes, accentX0 + segW * 2.0F, accentY0,
+                    accentX0 + accentW, accentY1, accentH * 0.5F, 0U, 195U, 227U, 245U);
 
     if (mImpl->HasTtf) {
         mImpl->DrawTtfTextCentered(pixels, width, height, strideBytes, label, centerX, titleTopY,
@@ -948,25 +965,20 @@ bool SwitchLoadingScreen::Start() {
 void SwitchLoadingScreen::RenderThreadMain() {
     constexpr uint32_t kWidth = 1280U;
     constexpr uint32_t kHeight = 720U;
-    constexpr auto kFramePeriod = std::chrono::milliseconds(33);
-    uint64_t previousHash = mLastFrameHash.load(std::memory_order_acquire);
-    uint64_t seenGeneration = 0U;
-    {
-        std::scoped_lock lock(mMutex);
-        seenGeneration = mStateGeneration;
-    }
+    // Pace cleanly at 20 Hz and wake immediately on stop (never busy-redrawing on
+    // rapid shader-precompile progress ticks or byte-hashing 3.7 MB of linear RAM
+    // per frame, so UAM keeps full CPU cache and memory bandwidth).
+    constexpr auto kFramePeriod = std::chrono::milliseconds(50);
+    uint64_t previousStateHash = 0U;
 
     for (;;) {
         LoadingScreenSnapshot snap;
         {
             std::unique_lock lock(mMutex);
-            mWakeCv.wait_for(lock, kFramePeriod, [this, seenGeneration] {
-                return mStopRequested || mStateGeneration != seenGeneration;
-            });
+            mWakeCv.wait_for(lock, kFramePeriod, [this] { return mStopRequested; });
             if (mStopRequested) {
                 break;
             }
-            seenGeneration = mStateGeneration;
             snap.StageKey = mStageKey;
             snap.Label = mLabel;
             snap.Detail = mDetail;
@@ -982,13 +994,23 @@ void SwitchLoadingScreen::RenderThreadMain() {
         }
         auto* pixels = static_cast<uint8_t*>(raw);
         mRenderer.RenderRgba8888(pixels, kWidth, kHeight, stride, snap);
-        const uint64_t hash = LoadingScreenSoftwareRenderer::HashRgba8888(
-            pixels, kWidth, kHeight, stride);
         framebufferEnd(&mFramebuffer);
+
+        uint64_t stateHash = 14695981039346656037ULL;
+        auto mix = [&stateHash](uint64_t v) {
+            stateHash ^= v;
+            stateHash *= 1099511628211ULL;
+        };
+        mix(static_cast<uint64_t>(std::lround(snap.ElapsedSeconds * 20.0)));
+        mix(static_cast<uint64_t>(std::lround(snap.Fraction * 1000.0F)));
+        mix(snap.StageKey.size());
+        mix(snap.Detail.size());
+        for (char c : snap.Detail) mix(static_cast<uint8_t>(c));
+
         mFramesPresented.fetch_add(1U, std::memory_order_acq_rel);
-        mLastFrameHash.store(hash, std::memory_order_release);
-        if (hash != previousHash) {
-            previousHash = hash;
+        mLastFrameHash.store(stateHash, std::memory_order_release);
+        if (stateHash != previousStateHash) {
+            previousStateHash = stateHash;
             mDistinctFrameHashes.fetch_add(1U, std::memory_order_acq_rel);
         }
     }

@@ -98,6 +98,11 @@ GfxRenderingAPI* CreateDeko3dRenderingApi();
 // data. Does nothing without an initialized deko3d backend.
 void Deko3dRenderImGuiDrawData(const ImDrawData* data);
 
+// Live deko3d swapchain dimensions (updated on Init and docked/handheld
+// OnResize). Lock-free so the game thread's window/ImGui queries stay in sync
+// with live dock transitions when SDL has no native window (mNoWindow).
+bool Deko3dWindowDimensions(uint32_t* width, uint32_t* height) noexcept;
+
 // The "dkperf ..." line of logs/perf.txt (the deko3d counterpart of glperf,
 // tools/sm3dl/compare_backends.py): GPU time per presented frame since the
 // last call, from timestamps at the start and the end of each frame. Empty

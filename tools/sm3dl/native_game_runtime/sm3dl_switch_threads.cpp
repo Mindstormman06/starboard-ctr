@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <locale>
 #include <mutex>
 #include <pthread.h>
 #include <sstream>
@@ -280,9 +281,19 @@ std::string SwitchThreadPerfSummary() {
             auto& role = totals[static_cast<size_t>(record.Role)];
             ++role.Threads;
             uint64_t ticks = 0;
-            Result result = svcGetInfo(&ticks, InfoType_ThreadTickCount, record.ThreadHandle,
-                                       UINT64_MAX);
-            if (R_FAILED(result)) {
+            static std::atomic<bool> useDeprecatedTickInfo{false};
+            Result result = 1;
+            if (!useDeprecatedTickInfo.load(std::memory_order_relaxed)) {
+                result = svcGetInfo(&ticks, InfoType_ThreadTickCount, record.ThreadHandle,
+                                    UINT64_MAX);
+                if (R_FAILED(result)) {
+                    result = svcGetInfo(&ticks, InfoType_ThreadTickCountDeprecated,
+                                        record.ThreadHandle, UINT64_MAX);
+                    if (R_SUCCEEDED(result)) {
+                        useDeprecatedTickInfo.store(true, std::memory_order_relaxed);
+                    }
+                }
+            } else {
                 result = svcGetInfo(&ticks, InfoType_ThreadTickCountDeprecated,
                                     record.ThreadHandle, UINT64_MAX);
             }
@@ -304,6 +315,7 @@ std::string SwitchThreadPerfSummary() {
     }
     const auto& layout = Layout();
     std::ostringstream text;
+    text.imbue(std::locale::classic());
     text.setf(std::ios::fixed);
     text.precision(1);
     text << "threads: layout=" << SwitchThreadLayoutName(layout.Layout)

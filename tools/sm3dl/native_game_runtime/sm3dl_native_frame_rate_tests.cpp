@@ -975,5 +975,46 @@ void RunNativeFrameRateTests() {
                 throw std::runtime_error("pair cadence did not cleanly return to 1-refresh mode after spike");
             }
         }
+
+        // Sleep/Wake, HOME return, or Dock/Undock discontinuity (>= 100 ms gap):
+        // must cleanly resync with 1 refresh at mid-bucket (0.5) from both normal
+        // mode (never tripping pair mode) and active pair mode (cleanly exiting).
+        {
+            Sm3dlNativeGame::NativePairCadenceController sleepCtrl;
+            const auto wakeNormal = sleepCtrl.PlanRefresh(true, 180.0, 0.5); // 3-second pause
+            if (!wakeNormal.Active || wakeNormal.Due != 1U || wakeNormal.NextPhase != 0.5) {
+                throw std::runtime_error("normal-mode sleep/wake did not resync cleanly to due=1, phase=0.5");
+            }
+            sleepCtrl.ConsumePlannedOverride();
+            if (sleepCtrl.DecidePairPass(true, 1U, false, 0U, false, 8.0) || sleepCtrl.InPairMode()) {
+                throw std::runtime_error("normal-mode sleep/wake falsely entered pair mode");
+            }
+
+            // Now enter pair mode on a real catch-up (2.0 refreshes on even parity),
+            // then simulate a 1-second HOME/dock discontinuity (60 refreshes).
+            const auto enterPlan = sleepCtrl.PlanRefresh(true, 2.0, 0.5);
+            // Odd parity first (1 refresh completes step), then even parity catch-up.
+            if (enterPlan.Due != 1U) {
+                throw std::runtime_error("expected odd-parity deferral before pair entry");
+            }
+            sleepCtrl.ConsumePlannedOverride();
+            (void)sleepCtrl.DecidePairPass(true, 1U, true, 1U, true, 24.0);
+            const auto evenEnter = sleepCtrl.PlanRefresh(true, 2.0, 0.5);
+            if (evenEnter.Due != 2U) {
+                throw std::runtime_error("expected even-parity pair entry");
+            }
+            sleepCtrl.ConsumePlannedOverride();
+            if (!sleepCtrl.DecidePairPass(true, 2U, true, 1U, true, 24.0) || !sleepCtrl.InPairMode()) {
+                throw std::runtime_error("failed to enter pair mode before sleep test");
+            }
+            const auto wakePair = sleepCtrl.PlanRefresh(true, 60.0, 0.5);
+            if (!wakePair.Active || wakePair.Due != 1U || wakePair.NextPhase != 0.5) {
+                throw std::runtime_error("pair-mode sleep/wake did not resync cleanly to due=1, phase=0.5");
+            }
+            sleepCtrl.ConsumePlannedOverride();
+            if (sleepCtrl.DecidePairPass(true, 1U, false, 0U, false, 8.0) || sleepCtrl.InPairMode()) {
+                throw std::runtime_error("pair-mode sleep/wake remained stuck in pair mode");
+            }
+        }
     }
 }

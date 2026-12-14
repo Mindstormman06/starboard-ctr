@@ -33,6 +33,10 @@ public:
     static constexpr double kCatchUpThreshold = 1.85;
     static constexpr double kMinSteadyElapsed = 0.85;
     static constexpr double kMaxSteadyElapsed = 1.20;
+    // Wall-clock gap >= 6 refreshes (100 ms: Sleep/Wake, HOME return,
+    // dock/undock transition) resyncs cleanly with 1 refresh at mid-bucket
+    // instead of falsely tripping 2-refresh pair mode or holding stale mode.
+    static constexpr double kDiscontinuityRefreshes = 6.0;
 
     struct Config {
         double FastStepMs = kDefaultFastStepMs;
@@ -57,6 +61,10 @@ public:
         if (!eligible) {
             return {};
         }
+        const double clampedElapsed = std::max(0.0, elapsedRefreshes);
+        if (clampedElapsed >= kDiscontinuityRefreshes) {
+            return {true, 1U, kMidBucketPhase};
+        }
         if (mExitPending) {
             // Return the 1 refresh borrowed on entry and land mid-bucket (0.5)
             // so normal 60 Hz / 59.94 Hz jitter cannot trigger due=0 next frame.
@@ -65,7 +73,6 @@ public:
         if (mInPairMode) {
             return {true, 2U, kMidBucketPhase};
         }
-        const double clampedElapsed = std::max(0.0, elapsedRefreshes);
         const double clampedPhase = std::max(0.0, currentPhase);
         const double total = clampedPhase + clampedElapsed;
         if (total < 0.25) {

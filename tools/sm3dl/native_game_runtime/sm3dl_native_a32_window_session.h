@@ -703,6 +703,11 @@ private:
   // or enqueue), ms, and of the PICA capture inside the guest's GX
   // commands (SubmitDrawPacket), cumulative.
   double perfLineGameMs = 0.0;
+  // Switch startup-cached heap-check flags and one-shot post-prep receipt flag
+  // (read at setup so frame 150 does not open SD files on the game thread).
+  bool switchHeapStatsEnabled = false;
+  uint32_t switchHeapCheckWindows = 0U;
+  bool switchRuntimeReceiptPostPrepWritten = false;
   // DSP HLE frames of one refresh: storage reused across refreshes.
   std::vector<int16_t> refreshAudioSamples;
   // config/audio_deferred (Switch, absent = on, "0" = off): DSP frames of

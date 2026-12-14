@@ -10,6 +10,7 @@
 #include "sm3dl_native_input_frame_delay.h"
 #include "sm3dl_whole_aot_gcov.h"
 #include <fstream>
+#include <locale>
 #include <sstream>
 #include "fast/renderer3ds/pica_surface_debug.h"
 #include "sm3dl_native_room_shadow_shell.h"
@@ -1054,14 +1055,26 @@ bool NativeA32WindowSession::RunFrame() {
       }
     }
     fpsCounter.Observe(fpsCounterNow);
-    const float fontSize = std::max(16.0F, static_cast<float>(height) / 24.0F);
-    const ImVec2 position(fontSize * 0.5F, fontSize * 0.4F);
+    // Bottom-left pill: stays completely clear of the top-left Coin/World HUD.
+    const float fontSize = std::max(15.0F, std::round(static_cast<float>(height) / 36.0F));
+    const float padX = std::round(fontSize * 0.55F);
+    const float padY = std::round(fontSize * 0.28F);
+    const float margin = std::round(static_cast<float>(height) * 0.024F);
+    ImFont *font = ImGui::GetFont();
+    const ImVec2 textSz = font != nullptr
+                              ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0F, fpsCounter.Text())
+                              : ImVec2(fontSize * 9.0F, fontSize);
+    const float pillH = fontSize + padY * 2.0F;
+    const ImVec2 pMin(margin, std::round(static_cast<float>(height) - margin - pillH));
+    const ImVec2 pMax(pMin.x + textSz.x + padX * 2.0F, pMin.y + pillH);
+    const float radius = pillH * 0.35F;
     auto *drawList = ImGui::GetForegroundDrawList();
-    drawList->AddText(ImGui::GetFont(), fontSize,
-                      ImVec2(position.x + 2.0F, position.y + 2.0F),
+    drawList->AddRectFilled(pMin, pMax, IM_COL32(16, 22, 34, 196), radius);
+    drawList->AddRect(pMin, pMax, IM_COL32(255, 255, 255, 58), radius, 0, 1.0F);
+    const ImVec2 textPos(std::round(pMin.x + padX), std::round(pMin.y + padY));
+    drawList->AddText(font, fontSize, ImVec2(textPos.x + 1.0F, textPos.y + 1.0F),
                       IM_COL32(0, 0, 0, 200), fpsCounter.Text());
-    drawList->AddText(ImGui::GetFont(), fontSize, position,
-                      IM_COL32(255, 255, 80, 255), fpsCounter.Text());
+    drawList->AddText(font, fontSize, textPos, IM_COL32(255, 244, 110, 255), fpsCounter.Text());
   }
   // Comparison cycle: the active variant in the corner while it runs.
   if (guiFrameActive && abCycleVisible) {
@@ -1069,9 +1082,14 @@ bool NativeA32WindowSession::RunFrame() {
     char abLabel[48];
     std::snprintf(abLabel, sizeof(abLabel), "test %u %s", abIndex,
                   Fast::PicaAbCycle::NameOfIndex(Fast::PicaAbCycle::GetConfig(), abIndex));
-    // Bottom-left corner: no HUD element of the single-screen layouts is there.
+    // Bottom-left corner: stack above the FPS pill if it is visible.
     const float abFont = std::max(16.0F, static_cast<float>(height) / 20.0F);
-    const ImVec2 abPosition(abFont * 0.5F, static_cast<float>(height) - abFont * 1.5F);
+    const float fpsStack = fpsCounterOn
+                               ? (std::max(15.0F, std::round(static_cast<float>(height) / 36.0F)) * 1.56F +
+                                  std::round(static_cast<float>(height) * 0.036F))
+                               : 0.0F;
+    const ImVec2 abPosition(abFont * 0.5F,
+                            static_cast<float>(height) - abFont * 1.5F - fpsStack);
     auto *abList = ImGui::GetForegroundDrawList();
     abList->AddText(ImGui::GetFont(), abFont, ImVec2(abPosition.x + 2.0F, abPosition.y + 2.0F),
                     IM_COL32(0, 0, 0, 200), abLabel);
@@ -1734,8 +1752,16 @@ bool NativeA32WindowSession::RunFrame() {
           "pica_diag", "visual_present", "visual_replay", "present", "pacing_wait"};
       // The line is built in memory and written in one piece: by the
       // service thread (config/offload_perf) or here, as before.
+      // Reuse one classic-locale ostringstream across windows so we avoid
+      // per-window locale mutexes and repeated heap growth on the game thread.
       const auto perfLineStart = std::chrono::steady_clock::now();
-      std::ostringstream perf;
+      static std::ostringstream perf = [] {
+        std::ostringstream s;
+        s.imbue(std::locale::classic());
+        return s;
+      }();
+      perf.str("");
+      perf.clear();
       perf << "host_frames=" << runFrameCount << " fps=" << (hostFrames / seconds)
            << " guest_fps=" << ((frameCount - windowGuestFrames) / seconds) << " ms/frame:";
       for (size_t index = 0; index < values.size(); ++index) {
@@ -2174,9 +2200,9 @@ bool NativeA32WindowSession::RunFrame() {
       // GPU residency and memory: every live count and byte total must stay
       // bounded over a long session (a texture cache that never released
       // ran the console out of memory after ~8 minutes).
+      const auto gpu = api.GetNativePicaBackendStats();
       {
         constexpr double kMb = 1024.0 * 1024.0;
-        const auto gpu = api.GetNativePicaBackendStats();
         perf << " gl_textures_live=" << gpu.TexturesLive
              << " gl_tex_mb=" << (gpu.TextureBytes / kMb)
              << " gl_tex_budget_mb=" << (gpu.TextureBudgetBytes / kMb)
@@ -2212,11 +2238,6 @@ bool NativeA32WindowSession::RunFrame() {
         // (a corrupted heap crashes there): opt-in only, with
         // config/heap_stats or config/gpu_timing, every 20th window.
         static uint32_t heapWindows = 0U;
-        static const bool heapStats = [] {
-          const auto &id = StarboardCtr::GetTitleHooks().Identity;
-          return std::ifstream(id.SwitchConfigPath("heap_stats")).good() ||
-                 std::ifstream(id.SwitchConfigPath("gpu_timing")).good();
-        }();
         if (&__malloc_current_mallinfo != nullptr) {
           const volatile size_t& arena = __malloc_current_mallinfo.arena;
           perf << " heap_arena_mb=" << (static_cast<double>(arena) / kMb);
@@ -2225,27 +2246,15 @@ bool NativeA32WindowSession::RunFrame() {
           const volatile size_t& peak = __malloc_max_sbrked_mem;
           perf << " heap_arena_peak_mb=" << (static_cast<double>(peak) / kMb);
         }
-        // config/heap_check_windows (1-1000): walk the heap (mallinfo) every
-        // N windows; a corruption is then found within ~N*5 s of when it
-        // happened. Also enabled every 20 windows by config/heap_stats or
-        // config/gpu_timing. Absent: never (mallinfo holds the malloc lock and
-        // is what trips over a damaged heap).
-        static const uint32_t heapCheckWindows = [] {
-          std::ifstream input(
-              StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("heap_check_windows"));
-          long long value = 0;
-          return input && (input >> value) && value >= 1 && value <= 1000
-                     ? static_cast<uint32_t>(value)
-                     : 0U;
-        }();
-        const uint32_t heapEvery = heapCheckWindows != 0U ? heapCheckWindows : 20U;
+        const uint32_t heapEvery =
+            switchHeapCheckWindows != 0U ? switchHeapCheckWindows : 20U;
         // Not mallinfo(): with a corrupted free list (a double free leaves
         // p->bk == p) its walk never ends while it holds the malloc lock, and
         // the whole process freezes without a crash report (switch-logs/
         // crash1, 2026-10-17). The bounded walk checks every link and reports
         // instead (sm3dl_heap_bin_check.h); after a corruption it stops.
         static bool heapCorrupt = false;
-        if ((heapStats || heapCheckWindows != 0U) && !heapCorrupt &&
+        if ((switchHeapStatsEnabled || switchHeapCheckWindows != 0U) && !heapCorrupt &&
             heapWindows++ % heapEvery == 0U) {
           uint64_t usedBytes = 0U;
           Sm3dlNativeGame::HeapBinCheckResult heap;
@@ -2284,7 +2293,7 @@ bool NativeA32WindowSession::RunFrame() {
       // (config/gl_state_cache), binds, uniform uploads and render-thread
       // time inside SubmitPicaDraw.
       {
-        const auto gl = api.GetNativePicaBackendStats();
+        const auto& gl = gpu;
         if (gl.GlStatsEnabled) {
           static decltype(api.GetNativePicaBackendStats()) windowGl{};
           if (gl.PicaDraws < windowGl.PicaDraws ||
@@ -2480,7 +2489,7 @@ bool NativeA32WindowSession::RunFrame() {
         abState.Running.store(running, std::memory_order_relaxed);
       }
       if (perfWriter.has_value()) {
-        (void)perfWriter->Push(std::move(perf).str());
+        (void)perfWriter->Push(perf.str());
       } else {
         // The SD write (open, write, close) as before, on this thread.
         Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PerfFileClose);
@@ -2497,10 +2506,16 @@ bool NativeA32WindowSession::RunFrame() {
       Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::FrameEnd);
     }
   }
-  // Write once at the first frame and at most once more when a persistent
-  // geometry is first observed. Periodic receipt writes would put
-  // synchronous SD filesystem work directly in the presentation loop.
-  if (runFrameCount == 1U || !gSwitchPicaGeometryCacheObserved) {
+  // Write once at the first frame, once after initial preparation once the
+  // guest has advanced past startup (so deko3d receipts still show live
+  // host_frames/guest_frames > 1 without repeating synchronous SD writes every
+  // 10 seconds during gameplay), and once when a persistent GL geometry cache
+  // is first observed.
+  const bool needPostPrepReceipt =
+      !switchRuntimeReceiptPostPrepWritten && runFrameCount >= 120U &&
+      preparationScreen.Done();
+  if (runFrameCount == 1U || needPostPrepReceipt ||
+      (!gSwitchPicaGeometryCacheObserved && gSwitchPicaGeometryCacheEnabled)) {
     const auto wholeAotStats =
         Sm3dlNativeGame::GetSm3dlCompiledFunctionStats();
     gSwitchWholeAotBlockLimitExits =
@@ -2514,15 +2529,16 @@ bool NativeA32WindowSession::RunFrame() {
         picaBackend.GeometryPersistentUploads;
     gSwitchPicaGeometryRegistryEntries =
         picaBackend.GeometryRegistryEntries;
-    gSwitchPicaGeometryCacheObserved =
+    const bool observedNow =
         gSwitchPicaGeometryPersistentDraws != 0U &&
         gSwitchPicaGeometryPersistentUploads != 0U &&
         gSwitchPicaGeometryRegistryEntries != 0U;
-    // Also every 600 host frames: without the geometry cache (deko3d) the
-    // file stayed at host_frames=1/guest_frames=1, which read as a stalled
-    // guest (24/10, p5 on the console).
-    if (runFrameCount == 1U || gSwitchPicaGeometryCacheObserved ||
-        runFrameCount % 600U == 0U) {
+    const bool newlyObserved = observedNow && !gSwitchPicaGeometryCacheObserved;
+    gSwitchPicaGeometryCacheObserved = observedNow;
+    if (runFrameCount == 1U || newlyObserved || needPostPrepReceipt) {
+      if (needPostPrepReceipt) {
+        switchRuntimeReceiptPostPrepWritten = true;
+      }
       WriteSwitchBootStage("runtime_running");
     }
   }

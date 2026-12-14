@@ -884,7 +884,10 @@ bool ExtractStaticSm3dlShaders(const std::filesystem::path& romfsPath,
 
     std::error_code ec;
     if (std::filesystem::is_regular_file(romfsPath, ec)) {
-        std::ifstream img(romfsPath, std::ios::binary);
+        std::vector<char> ioBuf(256U << 10);
+        std::ifstream img;
+        img.rdbuf()->pubsetbuf(ioBuf.data(), static_cast<std::streamsize>(ioBuf.size()));
+        img.open(romfsPath, std::ios::binary);
         if (!img) {
             if (error != nullptr) *error = "could not open romfs.bin: " + romfsPath.string();
             return false;
@@ -1336,9 +1339,12 @@ bool RunSwitchShaderPrecompileIfNeeded(const std::filesystem::path& switchRootDi
         auto workerEntry = [](void* arg) {
             auto* c = static_cast<CompileCtx*>(arg);
             std::vector<CompiledShaderBlob> batch;
-            batch.reserve(32U);
+            batch.reserve(64U);
             const size_t total = std::max<size_t>(1U, c->TotalJobs);
-            for (size_t i = 0U; i < c->Pending->size(); ++i) {
+            const size_t pendingTotal = c->Pending->size();
+            const auto compileStart = std::chrono::steady_clock::now();
+            auto lastUiUpdate = compileStart - std::chrono::milliseconds(200);
+            for (size_t i = 0U; i < pendingTotal; ++i) {
                 if (c->Cancel.load(std::memory_order_acquire)) break;
                 const StaticPrecompileShaderJob* job = (*c->Pending)[i];
                 std::vector<uint8_t> dksh;
@@ -1354,17 +1360,35 @@ bool RunSwitchShaderPrecompileIfNeeded(const std::filesystem::path& switchRootDi
                 } else {
                     c->CompiledFailed.fetch_add(1U, std::memory_order_relaxed);
                 }
-                if (batch.size() >= 32U) {
+                if (batch.size() >= 64U) {
                     (void)AppendPartialPrecompileLog(*c->PartPath, batch);
                     batch.clear();
                 }
-                const size_t doneNow = c->AlreadyDone + i + 1U;
-                const unsigned pct = static_cast<unsigned>((doneNow * 100U) / total);
-                const float barFrac = 0.07F + 0.78F * (static_cast<float>(doneNow) / static_cast<float>(total));
-                char detail[96];
-                std::snprintf(detail, sizeof(detail), "First-time shader setup: %zu / %zu (%u%%)",
-                              doneNow, total, pct);
-                SwitchLoadingScreen::Instance().SetProgress(barFrac, detail);
+                const auto now = std::chrono::steady_clock::now();
+                const bool isLast = (i + 1U == pendingTotal);
+                if (isLast || (now - lastUiUpdate) >= std::chrono::milliseconds(100)) {
+                    lastUiUpdate = now;
+                    const size_t doneNow = c->AlreadyDone + i + 1U;
+                    const unsigned pct = static_cast<unsigned>((doneNow * 100U) / total);
+                    const float barFrac =
+                        0.07F + 0.78F * (static_cast<float>(doneNow) / static_cast<float>(total));
+                    char detail[112];
+                    const double elapsed = std::chrono::duration<double>(now - compileStart).count();
+                    const size_t remaining = pendingTotal - (i + 1U);
+                    if (i + 1U >= 24U && remaining > 0U && elapsed >= 0.5) {
+                        const double remSec =
+                            (elapsed / static_cast<double>(i + 1U)) * static_cast<double>(remaining);
+                        const unsigned eta = static_cast<unsigned>(std::max(1.0, std::ceil(remSec)));
+                        std::snprintf(detail, sizeof(detail),
+                                      "First-time setup: %u%% (%zu / %zu) - ~%us left",
+                                      pct, doneNow, total, eta);
+                    } else {
+                        std::snprintf(detail, sizeof(detail),
+                                      "First-time setup: %u%% (%zu / %zu)",
+                                      pct, doneNow, total);
+                    }
+                    SwitchLoadingScreen::Instance().SetProgress(barFrac, detail);
+                }
             }
             if (!batch.empty()) {
                 (void)AppendPartialPrecompileLog(*c->PartPath, batch);

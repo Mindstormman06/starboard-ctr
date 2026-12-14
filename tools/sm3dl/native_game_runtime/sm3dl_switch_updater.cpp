@@ -1514,7 +1514,8 @@ bool InitSwitchCurlGlobal(std::string* error) {
 void ConfigureGitHubCurl(CURL* curl,
                          const std::string& urlStr,
                          long timeoutSeconds,
-                         const std::atomic<bool>* cancelFlag) noexcept {
+                         const std::atomic<bool>* cancelFlag,
+                         long connectTimeoutSeconds = 15L) noexcept {
     curl_easy_setopt(curl, CURLOPT_URL, urlStr.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "sm3dl-switch-updater/1");
     // Keep libcurl's socket recv buffer at 16 KiB: larger values (e.g. 64 KiB)
@@ -1534,7 +1535,7 @@ void ConfigureGitHubCurl(CURL* curl,
     // Follow redirects manually so every hop is validated against the GitHub
     // allowlist BEFORE connecting and 302 HTML bodies can never mix into payloads.
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, connectTimeoutSeconds);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSeconds);
@@ -1546,6 +1547,18 @@ void ConfigureGitHubCurl(CURL* curl,
     }
 }
 
+bool SwitchHasInternetConnection() noexcept {
+    if (R_FAILED(nifmInitialize(NifmServiceType_User))) {
+        return true; // fall back to letting curl check if nifm:u is unavailable
+    }
+    NifmInternetConnectionType connType{};
+    u32 wifiStrength = 0U;
+    NifmInternetConnectionStatus status{};
+    const Result rc = nifmGetInternetConnectionStatus(&connType, &wifiStrength, &status);
+    nifmExit();
+    return R_SUCCEEDED(rc) && status == NifmInternetConnectionStatus_Connected;
+}
+
 bool FetchGitHubHttpsBytes(std::string_view url,
                            uint64_t maxBytes,
                            uint64_t expectedTotal,
@@ -1553,13 +1566,23 @@ bool FetchGitHubHttpsBytes(std::string_view url,
                            SwitchUpdateProgressCallback progress,
                            void* progressUser,
                            const std::atomic<bool>* cancelFlag,
-                           std::string* error) {
+                           std::string* error,
+                           bool silentBackground = false) {
     out.clear();
     if (!ValidateSwitchReleaseUrl(url)) {
         return SetError(error, "URL is not an allowed GitHub HTTPS release URL");
     }
     if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire)) {
         return SetError(error, "update cancelled");
+    }
+    // For silent background launch checks, bail out immediately in <1 ms when
+    // the console is offline or in Airplane Mode instead of waking bsd:u / DNS.
+    bool isLocalTestUrl = false;
+#if defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST)
+    isLocalTestUrl = url.starts_with(SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX);
+#endif
+    if (silentBackground && !isLocalTestUrl && !SwitchHasInternetConnection()) {
+        return SetError(error, "offline");
     }
     ScopedSwitchSockets sockets;
     if (!sockets.Active) {
@@ -1592,7 +1615,8 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         CurlBufferState state{
             curl, &out, maxBytes, expectedTotal, progress, progressUser, cancelFlag, false, false};
         char curlDetail[CURL_ERROR_SIZE] = {};
-        ConfigureGitHubCurl(curl, currentUrl, 30L, cancelFlag);
+        ConfigureGitHubCurl(curl, currentUrl, silentBackground ? 10L : 30L, cancelFlag,
+                            silentBackground ? 5L : 15L);
         curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, curlDetail);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteBytesCallback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
@@ -1769,9 +1793,11 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
 bool FetchSwitchReleaseManifestHttps(std::string_view manifestUrl,
                                      SwitchReleaseManifest& out,
                                      std::string* error,
-                                     const std::atomic<bool>* cancelFlag) {
+                                     const std::atomic<bool>* cancelFlag,
+                                     bool silentBackground) {
     std::vector<uint8_t> body;
-    if (!FetchGitHubHttpsBytes(manifestUrl, kMaxManifestBytes, 0U, body, nullptr, nullptr, cancelFlag, error)) {
+    if (!FetchGitHubHttpsBytes(manifestUrl, kMaxManifestBytes, 0U, body, nullptr, nullptr, cancelFlag, error,
+                               silentBackground)) {
         return false;
     }
     const std::string_view text(reinterpret_cast<const char*>(body.data()), body.size());

@@ -1153,8 +1153,14 @@ void DrawUpdateToast(State& state, float width, float height) {
     const float textW = TextWidth(BodyFont(state.Fonts), textSize, text.c_str());
     const float pillW = std::min(width - textSize * 2.0F, padX * 2.0F + dotR * 2.0F + dotGap + textW);
     const float pillH = textSize + padY * 2.0F;
-    const float margin = std::round(height * 0.028F);
-    const ImVec2 pMin(margin, std::round(height - margin - pillH));
+    const float margin = std::round(height * 0.024F);
+    const float gap = std::round(height * 0.010F);
+    const float hudFont = std::max(15.0F, std::round(height / 36.0F));
+    const float hudPillH = hudFont + std::round(hudFont * 0.28F) * 2.0F;
+    float bottomStack = 0.0F;
+    if (state.FpsCounter) bottomStack += hudPillH + gap;
+    if (state.GpuTime) bottomStack += hudPillH + gap;
+    const ImVec2 pMin(margin, std::round(height - margin - bottomStack - pillH));
     const ImVec2 pMax(pMin.x + pillW, pMin.y + pillH);
     const float radius = pillH * 0.5F;
     ImDrawList* list = ImGui::GetForegroundDrawList();
@@ -1254,7 +1260,8 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
                 state.UpdaterThread = std::thread([controller, manifestUrl, cancelFlag, runningFlag, statePtr]() {
                     SwitchReleaseManifest fetched{};
                     std::string err;
-                    const bool ok = FetchSwitchReleaseManifestHttps(manifestUrl, fetched, &err, cancelFlag);
+                    const bool ok =
+                        FetchSwitchReleaseManifestHttps(manifestUrl, fetched, &err, cancelFlag, /*silentBackground=*/true);
                     if (!cancelFlag->load(std::memory_order_acquire)) {
                         std::string toastText;
                         if (controller->OnBackgroundCheckCompleted(ok, fetched, &toastText) && !toastText.empty()) {
@@ -1369,6 +1376,12 @@ bool Sample(Buttons buttons) {
 #endif
     if (wasOpen != state.TheMenu.Open()) {
         state.LogLines.push_back(std::string("open=") + (state.TheMenu.Open() ? "1" : "0"));
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+        if (state.TheMenu.Open()) {
+            std::lock_guard<std::mutex> lock(state.ToastMutex);
+            state.UpdateToastStarted.reset();
+        }
+#endif
     }
     // Also true just after closing while the closing button is still down
     // (Menu::HoldsInput): the game must not get that press.
@@ -1396,15 +1409,28 @@ void Draw(uint32_t width, uint32_t height) {
     const float w = static_cast<float>(width);
     const float h = static_cast<float>(height);
     if (state.GpuTime) {
-        // Under the picture-rate counter (same font size and corner).
-        const float fontSize = std::max(16.0F, h / 24.0F);
-        const float y = fontSize * 0.4F + (state.FpsCounter ? fontSize * 1.15F : 0.0F);
+        // Bottom-left pill, stacked cleanly above the FPS pill when both are enabled.
+        const float fontSize = std::max(15.0F, std::round(h / 36.0F));
+        const float padX = std::round(fontSize * 0.55F);
+        const float padY = std::round(fontSize * 0.28F);
+        const float margin = std::round(h * 0.024F);
+        const float gap = std::round(h * 0.010F);
+        const float pillH = fontSize + padY * 2.0F;
         char text[32];
         std::snprintf(text, sizeof(text), "GPU %.1f ms", state.GpuMs);
+        ImFont* font = ImGui::GetFont();
+        const ImVec2 textSz =
+            font != nullptr ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0F, text) : ImVec2(fontSize * 6.0F, fontSize);
+        const float stackY = state.FpsCounter ? (pillH + gap) : 0.0F;
+        const ImVec2 pMin(margin, std::round(h - margin - stackY - pillH));
+        const ImVec2 pMax(pMin.x + textSz.x + padX * 2.0F, pMin.y + pillH);
+        const float radius = pillH * 0.35F;
         ImDrawList* list = ImGui::GetForegroundDrawList();
-        list->AddText(ImGui::GetFont(), fontSize, ImVec2(fontSize * 0.5F + 2.0F, y + 2.0F), IM_COL32(0, 0, 0, 200),
-                      text);
-        list->AddText(ImGui::GetFont(), fontSize, ImVec2(fontSize * 0.5F, y), IM_COL32(120, 255, 160, 255), text);
+        list->AddRectFilled(pMin, pMax, IM_COL32(16, 22, 34, 196), radius);
+        list->AddRect(pMin, pMax, IM_COL32(255, 255, 255, 58), radius, 0, 1.0F);
+        const ImVec2 textPos(std::round(pMin.x + padX), std::round(pMin.y + padY));
+        list->AddText(font, fontSize, ImVec2(textPos.x + 1.0F, textPos.y + 1.0F), IM_COL32(0, 0, 0, 200), text);
+        list->AddText(font, fontSize, textPos, IM_COL32(120, 255, 160, 255), text);
     }
     if (state.TheMenu.Open()) {
         DrawMenu(state, w, h);

@@ -664,6 +664,14 @@ void GfxWindowBackendSDL2::SetMouseCallbacks(bool (*onMouseButtonDown)(int btn),
 
 void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int32_t* posX, int32_t* posY) {
     if (mNoWindow) {
+#ifdef __SWITCH__
+        uint32_t dkWidth = 0U;
+        uint32_t dkHeight = 0U;
+        if (Fast::Deko3dWindowDimensions(&dkWidth, &dkHeight)) {
+            mWindowWidth = static_cast<int>(dkWidth);
+            mWindowHeight = static_cast<int>(dkHeight);
+        }
+#endif
         *width = static_cast<uint32_t>(mWindowWidth);
         *height = static_cast<uint32_t>(mWindowHeight);
         *posX = 0;
