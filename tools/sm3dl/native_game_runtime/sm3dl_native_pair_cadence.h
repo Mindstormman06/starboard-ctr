@@ -1,0 +1,178 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+
+namespace Sm3dlNativeGame {
+
+// Balances config/fps60_pair (presenting both the step picture and its paired
+// in-between picture from one 2-refresh pass) and shields 60 FPS realtime
+// cadence from three distinct hardware jitter sources:
+//
+// 1. Sub-millisecond vsync / 59.94 Hz drift across the 0.0 / 1.0 phase cliff:
+//    Holding phase centered at 0.5 within the normal 1-refresh deadband
+//    ([0.75, 1.85) refreshes, re-centering when elapsed is within 0.85..1.20
+//    refreshes) prevents 59.94 Hz TVs and ±2 ms swapchain jitter from ever
+//    causing due=0 (duplicate freeze) or spurious due=2 cadence glitches.
+// 2. Odd-parity due=2 step splits:
+//    In 30 Hz gameplay (2 refreshes per step), running due=2 when the very
+//    next refresh already completes step S finishes S on refresh 0 and starts
+//    S+1 on refresh 1, skipping S's in-between picture (+1.0 jump). Tracking
+//    step parity defers catch-up by 1 frame so due=2 always executes on even
+//    parity (whole step S+1).
+// 3. The stateless (2, 1, 2, 1) 40 Hz limit cycle:
+//    Once pair mode is entered on an even-parity whole step, each subsequent
+//    host frame runs 2 refreshes (balanced (2, 2, 2, 2), full 33.33 ms budget,
+//    0 freezes, 0 skips) until consecutive fast steps (<= FastStepMs) trigger
+//    a clean, refresh-conserving return to (1, 1, 1, 1) at mid-bucket phase 0.5.
+class NativePairCadenceController {
+public:
+    static constexpr double kDefaultFastStepMs = 13.5;
+    static constexpr uint32_t kDefaultFastStreakToExit = 15U;
+    static constexpr double kMidBucketPhase = 0.5;
+    static constexpr double kCatchUpThreshold = 1.85;
+    static constexpr double kMinSteadyElapsed = 0.85;
+    static constexpr double kMaxSteadyElapsed = 1.20;
+
+    struct Config {
+        double FastStepMs = kDefaultFastStepMs;
+        uint32_t FastStreakToExit = kDefaultFastStreakToExit;
+    };
+
+    NativePairCadenceController() noexcept = default;
+    explicit NativePairCadenceController(Config config) noexcept : mConfig(config) {}
+
+    struct RefreshPlan {
+        bool Active = false;
+        uint32_t Due = 1U;
+        double NextPhase = kMidBucketPhase;
+    };
+
+    // Pure peek called before advancing NativePresentationScheduler on each
+    // host frame. Does not mutate state so early-return frames (menu pause,
+    // inactive surface, preparation screen) can simply call Reset().
+    [[nodiscard]] RefreshPlan PlanRefresh(bool eligible,
+                                          double elapsedRefreshes,
+                                          double currentPhase) const noexcept {
+        if (!eligible) {
+            return {};
+        }
+        if (mExitPending) {
+            // Return the 1 refresh borrowed on entry and land mid-bucket (0.5)
+            // so normal 60 Hz / 59.94 Hz jitter cannot trigger due=0 next frame.
+            return {true, 1U, kMidBucketPhase};
+        }
+        if (mInPairMode) {
+            return {true, 2U, kMidBucketPhase};
+        }
+        const double clampedElapsed = std::max(0.0, elapsedRefreshes);
+        const double clampedPhase = std::max(0.0, currentPhase);
+        const double total = clampedPhase + clampedElapsed;
+        if (total < 0.25) {
+            return {true, 0U, total};
+        }
+        if (total < kCatchUpThreshold) {
+            const double nextPhase =
+                (clampedElapsed >= kMinSteadyElapsed && clampedElapsed <= kMaxSteadyElapsed)
+                    ? kMidBucketPhase
+                    : std::clamp(total - 1.0, 0.25, 0.85);
+            return {true, 1U, nextPhase};
+        }
+        // Genuine catch-up needed (total >= 1.85 refreshes). If the next single
+        // refresh already completes the in-progress 30 Hz step (odd parity),
+        // run 1 refresh first so the 2-refresh batch lands on even parity next
+        // frame without skipping an in-between picture.
+        if (mNextRefreshCompletesStep) {
+            return {true, 1U, std::clamp(total - 1.0, 0.85, 1.50)};
+        }
+        return {true, 2U, kMidBucketPhase};
+    }
+
+    // Called once the host frame commits to running guest refreshes.
+    void ConsumePlannedOverride() noexcept {
+        if (mExitPending) {
+            mExitPending = false;
+            mInPairMode = false;
+            mFastStreak = 0U;
+        }
+    }
+
+    // Called after the guest refresh loop finishes for this host frame.
+    // Updates 30 Hz step parity and returns true if the render thread should
+    // present the paired in-between picture after the step picture.
+    [[nodiscard]] bool DecidePairPass(bool eligible,
+                                      uint32_t guestRefreshesRun,
+                                      bool hostFrameCompletedStep,
+                                      uint32_t stepsCompletedThisPass,
+                                      bool lastRefreshCompletedStep,
+                                      double passStepWorkMs) noexcept {
+        if (!eligible) {
+            Reset();
+            return false;
+        }
+        if (guestRefreshesRun > 0U) {
+            if (lastRefreshCompletedStep) {
+                mConsecutiveNonStepRefreshes = 0U;
+                mNextRefreshCompletesStep = false;
+            } else {
+                mConsecutiveNonStepRefreshes += guestRefreshesRun;
+                // In 30 Hz gameplay, exactly one non-step refresh precedes the
+                // step-completing refresh. Two or more consecutive non-step
+                // refreshes indicate a loading/blanking stretch, so never hold
+                // parity deferral there.
+                mNextRefreshCompletesStep = (mConsecutiveNonStepRefreshes == 1U);
+            }
+        }
+        const bool evenWholeStep =
+            guestRefreshesRun == 2U && hostFrameCompletedStep &&
+            stepsCompletedThisPass == 1U && lastRefreshCompletedStep;
+        if (!evenWholeStep) {
+            mInPairMode = false;
+            mExitPending = false;
+            mFastStreak = 0U;
+            return false;
+        }
+        if (mInPairMode) {
+            if (passStepWorkMs <= mConfig.FastStepMs) {
+                ++mFastStreak;
+            } else {
+                mFastStreak = 0U;
+            }
+            if (mFastStreak >= mConfig.FastStreakToExit) {
+                mExitPending = true;
+                mFastStreak = 0U;
+                return false;
+            }
+            return true;
+        }
+        mInPairMode = true;
+        mExitPending = false;
+        mFastStreak = 0U;
+        return true;
+    }
+
+    void Reset() noexcept {
+        mInPairMode = false;
+        mExitPending = false;
+        mFastStreak = 0U;
+        mNextRefreshCompletesStep = false;
+        mConsecutiveNonStepRefreshes = 0U;
+    }
+
+    [[nodiscard]] bool InPairMode() const noexcept { return mInPairMode; }
+    [[nodiscard]] bool ExitPending() const noexcept { return mExitPending; }
+    [[nodiscard]] uint32_t FastStreak() const noexcept { return mFastStreak; }
+    [[nodiscard]] bool NextRefreshCompletesStep() const noexcept {
+        return mNextRefreshCompletesStep;
+    }
+
+private:
+    Config mConfig{};
+    bool mInPairMode = false;
+    bool mExitPending = false;
+    uint32_t mFastStreak = 0U;
+    bool mNextRefreshCompletesStep = false;
+    uint32_t mConsecutiveNonStepRefreshes = 0U;
+};
+
+} // namespace Sm3dlNativeGame

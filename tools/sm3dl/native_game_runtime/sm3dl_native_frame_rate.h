@@ -205,6 +205,8 @@ class NativePresentationScheduler {
         NativeCadenceRefreshDecision (*)(const NativeCadenceRefreshPlan&) noexcept;
     NativePresentationStep AdvancePlanned(double elapsedSeconds,
                                           RefreshPlanner plan);
+    NativePresentationStep AdvanceWithDecision(double elapsedSeconds,
+                                               NativeCadenceRefreshDecision decision);
     void Reset();
     bool Restore(const NativePresentationSchedulerState& state,
                  std::string* error = nullptr);

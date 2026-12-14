@@ -99,6 +99,12 @@ class SwitchUpdaterUiController {
 
     void OnCheckCompleted(bool ok, const SwitchReleaseManifest& manifest,
                           std::string_view error = {});
+    // Completes a silent background launch check without entering Error state
+    // when offline. Returns true and populates outToastText when a newer
+    // version is available so the runtime can display a subtle notification.
+    [[nodiscard]] bool OnBackgroundCheckCompleted(bool ok,
+                                                  const SwitchReleaseManifest& manifest,
+                                                  std::string* outToastText = nullptr);
     // In one-tap mode, immediately transitions UpdateAvailable -> Downloading
     // and returns the verified manifest for the same worker thread to download.
     [[nodiscard]] bool TryStartPendingDownload(SwitchReleaseManifest* outManifest);
@@ -184,6 +190,14 @@ inline constexpr size_t kSwitchUpdaterMaxUrlChars = 4096U;
 [[nodiscard]] bool VerifyNroFileOnDisk(const std::filesystem::path& filePath,
                                        const SwitchReleaseManifest& manifest,
                                        std::string* error = nullptr);
+
+// Replaces the trailing ASET Homebrew Menu JPEG icon inside nroPath using the
+// locally extracted 3DS icon at iconPath via streaming 64 KiB I/O (< 256 KiB RAM).
+// Keeps NRO0 executable bytes, NACP, and RomFS intact. Leaves nroPath untouched
+// and returns false if iconPath is missing/invalid or nroPath lacks ASET.
+[[nodiscard]] bool PatchNroAsetIconFile(const std::filesystem::path& nroPath,
+                                        const std::filesystem::path& iconPath,
+                                        std::string* error = nullptr);
 
 // Re-verifies an already-written staged .part file on storage and atomically
 // swaps it into targetNroPath via .bak with rollback on rename failure.

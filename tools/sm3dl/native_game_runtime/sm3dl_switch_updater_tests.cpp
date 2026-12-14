@@ -274,8 +274,9 @@ int main() {
         {
             SwitchUpdaterUiController ui({"0.2.0", 2U, 3U}, manifestUrl, /*oneTapAutoInstall=*/false);
             Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::Idle &&
-                        ui.Snapshot().ChipText == "check",
-                    "initial Idle snapshot");
+                        ui.Snapshot().ChipText == "v0.2.0" &&
+                        ui.Snapshot().NoteText.find("press A to check for updates") != std::string::npos,
+                    "initial Idle snapshot shows current version and check prompt");
             Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
                     "first Activate starts check");
             Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::Checking &&
@@ -297,7 +298,8 @@ int main() {
             sameManifest.Version = "0.2.0";
             ui.OnCheckCompleted(true, sameManifest);
             Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::UpToDate &&
-                        ui.Snapshot().ChipText == "current",
+                        ui.Snapshot().ChipText == "up to date" &&
+                        ui.Snapshot().NoteText.find("latest version") != std::string::npos,
                     "same version transitions to UpToDate");
             Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
                     "re-check from UpToDate");
@@ -358,8 +360,8 @@ int main() {
             SwitchUpdaterUiController oneTap({"0.2.0", 2U, 3U}, manifestUrl);
             Require(oneTap.OneTapAutoInstall(), "one-tap mode is enabled by default");
             Require(oneTap.Snapshot().Phase == SwitchUpdaterUiPhase::Idle &&
-                        oneTap.Snapshot().ChipText == "update",
-                    "one-tap initial Idle chip is update");
+                        oneTap.Snapshot().ChipText == "v0.2.0",
+                    "one-tap initial Idle chip shows current version");
             Require(oneTap.Activate() == SwitchUpdaterUiAction::StartCheck,
                     "one-tap Activate starts check");
             // Cancel while checking returns cleanly to Idle.
@@ -387,6 +389,30 @@ int main() {
                     "one-tap install transitions to relaunching");
             Require(oneTap.ConsumeAutoRestart(), "ConsumeAutoRestart fires once");
             Require(!oneTap.ConsumeAutoRestart(), "ConsumeAutoRestart does not fire twice");
+        }
+        {
+            // Background launch update check: offline stays Idle silently; available sets UpdateAvailable + toast.
+            SwitchUpdaterUiController bgOffline({"0.2.0", 2U, 3U}, manifestUrl);
+            std::string toast;
+            Require(!bgOffline.OnBackgroundCheckCompleted(false, {}, &toast) && toast.empty(),
+                    "offline background check returns false without toast");
+            Require(bgOffline.Snapshot().Phase == SwitchUpdaterUiPhase::Idle,
+                    "offline background check stays Idle silently");
+
+            SwitchReleaseManifest sameManifest = manifest;
+            sameManifest.Version = "0.2.0";
+            Require(!bgOffline.OnBackgroundCheckCompleted(true, sameManifest, &toast) && toast.empty(),
+                    "up-to-date background check produces no toast");
+            Require(bgOffline.Snapshot().Phase == SwitchUpdaterUiPhase::UpToDate,
+                    "up-to-date background check sets UpToDate");
+
+            SwitchUpdaterUiController bgAvail({"0.2.0", 2U, 3U}, manifestUrl);
+            Require(bgAvail.OnBackgroundCheckCompleted(true, manifest, &toast) &&
+                        toast.find("v0.3.0") != std::string::npos,
+                    "newer compatible release triggers notification toast");
+            Require(bgAvail.Snapshot().Phase == SwitchUpdaterUiPhase::UpdateAvailable &&
+                        bgAvail.Snapshot().ChipText == "install",
+                    "background check transitions directly to UpdateAvailable");
         }
 
         // 8. Multi-chunk streaming disk verification (including ASET magic
@@ -668,6 +694,124 @@ int main() {
                     "404 text");
             Require(DescribeSwitchHttpFailure(503L).find("not responding") != std::string::npos,
                     "server error text");
+        }
+
+        // 11. Local 3DS icon re-patching inside FinalizeStagedNroFile (strictly after SHA-256).
+        {
+            const auto iconDir = std::filesystem::temp_directory_path() / "sm3dl_updater_icon_test";
+            std::filesystem::remove_all(iconDir);
+            std::filesystem::create_directories(iconDir / "game");
+
+            auto makeJpeg = [](size_t len, uint8_t fill) {
+                std::vector<uint8_t> v(len, fill);
+                v[0] = 0xFFU;
+                v[1] = 0xD8U;
+                v[2] = 0xFFU;
+                v[3] = 0xE0U;
+                v[len - 2U] = 0xFFU;
+                v[len - 1U] = 0xD9U;
+                return v;
+            };
+            auto buildAsetNro = [](size_t nroSize, const std::vector<uint8_t>& icon,
+                                   const std::vector<uint8_t>& nacp,
+                                   const std::vector<uint8_t>& romfs) {
+                auto buf = BuildFakeNro(nroSize, 0x42U);
+                for (size_t i = 0x20U; i < nroSize; ++i) {
+                    buf[i] = static_cast<uint8_t>((i * 73U + 11U) & 0xFFU);
+                }
+                std::array<uint8_t, 0x38U> hdr{};
+                hdr[0] = 'A';
+                hdr[1] = 'S';
+                hdr[2] = 'E';
+                hdr[3] = 'T';
+                const uint64_t icoOff = 0x38U;
+                const uint64_t icoSz = icon.size();
+                uint64_t cur = icoOff + icoSz;
+                const uint64_t nacpOff = nacp.empty() ? 0U : cur;
+                cur += nacp.size();
+                const uint64_t romfsOff = romfs.empty() ? 0U : cur;
+                const uint64_t nacpSz = nacp.size();
+                const uint64_t romfsSz = romfs.size();
+                std::memcpy(hdr.data() + 0x08U, &icoOff, sizeof(icoOff));
+                std::memcpy(hdr.data() + 0x10U, &icoSz, sizeof(icoSz));
+                std::memcpy(hdr.data() + 0x18U, &nacpOff, sizeof(nacpOff));
+                std::memcpy(hdr.data() + 0x20U, &nacpSz, sizeof(nacpSz));
+                std::memcpy(hdr.data() + 0x28U, &romfsOff, sizeof(romfsOff));
+                std::memcpy(hdr.data() + 0x30U, &romfsSz, sizeof(romfsSz));
+                buf.insert(buf.end(), hdr.begin(), hdr.end());
+                buf.insert(buf.end(), icon.begin(), icon.end());
+                buf.insert(buf.end(), nacp.begin(), nacp.end());
+                buf.insert(buf.end(), romfs.begin(), romfs.end());
+                return buf;
+            };
+
+            const auto defaultIcon = makeJpeg(256U, 0x11U);
+            const auto local3dsIcon = makeJpeg(600U, 0x7AU);
+            std::vector<uint8_t> nacp(0x4000U, 0U);
+            std::memcpy(nacp.data() + 0x3060U, "0.3.0", 5U);
+            const std::vector<uint8_t> romfs = {'R', 'O', 'M', 'F', 'S', '1', '2', '3'};
+            // Exceed 64 KiB chunk size so streaming copy crosses chunk boundaries.
+            const auto releaseNro = buildAsetNro(70000U, defaultIcon, nacp, romfs);
+
+            SwitchReleaseManifest iconManifest = manifest;
+            iconManifest.NroSize = releaseNro.size();
+            iconManifest.NroSha256 = ComputeSha256Hex(releaseNro);
+
+            {
+                std::ofstream f(iconDir / "game" / "icon.jpg", std::ios::binary);
+                f.write(reinterpret_cast<const char*>(local3dsIcon.data()),
+                        static_cast<std::streamsize>(local3dsIcon.size()));
+            }
+            const auto targetPath = iconDir / "sm3dl.nro";
+            const auto partPath = iconDir / "sm3dl.nro.part";
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(releaseNro.data()),
+                        static_cast<std::streamsize>(releaseNro.size()));
+            }
+
+            // Valid download passes SHA-256 first, then splices local game/icon.jpg.
+            Require(FinalizeStagedNroFile(partPath, targetPath, iconManifest, &err),
+                    "FinalizeStagedNroFile with local 3DS icon: " + err);
+            std::vector<uint8_t> installed(std::filesystem::file_size(targetPath));
+            {
+                std::ifstream f(targetPath, std::ios::binary);
+                f.read(reinterpret_cast<char*>(installed.data()),
+                       static_cast<std::streamsize>(installed.size()));
+            }
+            const auto expectedPatched = buildAsetNro(70000U, local3dsIcon, nacp, romfs);
+            Require(installed == expectedPatched,
+                    "OTA finalized NRO matches exact expected ASET with local 3DS icon");
+            Require(!std::filesystem::exists(partPath.string() + ".icon.tmp"),
+                    "no leftover .icon.tmp after finalize");
+
+            // Tampered download MUST STILL BE REJECTED before icon patching touches anything.
+            auto tampered = releaseNro;
+            tampered[0x100U] ^= 0xFFU;
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(tampered.data()),
+                        static_cast<std::streamsize>(tampered.size()));
+            }
+            Require(!FinalizeStagedNroFile(partPath, targetPath, iconManifest, &err),
+                    "tampered NRO rejected even when game/icon.jpg is present");
+
+            // Bad local icon.jpg degrades gracefully to verified Starboard-icon NRO.
+            {
+                std::ofstream f(iconDir / "game" / "icon.jpg", std::ios::binary | std::ios::trunc);
+                f << "not a jpeg";
+            }
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(releaseNro.data()),
+                        static_cast<std::streamsize>(releaseNro.size()));
+            }
+            Require(FinalizeStagedNroFile(partPath, targetPath, iconManifest, &err),
+                    "invalid local icon falls back cleanly to verified release NRO: " + err);
+            Require(VerifyNroFileOnDisk(targetPath, iconManifest, &err),
+                    "fallback NRO retains exact verified release bytes: " + err);
+
+            std::filesystem::remove_all(iconDir);
         }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';

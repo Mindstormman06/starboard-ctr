@@ -78,6 +78,49 @@ uint32_t ReadU32Le(std::span<const uint8_t> bytes, size_t offset) noexcept {
     return value;
 }
 
+uint64_t ReadU64Le(std::span<const uint8_t> bytes, size_t offset) noexcept {
+    uint64_t value = 0U;
+    std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    return value;
+}
+
+void WriteU32Le(std::span<uint8_t> bytes, size_t offset, uint32_t value) noexcept {
+    std::memcpy(bytes.data() + offset, &value, sizeof(value));
+}
+
+void WriteU64Le(std::span<uint8_t> bytes, size_t offset, uint64_t value) noexcept {
+    std::memcpy(bytes.data() + offset, &value, sizeof(value));
+}
+
+bool CopyStreamRange(std::ifstream& in,
+                     uint64_t srcOffset,
+                     uint64_t byteCount,
+                     std::ofstream& out,
+                     std::vector<uint8_t>& chunk) {
+    if (byteCount == 0U) {
+        return true;
+    }
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(srcOffset), std::ios::beg);
+    if (!in) {
+        return false;
+    }
+    uint64_t remaining = byteCount;
+    while (remaining > 0U) {
+        const size_t toRead = static_cast<size_t>(std::min<uint64_t>(remaining, chunk.size()));
+        in.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(toRead));
+        if (!in || static_cast<size_t>(in.gcount()) != toRead) {
+            return false;
+        }
+        out.write(reinterpret_cast<const char*>(chunk.data()), static_cast<std::streamsize>(toRead));
+        if (!out) {
+            return false;
+        }
+        remaining -= toRead;
+    }
+    return true;
+}
+
 } // namespace
 
 bool ParseSwitchSemver(std::string_view text, SwitchSemver& out) noexcept {
@@ -453,6 +496,174 @@ bool VerifyNroFileOnDisk(const std::filesystem::path& filePath,
     return true;
 }
 
+bool PatchNroAsetIconFile(const std::filesystem::path& nroPath,
+                          const std::filesystem::path& iconPath,
+                          std::string* error) {
+    constexpr size_t kAsetHeaderSize = 0x38U;
+    constexpr uint64_t kMinIconJpegBytes = 128U;
+    constexpr uint64_t kMaxIconJpegBytes = 128ULL * 1024ULL;
+
+    if (nroPath.empty() || iconPath.empty()) {
+        return SetError(error, "empty NRO or icon path");
+    }
+
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(iconPath, ec) || ec) {
+        return SetError(error, "local 3DS icon file not found");
+    }
+    const uint64_t iconSize = std::filesystem::file_size(iconPath, ec);
+    if (ec || iconSize < kMinIconJpegBytes || iconSize > kMaxIconJpegBytes) {
+        return SetError(error, "local 3DS icon size is outside valid JPEG bounds");
+    }
+
+    std::vector<uint8_t> iconBytes(static_cast<size_t>(iconSize));
+    {
+        std::ifstream iconIn(iconPath, std::ios::binary);
+        if (!iconIn) {
+            return SetError(error, "could not open local 3DS icon");
+        }
+        iconIn.read(reinterpret_cast<char*>(iconBytes.data()),
+                    static_cast<std::streamsize>(iconBytes.size()));
+        if (!iconIn || static_cast<size_t>(iconIn.gcount()) != iconBytes.size()) {
+            return SetError(error, "could not read local 3DS icon");
+        }
+    }
+    if (iconBytes[0] != 0xFFU || iconBytes[1] != 0xD8U ||
+        iconBytes[iconBytes.size() - 2U] != 0xFFU ||
+        iconBytes[iconBytes.size() - 1U] != 0xD9U) {
+        return SetError(error, "local 3DS icon is not a valid JPEG");
+    }
+
+    const uint64_t nroFileSize = std::filesystem::file_size(nroPath, ec);
+    if (ec || nroFileSize < kMinNroSize || nroFileSize > kMaxNroSize) {
+        return SetError(error, "target NRO size is out of valid bounds");
+    }
+
+    std::ifstream in(nroPath, std::ios::binary);
+    if (!in) {
+        return SetError(error, "could not open NRO for icon patching");
+    }
+
+    std::array<uint8_t, 0x20U> nroHeader{};
+    in.read(reinterpret_cast<char*>(nroHeader.data()),
+            static_cast<std::streamsize>(nroHeader.size()));
+    if (!in || static_cast<size_t>(in.gcount()) != nroHeader.size()) {
+        return SetError(error, "could not read NRO0 header");
+    }
+    if (nroHeader[kNroMagicOffset + 0U] != 'N' || nroHeader[kNroMagicOffset + 1U] != 'R' ||
+        nroHeader[kNroMagicOffset + 2U] != 'O' || nroHeader[kNroMagicOffset + 3U] != '0') {
+        return SetError(error, "file does not contain a valid Switch NRO0 header");
+    }
+    const uint64_t nroSize = ReadU32Le(nroHeader, kNroSizeOffset);
+    if (nroSize < kMinNroSize || nroSize > nroFileSize ||
+        nroFileSize - nroSize < kAsetHeaderSize) {
+        return SetError(error, "NRO does not contain a trailing ASET header");
+    }
+
+    std::array<uint8_t, kAsetHeaderSize> asetHeader{};
+    in.seekg(static_cast<std::streamoff>(nroSize), std::ios::beg);
+    in.read(reinterpret_cast<char*>(asetHeader.data()),
+            static_cast<std::streamsize>(asetHeader.size()));
+    if (!in || static_cast<size_t>(in.gcount()) != asetHeader.size()) {
+        return SetError(error, "could not read NRO ASET header");
+    }
+    if (asetHeader[0] != 'A' || asetHeader[1] != 'S' ||
+        asetHeader[2] != 'E' || asetHeader[3] != 'T') {
+        return SetError(error, "NRO trailing asset section is missing ASET magic");
+    }
+
+    const uint64_t asetLen = nroFileSize - nroSize;
+    const uint32_t asetVersion = ReadU32Le(asetHeader, 0x04U);
+    const uint64_t nacpOff = ReadU64Le(asetHeader, 0x18U);
+    const uint64_t nacpSz = ReadU64Le(asetHeader, 0x20U);
+    const uint64_t romfsOff = ReadU64Le(asetHeader, 0x28U);
+    const uint64_t romfsSz = ReadU64Le(asetHeader, 0x30U);
+
+    auto validSection = [asetLen](uint64_t off, uint64_t sz) noexcept -> bool {
+        if (sz == 0U) {
+            return true;
+        }
+        return off >= kAsetHeaderSize && sz <= asetLen && off <= asetLen - sz;
+    };
+    if (!validSection(nacpOff, nacpSz) || !validSection(romfsOff, romfsSz)) {
+        return SetError(error, "NRO ASET section bounds are invalid");
+    }
+
+    const uint64_t newIconOff = kAsetHeaderSize;
+    const uint64_t newIconSz = iconBytes.size();
+    uint64_t cursor = newIconOff + newIconSz;
+    const uint64_t newNacpOff = (nacpSz > 0U) ? cursor : 0U;
+    cursor += nacpSz;
+    const uint64_t newRomfsOff = (romfsSz > 0U) ? cursor : 0U;
+    cursor += romfsSz;
+    if (nroSize > kMaxNroSize || cursor > kMaxNroSize - nroSize) {
+        return SetError(error, "patched NRO would exceed maximum size");
+    }
+
+    std::array<uint8_t, kAsetHeaderSize> newAset{};
+    newAset[0] = 'A';
+    newAset[1] = 'S';
+    newAset[2] = 'E';
+    newAset[3] = 'T';
+    WriteU32Le(newAset, 0x04U, asetVersion);
+    WriteU64Le(newAset, 0x08U, newIconOff);
+    WriteU64Le(newAset, 0x10U, newIconSz);
+    WriteU64Le(newAset, 0x18U, newNacpOff);
+    WriteU64Le(newAset, 0x20U, nacpSz);
+    WriteU64Le(newAset, 0x28U, newRomfsOff);
+    WriteU64Le(newAset, 0x30U, romfsSz);
+
+    const std::filesystem::path tmpPath = nroPath.string() + ".icon.tmp";
+    std::filesystem::remove(tmpPath, ec);
+    {
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return SetError(error, "could not create temporary patched NRO");
+        }
+        constexpr size_t kChunkBytes = 64U * 1024U;
+        std::vector<uint8_t> chunk(kChunkBytes);
+        bool ok = CopyStreamRange(in, 0U, nroSize, out, chunk);
+        if (ok) {
+            out.write(reinterpret_cast<const char*>(newAset.data()),
+                      static_cast<std::streamsize>(newAset.size()));
+            out.write(reinterpret_cast<const char*>(iconBytes.data()),
+                      static_cast<std::streamsize>(iconBytes.size()));
+            ok = static_cast<bool>(out);
+        }
+        if (ok && nacpSz > 0U) {
+            ok = CopyStreamRange(in, nroSize + nacpOff, nacpSz, out, chunk);
+        }
+        if (ok && romfsSz > 0U) {
+            ok = CopyStreamRange(in, nroSize + romfsOff, romfsSz, out, chunk);
+        }
+        out.flush();
+        if (!ok || !out) {
+            out.close();
+            std::filesystem::remove(tmpPath, ec);
+            return SetError(error, "failed writing icon-patched NRO");
+        }
+    }
+    in.close();
+
+    const std::filesystem::path bakPath = nroPath.string() + ".icon.bak";
+    std::filesystem::remove(bakPath, ec);
+    ec.clear();
+    std::filesystem::rename(nroPath, bakPath, ec);
+    if (ec) {
+        std::filesystem::remove(tmpPath, ec);
+        return SetError(error, "could not back up staged NRO before icon swap");
+    }
+    std::filesystem::rename(tmpPath, nroPath, ec);
+    if (ec) {
+        std::error_code rollbackEc;
+        std::filesystem::rename(bakPath, nroPath, rollbackEc);
+        std::filesystem::remove(tmpPath, rollbackEc);
+        return SetError(error, "could not move icon-patched NRO into place");
+    }
+    std::filesystem::remove(bakPath, ec);
+    return true;
+}
+
 namespace {
 
 std::string FormatManifestVersionText(const SwitchReleaseManifest& manifest) {
@@ -494,6 +705,19 @@ bool FinalizeStagedNroFile(const std::filesystem::path& stagedPartPath,
     if (!VerifyNroFileOnDisk(stagedPartPath, manifest, error)) {
         std::filesystem::remove(stagedPartPath, ec);
         return false;
+    }
+
+    // Strictly after cryptographic SHA-256 verification succeeds, re-apply the
+    // player's locally extracted 3DS game icon (game/icon.jpg) if present so
+    // Homebrew Menu keeps the title icon across OTA updates. Best-effort: any
+    // failure leaves the verified default-icon NRO untouched.
+    if (const auto parent = targetNroPath.parent_path(); !parent.empty()) {
+        const auto localIconPath = parent / "game" / "icon.jpg";
+        std::error_code iconEc;
+        if (std::filesystem::is_regular_file(localIconPath, iconEc) && !iconEc) {
+            std::string ignoredErr;
+            (void)PatchNroAsetIconFile(stagedPartPath, localIconPath, &ignoredErr);
+        }
     }
 
     const std::filesystem::path bakPath = targetNroPath.string() + ".bak";
@@ -584,10 +808,14 @@ void CleanupStaleUpdaterArtifacts(const std::filesystem::path& targetNroPath) no
         std::error_code ec;
         const std::filesystem::path partPath = targetNroPath.string() + ".part";
         std::filesystem::remove(partPath, ec);
+        std::filesystem::remove(partPath.string() + ".icon.tmp", ec);
+        std::filesystem::remove(partPath.string() + ".icon.bak", ec);
+        std::filesystem::remove(targetNroPath.string() + ".icon.tmp", ec);
         ec.clear();
         if (std::filesystem::exists(targetNroPath, ec) && !ec) {
             const std::filesystem::path bakPath = targetNroPath.string() + ".bak";
             std::filesystem::remove(bakPath, ec);
+            std::filesystem::remove(targetNroPath.string() + ".icon.bak", ec);
         }
     } catch (...) {
         // Startup hygiene is strictly best-effort and must never abort launch.
@@ -607,6 +835,16 @@ std::string FormatSizeMiB(uint64_t bytes) {
         std::snprintf(buf, sizeof(buf), "%llu KB", kib);
     }
     return buf;
+}
+
+std::string FormatVersionTag(std::string_view version) {
+    if (version.empty()) {
+        return {};
+    }
+    if (version.front() == 'v' || version.front() == 'V') {
+        return std::string(version);
+    }
+    return "v" + std::string(version);
 }
 
 std::string TruncateUiText(std::string_view text, size_t maxChars) {
@@ -860,6 +1098,48 @@ void SwitchUpdaterUiController::OnCheckCompleted(bool ok,
     }
 }
 
+bool SwitchUpdaterUiController::OnBackgroundCheckCompleted(bool ok,
+                                                           const SwitchReleaseManifest& manifest,
+                                                           std::string* outToastText) {
+    if (outToastText != nullptr) {
+        outToastText->clear();
+    }
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::Idle || !ok) {
+        return false;
+    }
+    const SwitchUpdateEvaluation eval = EvaluateSwitchUpdate(mInstalled, manifest);
+    switch (eval.Status) {
+    case SwitchUpdateStatus::UpToDate:
+        mPhase = SwitchUpdaterUiPhase::UpToDate;
+        mPendingManifest = manifest;
+        mHasPendingManifest = false;
+        mErrorMessage.clear();
+        return false;
+    case SwitchUpdateStatus::Available:
+        mPhase = SwitchUpdaterUiPhase::UpdateAvailable;
+        mPendingManifest = manifest;
+        mHasPendingManifest = true;
+        mErrorMessage.clear();
+        if (outToastText != nullptr) {
+            *outToastText = "Update " + FormatVersionTag(manifest.Version) + " available (hold L3 + R3)";
+        }
+        return true;
+    case SwitchUpdateStatus::RequiresPcRebuild:
+        mPhase = SwitchUpdaterUiPhase::RequiresPcRebuild;
+        mPendingManifest = manifest;
+        mHasPendingManifest = false;
+        mErrorMessage.clear();
+        if (outToastText != nullptr) {
+            *outToastText = "Update " + FormatVersionTag(manifest.Version) + " available (PC setup)";
+        }
+        return true;
+    case SwitchUpdateStatus::Invalid:
+        return false;
+    }
+    return false;
+}
+
 bool SwitchUpdaterUiController::TryStartPendingDownload(SwitchReleaseManifest* outManifest) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mOneTapAutoInstall || mPhase != SwitchUpdaterUiPhase::UpdateAvailable ||
@@ -958,13 +1238,15 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
     snap.PendingManifest = mPendingManifest;
     switch (mPhase) {
     case SwitchUpdaterUiPhase::Idle:
-        snap.ChipText = mOneTapAutoInstall ? "update" : "check";
+        snap.ChipText = FormatVersionTag(mInstalled.Version);
+        if (snap.ChipText.empty()) {
+            snap.ChipText = "check";
+        }
         if (mCancelledNote) {
             snap.NoteText = "Update cancelled - press A to try again";
         } else {
-            snap.NoteText = mOneTapAutoInstall
-                                ? "Current " + mInstalled.Version + " - press A to update automatically"
-                                : "Current " + mInstalled.Version + " - press A to check GitHub Releases";
+            snap.NoteText = "Current version: " + FormatVersionTag(mInstalled.Version) +
+                            " - press A to check for updates";
         }
         break;
     case SwitchUpdaterUiPhase::Checking:
@@ -972,13 +1254,13 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
         snap.NoteText = "Checking for updates...";
         break;
     case SwitchUpdaterUiPhase::UpToDate:
-        snap.ChipText = "current";
-        snap.NoteText = "Already up to date: " + mInstalled.Version + " - press A to check again";
+        snap.ChipText = "up to date";
+        snap.NoteText = "You are using the latest version (" + FormatVersionTag(mInstalled.Version) + ").";
         break;
     case SwitchUpdaterUiPhase::UpdateAvailable:
         snap.ChipText = "install";
-        snap.NoteText = "Version " + mPendingManifest.Version + " - " +
-                        FormatSizeMiB(mPendingManifest.NroSize) + " - press A to install";
+        snap.NoteText = FormatVersionTag(mPendingManifest.Version) + " (" +
+                        FormatSizeMiB(mPendingManifest.NroSize) + ") - press A to install";
         break;
     case SwitchUpdaterUiPhase::RequiresPcRebuild:
         snap.ChipText = "PC setup";

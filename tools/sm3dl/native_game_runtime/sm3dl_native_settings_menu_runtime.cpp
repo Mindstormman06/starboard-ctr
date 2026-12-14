@@ -23,6 +23,7 @@
 #include "sm3dl_title_whole_aot_abi.h"
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <thread>
 #endif
 #endif
@@ -139,9 +140,13 @@ struct State {
     // emulator test of 2026-12-08 could not read a failed check's reason from the pictures).
     std::string UpdaterLoggedStatus;
     std::atomic<bool> UpdaterCancel{false};
+    std::atomic<bool> BackgroundCheckRunning{false};
     bool UpdaterCancelWaitBRelease = false;
     std::atomic<bool> UpdaterRestartRequested{false};
     std::optional<std::chrono::steady_clock::time_point> UpdaterAutoRestartAt;
+    std::mutex ToastMutex;
+    std::string UpdateToastText;
+    std::optional<std::chrono::steady_clock::time_point> UpdateToastStarted;
     std::string SelfNroPath =
         StarboardCtr::GetTitleHooks().Identity.SwitchDefaultNroPath();
 #endif
@@ -199,7 +204,7 @@ std::vector<ScriptStep> ParseScript(const std::string& text) {
 
 std::vector<Row> MakeRows() {
     std::vector<Row> rows;
-    rows.push_back(OnOff("fps_counter", "Show pictures per second", Applies::Now,
+    rows.push_back(OnOff("fps_counter", "Show FPS", Applies::Now,
                          ReadSetting("fps_counter", "SM3DL_FPS_COUNTER").has_value(), 0U));
     {
         // A file starting with 0 is off too (a staged file can turn off one
@@ -230,14 +235,13 @@ std::vector<Row> MakeRows() {
     rows.push_back(OnOff("sky_last", "Sky after solid ground", Applies::Now,
                          OnUnlessZero(ReadSetting("sky_last", "SM3DL_SKY_LAST")), Ab::kSkyLast));
     {
-        // off / half (h: half a step sooner, nothing extrapolated) / full (1).
+        // off / on (half-step lead: half a step sooner, nothing extrapolated) / full (1).
         Row row;
         row.Key = row.File = "fps60_lead";
         row.Label = "Shorter input delay";
         row.When = Applies::Now;
-        // Half is the default since 2026-11-29: "off" writes 0, "half"
-        // removes the file.
-        row.Values = {{"off", std::string("0"), 0U}, {"half", std::nullopt, Ab::kHalfLead}, {"full", std::string("1"), Ab::kLead}};
+        // Half-step lead ("on") is the default: "off" writes 0, "on" removes the file.
+        row.Values = {{"off", std::string("0"), 0U}, {"on", std::nullopt, Ab::kHalfLead}, {"full", std::string("1"), Ab::kLead}};
         const auto text = ReadSetting("fps60_lead", "SM3DL_FPS60_LEAD");
         int value = 1;
         if (text.has_value()) {
@@ -364,21 +368,21 @@ std::vector<Row> MakeRows() {
     }
     {
         // config/audio_target_frames: frames the sound queue is held at
-        // (48 kHz). Normal is the player's own (about 105 ms queued on the
-        // console in run 3); shorter values bring the sound closer to the
-        // picture and risk crackle when the game delivers sound in bursts.
+        // (48 kHz). Shorter (2048 frames = ~42.7 ms) is the default on Switch;
+        // normal (4800 frames = 100 ms) adds extra headroom for slow cards.
         Row row;
         row.Key = row.File = "audio_target_frames";
         row.Label = "Sound delay";
         row.When = Applies::Now;
-        row.Values = {{"normal", std::nullopt, 0U}, {"shorter", std::string("2048"), 0U},
+        row.Values = {{"normal", std::string("4800"), 0U}, {"shorter", std::nullopt, 0U},
                       {"shortest", std::string("1280"), 0U}};
         const auto text = ReadSetting("audio_target_frames", "SM3DL_AUDIO_TARGET_FRAMES");
-        int value = 0;
+        int value = 1;
         if (text.has_value()) {
             const long frames = std::strtol(text->c_str(), nullptr, 10);
             if (frames >= 512 && frames <= 1664) value = 2;
-            else if (frames > 1664 && frames <= 3072) value = 1;
+            else if (frames > 3072) value = 0;
+            else value = 1;
         }
         row.Configured = row.Current = value;
         rows.push_back(std::move(row));
@@ -387,7 +391,7 @@ std::vector<Row> MakeRows() {
         // On without the file since 2026-12-08 (B56, as sm3dl_native_game.cpp reads it); 0 = off.
         const auto text = ReadSetting("fps60", nullptr);
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
-        rows.push_back(OnOff("fps60", "60 pictures per second", Applies::NextStart, on, 0U, std::string("0")));
+        rows.push_back(OnOff("fps60", "Force 60 FPS", Applies::NextStart, on, 0U, std::string("0")));
     }
     // config/dynamic_resolution (off): the scene is drawn up to three steps
     // of 0.25 smaller while a pair of pictures runs over budget (World 3-2
@@ -428,6 +432,14 @@ std::vector<Row> MakeRows() {
     }
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     {
+        // Default on: checks GitHub Releases silently in the background on launch
+        // and shows a small notification if a newer version is available.
+        const auto text = ReadSetting("auto_update_check", nullptr);
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("auto_update_check", "Check for updates on launch", Applies::NextStart,
+                             on, 0U, std::string("0")));
+    }
+    {
         Row row;
         row.Key = "check_updates";
         row.Label = "Update game";
@@ -436,19 +448,15 @@ std::vector<Row> MakeRows() {
         rows.push_back(std::move(row));
     }
 #endif
-    // The menu a player sees (the owner, 2026-12-06: "some excess settings",
-    // "don't make the settings too complicated"): these rows, in this order.
-    // Every other row is not listed; its file still works, and
-    // config/settings_menu_all (desktop SM3DL_SETTINGS_MENU_ALL) lists every
-    // row for testing. Button hints, the face fix and the waterfall fix are
-    // always on (their files can still turn them off).
+    // The menu a player sees: concise, plain-English toggles in this order.
+    // Every other row stays hidden unless config/settings_menu_all is present.
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     static constexpr std::array<std::string_view, 7> kMain{
-        "fps_counter", "fps60", "dynamic_resolution", "interp_scale",
-        "fps60_lead",  "audio_target_frames", "check_updates"};
+        "fps_counter", "fps60", "dynamic_resolution",
+        "fps60_lead",  "audio_target_frames", "auto_update_check", "check_updates"};
 #else
-    static constexpr std::array<std::string_view, 6> kMain{
-        "fps_counter", "fps60", "dynamic_resolution", "interp_scale", "fps60_lead", "audio_target_frames"};
+    static constexpr std::array<std::string_view, 5> kMain{
+        "fps_counter", "fps60", "dynamic_resolution", "fps60_lead", "audio_target_frames"};
 #endif
     const bool listAll = ReadSetting("settings_menu_all", "SM3DL_SETTINGS_MENU_ALL").has_value();
     std::vector<Row> ordered;
@@ -722,6 +730,10 @@ void Apply(State& state, const Change& change) {
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     if (row.Key == "check_updates") {
         if (state.Updater == nullptr) return;
+        if (state.BackgroundCheckRunning.load(std::memory_order_acquire)) {
+            state.UpdaterCancel.store(true, std::memory_order_release);
+            JoinUpdaterThread(state);
+        }
         SwitchReleaseManifest toInstall{};
         const SwitchUpdaterUiAction action = state.Updater->Activate(&toInstall);
         if (action == SwitchUpdaterUiAction::StartCheck) {
@@ -818,9 +830,9 @@ void Apply(State& state, const Change& change) {
     if (row.Key == "interp_weak_pairs") SetSm3dlPicaVisualWeakPairPolicy(row.Current);
     if (row.Key == "depth_prepass") SetSm3dlPicaDepthPrepassMenuValue(row.Current);
     if (row.Key == "audio_target_frames") {
-        SetHostAudioTargetFramesOverride(row.Current == 1   ? 2048
-                                         : row.Current == 2 ? 1280
-                                                            : HostAudioDefaultTargetFrames());
+        SetHostAudioTargetFramesOverride(row.Current == 0   ? 4800
+                                         : row.Current == 1 ? 2048
+                                                            : 1280);
     }
     if (!state.ConfigDirectory.empty()) {
         WriteSettingFile(state.ConfigDirectory + row.File, state.TheMenu.FileText(change.RowIndex));
@@ -947,7 +959,7 @@ void DrawMenu(State& state, float width, float height) {
     }
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     if (updaterSnap.has_value()) {
-        for (const char* label : {"relaunching", "installing", "PC setup", updaterSnap->ChipText.c_str()}) {
+        for (const char* label : {"relaunching", "installing", "up to date", "PC setup", updaterSnap->ChipText.c_str()}) {
             chipWidth = std::max(chipWidth, TextWidth(BodyFont(fonts), textSize, label));
         }
     }
@@ -1071,8 +1083,10 @@ void DrawMenu(State& state, float width, float height) {
             change = "Updating...";
         } else if (updaterSnap->Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart) {
             change = updaterSnap->ChipText == "relaunching" ? "Relaunching..." : "Restart";
+        } else if (updaterSnap->Phase == SwitchUpdaterUiPhase::UpdateAvailable) {
+            change = "Install";
         } else {
-            change = "Update";
+            change = "Check";
         }
     }
 #endif
@@ -1100,6 +1114,61 @@ void DrawMenu(State& state, float width, float height) {
     x += iconSize + spacing;
     DrawText(list, BodyFont(fonts), textSize, ImVec2(x, footerTextY), kText, close);
 }
+
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+constexpr float kUpdateToastDurationSeconds = 7.0F;
+
+void DrawUpdateToast(State& state, float width, float height) {
+    if (state.TheMenu.Open()) return;
+    std::string text;
+    std::optional<std::chrono::steady_clock::time_point> started;
+    {
+        std::lock_guard<std::mutex> lock(state.ToastMutex);
+        if (!state.UpdateToastStarted.has_value() || state.UpdateToastText.empty()) {
+            return;
+        }
+        text = state.UpdateToastText;
+        started = state.UpdateToastStarted;
+    }
+    const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - *started).count();
+    if (elapsed < 0.0F || elapsed >= kUpdateToastDurationSeconds) {
+        std::lock_guard<std::mutex> lock(state.ToastMutex);
+        state.UpdateToastStarted.reset();
+        return;
+    }
+    float alpha = 1.0F;
+    if (elapsed < 0.30F) {
+        alpha = elapsed / 0.30F;
+    } else if (elapsed > kUpdateToastDurationSeconds - 1.0F) {
+        alpha = std::clamp(kUpdateToastDurationSeconds - elapsed, 0.0F, 1.0F);
+    }
+    const auto aByte = [alpha](int base) {
+        return static_cast<int>(std::lround(static_cast<float>(base) * alpha));
+    };
+    const float textSize = std::max(16.0F, std::round(height * 0.028F));
+    const float padX = textSize * 0.85F;
+    const float padY = textSize * 0.45F;
+    const float dotR = textSize * 0.24F;
+    const float dotGap = textSize * 0.48F;
+    const float textW = TextWidth(BodyFont(state.Fonts), textSize, text.c_str());
+    const float pillW = std::min(width - textSize * 2.0F, padX * 2.0F + dotR * 2.0F + dotGap + textW);
+    const float pillH = textSize + padY * 2.0F;
+    const float margin = std::round(height * 0.028F);
+    const ImVec2 pMin(margin, std::round(height - margin - pillH));
+    const ImVec2 pMax(pMin.x + pillW, pMin.y + pillH);
+    const float radius = pillH * 0.5F;
+    ImDrawList* list = ImGui::GetForegroundDrawList();
+    list->AddRectFilled(ImVec2(pMin.x + 2.0F, pMin.y + 3.0F), ImVec2(pMax.x + 2.0F, pMax.y + 3.0F),
+                        IM_COL32(0, 0, 0, aByte(95)), radius);
+    list->AddRectFilled(pMin, pMax, IM_COL32(20, 26, 38, aByte(228)), radius);
+    list->AddRect(pMin, pMax, IM_COL32(255, 255, 255, aByte(185)), radius, 0, std::max(1.5F, height * 0.002F));
+    const ImVec2 dotC(pMin.x + padX + dotR, (pMin.y + pMax.y) * 0.5F);
+    list->AddCircleFilled(dotC, dotR, IM_COL32(52, 200, 89, aByte(255)), 16);
+    DrawBodyText(list, state.Fonts, textSize,
+                 ImVec2(dotC.x + dotR + dotGap, std::round(pMin.y + (pillH - textSize) * 0.5F)),
+                 IM_COL32(248, 250, 255, aByte(255)), text.c_str());
+}
+#endif
 
 } // namespace
 
@@ -1168,7 +1237,38 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
         state.Updater = std::make_unique<SwitchUpdaterUiController>(
             SwitchInstalledVersion{appVersion, kSm3dlWholeAotPluginAbiV2,
                                    NativeA32Memory::WriteObservationAbiVersion()},
-            std::move(manifestUrl));
+            manifestUrl);
+        // Optional silent background update check at launch (default ON).
+        const Row* autoRow = state.TheMenu.Find("auto_update_check");
+        const bool autoCheckEnabled = autoRow != nullptr && autoRow->Current == 1;
+        const bool explicitUrlOverride = ReadSetting("update_url", nullptr).has_value();
+        if (autoCheckEnabled && ValidateSwitchReleaseUrl(manifestUrl) &&
+            (state.Script.empty() || explicitUrlOverride)) {
+            state.UpdaterCancel.store(false, std::memory_order_release);
+            state.BackgroundCheckRunning.store(true, std::memory_order_release);
+            SwitchUpdaterUiController* controller = state.Updater.get();
+            std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
+            std::atomic<bool>* runningFlag = &state.BackgroundCheckRunning;
+            State* statePtr = &state;
+            try {
+                state.UpdaterThread = std::thread([controller, manifestUrl, cancelFlag, runningFlag, statePtr]() {
+                    SwitchReleaseManifest fetched{};
+                    std::string err;
+                    const bool ok = FetchSwitchReleaseManifestHttps(manifestUrl, fetched, &err, cancelFlag);
+                    if (!cancelFlag->load(std::memory_order_acquire)) {
+                        std::string toastText;
+                        if (controller->OnBackgroundCheckCompleted(ok, fetched, &toastText) && !toastText.empty()) {
+                            std::lock_guard<std::mutex> lock(statePtr->ToastMutex);
+                            statePtr->UpdateToastText = std::move(toastText);
+                            statePtr->UpdateToastStarted = std::chrono::steady_clock::now();
+                        }
+                    }
+                    runningFlag->store(false, std::memory_order_release);
+                });
+            } catch (...) {
+                state.BackgroundCheckRunning.store(false, std::memory_order_release);
+            }
+        }
     }
 #endif
 #else
@@ -1306,7 +1406,14 @@ void Draw(uint32_t width, uint32_t height) {
                       text);
         list->AddText(ImGui::GetFont(), fontSize, ImVec2(fontSize * 0.5F, y), IM_COL32(120, 255, 160, 255), text);
     }
-    if (state.TheMenu.Open()) DrawMenu(state, w, h);
+    if (state.TheMenu.Open()) {
+        DrawMenu(state, w, h);
+    }
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    else {
+        DrawUpdateToast(state, w, h);
+    }
+#endif
 }
 
 void NoteButtonHintButtons(uint32_t heldKinds) {
@@ -1430,6 +1537,23 @@ bool ButtonHintsAnimating() {
         }
     }
     return false;
+}
+bool HasActiveNotification() {
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    State& state = Get();
+    if (!state.Initialised || state.TheMenu.Open()) return false;
+    std::lock_guard<std::mutex> lock(state.ToastMutex);
+    if (!state.UpdateToastStarted.has_value()) return false;
+    const float elapsed =
+        std::chrono::duration<float>(std::chrono::steady_clock::now() - *state.UpdateToastStarted).count();
+    if (elapsed >= kUpdateToastDurationSeconds) {
+        state.UpdateToastStarted.reset();
+        return false;
+    }
+    return true;
+#else
+    return false;
+#endif
 }
 void SetGpuMsStep(double milliseconds) { Get().GpuMs = milliseconds; }
 double GpuMsStep() { return Get().GpuMs; }

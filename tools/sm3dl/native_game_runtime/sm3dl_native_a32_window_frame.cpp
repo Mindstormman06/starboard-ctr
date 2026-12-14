@@ -869,15 +869,29 @@ bool NativeA32WindowSession::RunFrame() {
           Sm3dlNativeGame::Fps60Mode::Adaptive;
   const bool cadenceThirty =
       cadencePlanning && cadenceLockedThirty.load(std::memory_order_relaxed);
-  const Sm3dlNativeGame::NativePresentationScheduler::RefreshPlanner
-      refreshPlanner = nullptr;
+  const bool pairModeEligible =
+      fps60PairPresents && guestInterpolationEnabled && !earlyFrameSlot &&
+      !halfStepPresents.Active() && hostArgs.FixedDeltaSeconds <= 0.0 &&
+      !hostArgs.ThroughputBenchmark && !guestRefreshInterrupted;
+  if (!pairModeEligible) {
+    pairCadence.Reset();
+  }
   // PlanSixtyRefreshes (debt instead of a two-refresh frame) slowed the game
   // in the simulation of integ4 (52 of 60 refreshes/s): not used until it
   // keeps the game speed. The scheduler plans as legacy in every mode.
   (void)cadenceThirty;
   const auto presentationStateBeforeFrame = presentationScheduler.CaptureState();
-  auto presentationStep = presentationScheduler.AdvancePlanned(
-      presentationElapsedSeconds, refreshPlanner);
+  const auto pairPlan = pairCadence.PlanRefresh(
+      pairModeEligible && presentationStateBeforeFrame.Started,
+      presentationElapsedSeconds *
+          static_cast<double>(Sm3dlNativeGame::kSm3dlNativeTimeUnitsPerSecond),
+      presentationStateBeforeFrame.GuestRefreshPhase);
+  auto presentationStep =
+      pairPlan.Active
+          ? presentationScheduler.AdvanceWithDecision(
+                presentationElapsedSeconds,
+                {pairPlan.Due, 0U, pairPlan.NextPhase})
+          : presentationScheduler.Advance(presentationElapsedSeconds);
   // The settings menu holds the game (config/menu_pause, on): the game's
   // clock is put back, no refresh runs, and the frame shows the picture of
   // the same moment again (the same in-between weight), under the menu.
@@ -891,6 +905,7 @@ bool NativeA32WindowSession::RunFrame() {
       if (!presentationScheduler.Restore(presentationStateBeforeFrame, &holdError)) {
         throw std::runtime_error("cannot hold the presentation clock under the settings menu: " + holdError);
       }
+      pairCadence.Reset();
       presentationStep.GuestRefreshesDue = 0U;
       presentationStep.InterpolationAlpha = heldAlpha;
 #if defined(__SWITCH__)
@@ -969,6 +984,7 @@ bool NativeA32WindowSession::RunFrame() {
       !preparationScreen.Done() ||
       width != lastGuiWidth || height != lastGuiHeight ||
       fpsCounterOn || abCycleVisible || settingsMenuOpen || gpuTimeOn ||
+      Sm3dlNativeGame::SettingsMenuRuntime::HasActiveNotification() ||
       Fast::Sm3dl::DebugMenuOpen() ||
       gui->GetMenuOrMenubarVisible() ||
       gui->GetAnyGuiWindowVisible();
@@ -1278,6 +1294,7 @@ bool NativeA32WindowSession::RunFrame() {
 #if defined(__SWITCH__)
     cachedStaticButtonHints.Valid = false;
 #endif
+    pairCadence.Reset();
     if (!presentationScheduler.Restore(presentationStateBeforeFrame, &error)) {
       throw std::runtime_error("cannot restore suspended presentation clock: " + error);
     }
@@ -1299,6 +1316,7 @@ bool NativeA32WindowSession::RunFrame() {
                                    std::chrono::steady_clock::now())) {
     // The guest waits for the initial preparation: its clock does not run
     // and the frame shows the progress instead of a game image.
+    pairCadence.Reset();
     if (!presentationScheduler.Restore(presentationStateBeforeFrame, &error)) {
       throw std::runtime_error("cannot restore the presentation clock during preparation: " + error);
     }
@@ -1318,6 +1336,7 @@ bool NativeA32WindowSession::RunFrame() {
   phaseTiming.RendererFrameStartSeconds += FastSecondsSince(rendererFrameStart);
   cpuRendererStart.Stop();
   phaseTiming.FrameStartSeconds += FastSecondsSince(phaseStart);
+  pairCadence.ConsumePlannedOverride();
   // Half-step presents: a refresh the previous pass paused is finished
   // first (its input and services were set when it started). While the mode
   // is active such a pass then runs at most the one refresh that follows,
@@ -1325,10 +1344,29 @@ bool NativeA32WindowSession::RunFrame() {
   const auto hostFrameGuestStart = FastClockNow();
   const bool continuedGuestRefresh = guestRefreshInterrupted;
   uint32_t guestRefreshesRunThisPass = 0U;
+  uint32_t stepsCompletedThisPass = 0U;
+  bool lastRefreshCompletedStep = false;
+  auto currentTopTransferCompletionId = [&]() -> uint64_t {
+    if (!hostServicesStorage.has_value() || hostServicesStorage->LcdForceBlack()) return 0U;
+    const auto topFramebuffer = hostServicesStorage->TopFramebuffer();
+    if (!topFramebuffer.has_value()) return 0U;
+    auto selected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+        displayTransfersByOutput, topFramebuffer->AddressLeft);
+    if (selected == displayTransfersByOutput.end() &&
+        topFramebuffer->AddressRight != topFramebuffer->AddressLeft) {
+      selected = Sm3dlNativeGame::FindSm3dlFramebufferTransfer(
+          displayTransfersByOutput, topFramebuffer->AddressRight);
+    }
+    return selected != displayTransfersByOutput.end() ? selected->second.CompletionId : 0U;
+  };
   if (continuedGuestRefresh) {
     ++guestRefreshesRunThisPass;
+    const uint64_t completionBefore = currentTopTransferCompletionId();
     Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
     RunGuestRefresh(hostFrameGuestStart, /*loadBoostCatchingUp=*/true);
+    const uint64_t completionAfter = currentTopTransferCompletionId();
+    lastRefreshCompletedStep = completionAfter != 0U && completionAfter != completionBefore;
+    if (lastRefreshCompletedStep) ++stepsCompletedThisPass;
     ++frameCount;
   }
   uint32_t guestRefreshesThisPass = guestRefreshesDue;
@@ -1358,9 +1396,13 @@ bool NativeA32WindowSession::RunFrame() {
         break;
       }
       Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
+      const uint64_t completionBefore = currentTopTransferCompletionId();
       halfStepArmed = halfStepPass;
       RunGuestRefresh(hostFrameGuestStart, loadBoostCatchingUp);
       halfStepArmed = false;
+      const uint64_t completionAfter = currentTopTransferCompletionId();
+      lastRefreshCompletedStep = completionAfter != 0U && completionAfter != completionBefore;
+      if (lastRefreshCompletedStep) ++stepsCompletedThisPass;
       ++guestRefreshesRunThisPass;
       // Paused: this pass presents now and runs nothing more.
       if (guestRefreshInterrupted) presentHostFrame = true;
@@ -1461,17 +1503,19 @@ bool NativeA32WindowSession::RunFrame() {
     gui->CheckSaveCvars();
   }
   presentSteps.Mark("gui_end_draw");
+  const double passStepWorkMs = FastSecondsSince(hostFrameGuestStart) * 1000.0;
   // config/fps60_pair: a pass that ran a whole game step (both of its
   // refreshes, because the step takes longer than one display period)
   // presents two pictures from the render thread: the step picture, and one
   // display period later the in-between picture of the transition this step
-  // prepared. The game thread runs the next step meanwhile, so a step has
-  // two display periods instead of one before in-between pictures are lost.
-  const bool pairPass =
-      fps60PairPresents && guestInterpolationEnabled && !earlyFrameSlot &&
-      hostFrameCompletedStep && guestRefreshesRunThisPass >= 2U &&
-      !guestRefreshInterrupted && !halfStepPresents.Active() &&
-      hostArgs.FixedDeltaSeconds <= 0.0;
+  // prepared. NativePairCadenceController enforces even-parity whole steps,
+  // keeps pair mode balanced (2, 2, 2, 2) instead of locking into a jittery
+  // (2, 1, 2, 1) 40 Hz cycle, and exits cleanly back to (1, 1, 1, 1) once
+  // step work returns within budget.
+  const bool pairPass = pairCadence.DecidePairPass(
+      pairModeEligible && !guestRefreshInterrupted,
+      guestRefreshesRunThisPass, hostFrameCompletedStep,
+      stepsCompletedThisPass, lastRefreshCompletedStep, passStepWorkMs);
   const uint64_t submitWaitBefore = renderStream.GetWaitStats().SubmitWaitNanoseconds;
   renderStream.Submit([&, width, height,
                        presentationSerial = presentationFrameCount,

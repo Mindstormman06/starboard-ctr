@@ -196,12 +196,16 @@ struct ClockReader {
     std::string Last = "clocks: clk_src=none";
     bool Requested = false;
     bool Busy = false;
+    bool Stop = false;
     std::thread Thread;
 
     void Loop() {
         std::unique_lock<std::mutex> lock(Mutex);
         for (;;) {
-            Wake.wait(lock, [this] { return Requested; });
+            Wake.wait(lock, [this] { return Requested || Stop; });
+            if (Stop) {
+                break;
+            }
             Requested = false;
             Busy = true;
             lock.unlock();
@@ -210,20 +214,31 @@ struct ClockReader {
             Last = std::move(text);
             Busy = false;
         }
+        lock.unlock();
+        gSysClk.Close();
     }
 };
+
+std::mutex gClockReaderLifecycleMutex;
+ClockReader* gClockReader = nullptr;
+bool gClockReaderShutDown = false;
 
 } // namespace
 
 std::string SwitchClockPerfSummary() {
-    static ClockReader* reader = [] {
-        // Never destroyed (the thread lives until the end of the process). No detach():
-        // pthread_detach does not exist in the devkitA64 newlib and the std::system_error
-        // ("Function not implemented") crashed p6x on the first perf.
-        auto* created = new ClockReader();
-        created->Thread = std::thread([created] { created->Loop(); });
-        return created;
-    }();
+    ClockReader* reader = nullptr;
+    {
+        const std::lock_guard<std::mutex> lifecycleLock(gClockReaderLifecycleMutex);
+        if (gClockReaderShutDown) {
+            return "clocks: clk_src=none clk_busy=0";
+        }
+        if (gClockReader == nullptr) {
+            auto* created = new ClockReader();
+            created->Thread = std::thread([created] { created->Loop(); });
+            gClockReader = created;
+        }
+        reader = gClockReader;
+    }
     std::string text;
     bool busy = false;
     {
@@ -235,6 +250,28 @@ std::string SwitchClockPerfSummary() {
     reader->Wake.notify_one();
     // clk_busy=1: the previous reading has not come back yet (sys-clk is slow).
     return text + (busy ? " clk_busy=1" : " clk_busy=0");
+}
+
+void ShutdownSwitchClockReader() noexcept {
+    ClockReader* reader = nullptr;
+    {
+        const std::lock_guard<std::mutex> lifecycleLock(gClockReaderLifecycleMutex);
+        gClockReaderShutDown = true;
+        reader = gClockReader;
+        gClockReader = nullptr;
+    }
+    if (reader == nullptr) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(reader->Mutex);
+        reader->Stop = true;
+    }
+    reader->Wake.notify_one();
+    if (reader->Thread.joinable()) {
+        reader->Thread.join();
+    }
+    delete reader;
 }
 
 } // namespace Sm3dlNativeGame

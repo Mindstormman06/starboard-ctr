@@ -86,10 +86,11 @@ void* TitleModule() noexcept {
   return module;
 }
 #else
+std::once_flag gSwitchTitleModuleOnce;
+SwitchElfModule* gSwitchTitleModule = nullptr;
+
 SwitchElfModule* TitleModule() noexcept {
-  // Intentionally kept loaded for process lifetime (same as dlopen/LoadLibrary)
-  // so ABI function pointers remain valid through shutdown.
-  static SwitchElfModule* module = []() noexcept -> SwitchElfModule* {
+  std::call_once(gSwitchTitleModuleOnce, []() noexcept {
     PluginQueried = true;
     try {
       const std::string path =
@@ -99,7 +100,7 @@ SwitchElfModule* TitleModule() noexcept {
       auto* loaded = new (std::nothrow) SwitchElfModule();
       if (loaded == nullptr) {
         gSwitchPluginLoadError = "out of memory allocating SwitchElfModule";
-        return nullptr;
+        return;
       }
       std::string err;
       if (!loaded->LoadFromFile(path.c_str(), DefaultSwitchElfHostImports(), &err)) {
@@ -107,7 +108,7 @@ SwitchElfModule* TitleModule() noexcept {
         std::fprintf(stderr, "SM3DL_SWITCH_PLUGIN load failed (%s): %s\n",
                      path.c_str(), gSwitchPluginLoadError.c_str());
         delete loaded;
-        return nullptr;
+        return;
       }
       std::fprintf(stderr,
                    "SM3DL_SWITCH_PLUGIN loaded %s (mode=%s base=0x%llx eh_frame=%d tls=%d)\n",
@@ -122,16 +123,14 @@ SwitchElfModule* TitleModule() noexcept {
       gSwitchPluginMapping = mapping;
       HangWatch::SetTitlePluginRange(loaded->BaseAddress(), loaded->BaseAddress() + loaded->MappedSize(),
                                      loaded->MappingMode());
-      return loaded;
+      gSwitchTitleModule = loaded;
     } catch (const std::exception& ex) {
       gSwitchPluginLoadError = ex.what();
-      return nullptr;
     } catch (...) {
       gSwitchPluginLoadError = "unknown error loading Switch title plugin";
-      return nullptr;
     }
-  }();
-  return module;
+  });
+  return gSwitchTitleModule;
 }
 #endif
 
@@ -386,9 +385,15 @@ struct RustAotSamplerState {
     Started.store(true, std::memory_order_release);
   }
 
-  ~RustAotSamplerState() {
+  void StopAndJoin() noexcept {
     Stop.store(true, std::memory_order_relaxed);
     if (Thread.joinable()) Thread.join();
+    Plugin = nullptr;
+    Started.store(false, std::memory_order_release);
+  }
+
+  ~RustAotSamplerState() {
+    StopAndJoin();
   }
 };
 
@@ -850,6 +855,20 @@ const std::string& SwitchTitlePluginLoadError() noexcept {
 
 const std::string& SwitchTitlePluginMapping() noexcept {
   return gSwitchPluginMapping;
+}
+
+void UnloadTitlePlugin() noexcept {
+  RustSampler().StopAndJoin();
+  gActiveRustAotPlugin = nullptr;
+#if defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN)
+  if (gSwitchTitleModule != nullptr) {
+    HangWatch::SetTitlePluginRange(0U, 0U, "unloaded");
+    gSwitchTitleModule->Unload();
+    delete gSwitchTitleModule;
+    gSwitchTitleModule = nullptr;
+    gSwitchPluginMapping.clear();
+  }
+#endif
 }
 
 bool Sm3dlWholeAotPluginV2Available() noexcept {

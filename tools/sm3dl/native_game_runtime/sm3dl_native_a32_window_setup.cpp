@@ -1011,16 +1011,10 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
   hostArgs.AudioSampleRate = ReadSwitchAudioSampleRate();
   hostArgs.AudioSampleLength = ReadSwitchAudioDeviceFrames();
-#endif
-  hostArgs.AudioDesiredBuffered = std::max<int32_t>(
-      hostArgs.AudioDesiredBuffered,
-      static_cast<int32_t>((static_cast<uint64_t>(hostArgs.AudioSampleRate) *
-                                kMinimumHostAudioPrebufferMilliseconds +
-                            999U) /
-                           1000U));
-#if defined(__SWITCH__)
-  // ~125 ms of queued audio: the console crackled whenever a frame ran long.
-  hostArgs.AudioDesiredBuffered = std::max<int32_t>(hostArgs.AudioDesiredBuffered, 4096);
+  // Shorter audio buffer (2048 frames = ~42.7 ms at 48 kHz) by default; the
+  // console's steady-60 FPS queue dips stayed <= 1796 frames across 230
+  // windows while config/audio_target_frames ("normal" = 4800) remains available.
+  hostArgs.AudioDesiredBuffered = 2048;
   {
     // A/B switch for the hand-written guest functions (no rebuild needed).
     std::error_code overridesError;
@@ -1028,6 +1022,13 @@ void NativeA32WindowSession::Setup() {
       Sm3dlNativeGame::SetSm3dlGuestOverridesEnabled(false);
     }
   }
+#else
+  hostArgs.AudioDesiredBuffered = std::max<int32_t>(
+      hostArgs.AudioDesiredBuffered,
+      static_cast<int32_t>((static_cast<uint64_t>(hostArgs.AudioSampleRate) *
+                                kMinimumHostAudioPrebufferMilliseconds +
+                            999U) /
+                           1000U));
 #endif
   // The user's profiles beside the configuration; the release's defaults in
   // the runtime resources.

@@ -1,5 +1,6 @@
 #include "sm3dl_native_frame_rate.h"
 #include "sm3dl_native_launch_frame_rate.h"
+#include "sm3dl_native_pair_cadence.h"
 #include "sm3dl_native_presentation_pacer.h"
 #include "fast/sm3dl/presentation_pacing_policy.h"
 
@@ -741,6 +742,238 @@ void RunNativeFrameRateTests() {
         pacer.WaitForNextRefresh(1U, false);
         if (std::chrono::steady_clock::now() - rebased < 14ms) {
             throw std::runtime_error("late resync carried the debt");
+        }
+    }
+    // NativePairCadenceController regression tests:
+    //   1. Odd-parity 2-refresh catch-up never triggers pair mode, and parity
+    //      tracking defers catch-up by 1 frame so due=2 lands on even parity.
+    //   2. 60 Hz menu (2 steps in 2 refreshes) never triggers pair mode.
+    //   3. 59.94 Hz TV refresh rate (10,000 frames) and 60 Hz +/- 1.5 ms random
+    //      pacer jitter produce 0 due=0 freezes and 0 spurious due=2 jumps.
+    //   4. Even-parity AND odd-parity 24 ms flower bursts in a full
+    //      1-frame-in-flight pipeline produce 0 freezes and 0 jumps and cleanly
+    //      return to (1, 1, 1, 1) at mid-bucket phase 0.5.
+    {
+        Sm3dlNativeGame::NativePairCadenceController ctrl;
+        if (ctrl.InPairMode() || ctrl.ExitPending()) {
+            throw std::runtime_error("pair cadence started active");
+        }
+        // Ineligible returns inactive plan.
+        if (ctrl.PlanRefresh(false, 1.0, 0.5).Active) {
+            throw std::runtime_error("ineligible PlanRefresh should be inactive");
+        }
+        // Odd parity: refresh 0 completed step, refresh 1 did not.
+        if (ctrl.DecidePairPass(true, 2U, true, 1U, false, 20.0)) {
+            throw std::runtime_error("odd-parity 2-refresh pass must not pair");
+        }
+        if (ctrl.InPairMode()) {
+            throw std::runtime_error("odd-parity pass must not enter pair mode");
+        }
+        // Native 60 Hz scene: 2 steps completed in 2 refreshes.
+        if (ctrl.DecidePairPass(true, 2U, true, 2U, true, 18.0)) {
+            throw std::runtime_error("60 Hz 2-step pass must not pair");
+        }
+        // Loading screen (2+ consecutive non-step refreshes) clears odd-parity deferral.
+        ctrl.Reset();
+        (void)ctrl.DecidePairPass(true, 1U, false, 0U, false, 4.0);
+        if (!ctrl.NextRefreshCompletesStep()) {
+            throw std::runtime_error("single non-step refresh should arm odd-parity deferral");
+        }
+        const auto deferred = ctrl.PlanRefresh(true, 1.5, 0.5);
+        if (!deferred.Active || deferred.Due != 1U) {
+            throw std::runtime_error("odd-parity catch-up must defer to due=1 first");
+        }
+        (void)ctrl.DecidePairPass(true, 1U, false, 0U, false, 4.0);
+        if (ctrl.NextRefreshCompletesStep()) {
+            throw std::runtime_error("consecutive non-step loading frames must release deferral");
+        }
+        const auto loadingCatchUp = ctrl.PlanRefresh(true, 1.5, 0.5);
+        if (!loadingCatchUp.Active || loadingCatchUp.Due != 2U) {
+            throw std::runtime_error("loading stretch catch-up should allow due=2");
+        }
+
+        // Even-parity 30 Hz catch-up spike (e.g. W1-1 flowers 24 ms): enters pair mode.
+        ctrl.Reset();
+        if (!ctrl.DecidePairPass(true, 2U, true, 1U, true, 24.0) || !ctrl.InPairMode()) {
+            throw std::runtime_error("even-parity 2-refresh spike did not enter pair mode");
+        }
+        // While in pair mode, overrides to 2 refreshes (balanced 2,2,2,2).
+        const auto ov2 = ctrl.PlanRefresh(true, 1.0, 0.5);
+        if (!ov2.Active || ov2.Due != 2U) {
+            throw std::runtime_error("pair mode did not request 2 refreshes");
+        }
+        // Sustained fast steps trigger clean exit without pairing on the exit frame.
+        bool exited = false;
+        for (uint32_t i = 0U; i < Sm3dlNativeGame::NativePairCadenceController::kDefaultFastStreakToExit; ++i) {
+            const auto ov = ctrl.PlanRefresh(true, 2.0, 0.5);
+            if (!ov.Active || ov.Due != 2U) {
+                throw std::runtime_error("pair mode dropped override before exit");
+            }
+            ctrl.ConsumePlannedOverride();
+            const bool pair = ctrl.DecidePairPass(true, 2U, true, 1U, true, 10.5);
+            if (i + 1U < Sm3dlNativeGame::NativePairCadenceController::kDefaultFastStreakToExit) {
+                if (!pair) throw std::runtime_error("pair mode exited too early");
+            } else {
+                if (pair || !ctrl.ExitPending()) {
+                    throw std::runtime_error("pair mode did not schedule clean exit");
+                }
+                exited = true;
+            }
+        }
+        if (!exited) {
+            throw std::runtime_error("pair mode never exited on fast steps");
+        }
+        // Exit frame requests exactly 1 refresh and lands mid-bucket (phase=0.5),
+        // and PlanRefresh does not mutate until ConsumePlannedOverride().
+        const auto exitPeek1 = ctrl.PlanRefresh(true, 2.0, 0.5);
+        const auto exitPeek2 = ctrl.PlanRefresh(true, 2.0, 0.5);
+        if (!exitPeek1.Active || exitPeek1.Due != 1U || exitPeek1.NextPhase != 0.5 ||
+            !exitPeek2.Active || exitPeek2.Due != 1U || exitPeek2.NextPhase != 0.5) {
+            throw std::runtime_error("exit peek did not stay stable at due=1, phase=0.5");
+        }
+        ctrl.ConsumePlannedOverride();
+        if (ctrl.InPairMode() || ctrl.ExitPending()) {
+            throw std::runtime_error("exit consume did not return to normal 1-refresh cadence");
+        }
+
+        // 59.94 Hz TV refresh rate for 10,000 consecutive frames (~2.8 min):
+        // verify 0 due=0 freezes and 0 spurious due=2 jumps.
+        {
+            Sm3dlNativeGame::NativePresentationScheduler sched(60U);
+            Sm3dlNativeGame::NativePairCadenceController tvCtrl;
+            (void)sched.Advance(0.0);
+            constexpr double kTvPeriodSec = 1001.0 / 60000.0; // 59.94005994 Hz
+            uint32_t parity = 0U;
+            for (int f = 0; f < 10000; ++f) {
+                const auto state = sched.CaptureState();
+                const auto plan = tvCtrl.PlanRefresh(true, kTvPeriodSec * 60.0, state.GuestRefreshPhase);
+                const auto step = sched.AdvanceWithDecision(kTvPeriodSec, {plan.Due, 0U, plan.NextPhase});
+                tvCtrl.ConsumePlannedOverride();
+                if (step.GuestRefreshesDue != 1U) {
+                    throw std::runtime_error("59.94 Hz TV drifted into non-1 refresh frame at f=" +
+                                             std::to_string(f));
+                }
+                const bool completed = (parity == 1U);
+                parity ^= 1U;
+                if (tvCtrl.DecidePairPass(true, 1U, completed, completed ? 1U : 0U, completed, 8.0)) {
+                    throw std::runtime_error("59.94 Hz steady TV unexpectedly paired");
+                }
+            }
+        }
+
+        // 60 Hz with +/- 1.5 ms deterministic swapchain/pacer jitter for 5,000 frames:
+        // verify 0 due=0 freezes and 0 spurious due=2 jumps.
+        {
+            Sm3dlNativeGame::NativePresentationScheduler sched(60U);
+            Sm3dlNativeGame::NativePairCadenceController jitCtrl;
+            (void)sched.Advance(0.0);
+            uint32_t rng = 0x12345678U;
+            uint32_t parity = 0U;
+            for (int f = 0; f < 5000; ++f) {
+                rng = rng * 1664525U + 1013904223U;
+                const double jitterMs =
+                    (static_cast<double>(rng & 0xFFFFU) / 65535.0 - 0.5) * 3.0; // [-1.5, +1.5] ms
+                const double elapsedSec = (1000.0 / 60.0 + jitterMs) / 1000.0;
+                const auto state = sched.CaptureState();
+                const auto plan = jitCtrl.PlanRefresh(true, elapsedSec * 60.0, state.GuestRefreshPhase);
+                const auto step = sched.AdvanceWithDecision(elapsedSec, {plan.Due, 0U, plan.NextPhase});
+                jitCtrl.ConsumePlannedOverride();
+                if (step.GuestRefreshesDue != 1U) {
+                    throw std::runtime_error("60 Hz +/- 1.5 ms jitter triggered non-1 refresh at f=" +
+                                             std::to_string(f));
+                }
+                const bool completed = (parity == 1U);
+                parity ^= 1U;
+                (void)jitCtrl.DecidePairPass(true, 1U, completed, completed ? 1U : 0U, completed, 8.0);
+            }
+        }
+
+        // Full 1-frame-in-flight pipeline simulation of W1-1 1-second 24 ms flower burst
+        // on BOTH even-parity AND odd-parity spike entry, WITH 59.94 Hz display refresh:
+        // verify 0 frozen pictures (delta == 0), 0 frame jumps (delta >= 1.0), and clean
+        // return to 60 Hz host frames!
+        for (const double spikeStartMs : {2000.0, 2016.7}) {
+            constexpr double kP = 1001.0 / 60.0; // 59.94 Hz real Switch TV period
+            double t = 0.0, lastPres = 0.0, renderBusy = 0.0, nextVb = kP;
+            bool started = false;
+            uint32_t parity = 0U;
+            int stepNum = 1;
+            double prevPose = -1.0;
+            uint32_t freezes = 0U, jumps = 0U, finalPairs = 0U;
+            Sm3dlNativeGame::NativePresentationScheduler simSched(60U);
+            Sm3dlNativeGame::NativePairCadenceController simCtrl;
+            while (t < 8000.0) {
+                const double elapsedMs = started ? std::max(0.0, t - lastPres) : 0.0;
+                started = true;
+                lastPres = t;
+                const auto state = simSched.CaptureState();
+                const auto plan = simCtrl.PlanRefresh(state.Started, (elapsedMs / 1000.0) * 60.0,
+                                                      state.GuestRefreshPhase);
+                const auto schedStep =
+                    plan.Active
+                        ? simSched.AdvanceWithDecision(elapsedMs / 1000.0,
+                                                       {plan.Due, 0U, plan.NextPhase})
+                        : simSched.Advance(elapsedMs / 1000.0);
+                const uint32_t due = schedStep.GuestRefreshesDue;
+                simCtrl.ConsumePlannedOverride();
+                uint32_t stepsThisPass = 0U;
+                bool lastComp = false;
+                double passWork = 0.0;
+                for (uint32_t r = 0U; r < due; ++r) {
+                    const double sMs = (t >= spikeStartMs && t <= spikeStartMs + 1000.0) ? 24.0 : 11.0;
+                    const double dt = (parity == 0U) ? 2.75 : (sMs - 2.75);
+                    if (parity == 0U) {
+                        parity = 1U;
+                        lastComp = false;
+                    } else {
+                        parity = 0U;
+                        ++stepNum;
+                        ++stepsThisPass;
+                        lastComp = true;
+                    }
+                    t += dt;
+                    passWork += dt;
+                }
+                const bool pair = simCtrl.DecidePairPass(true, due, stepsThisPass > 0U,
+                                                         stepsThisPass, lastComp, passWork);
+                if (t < renderBusy) t = renderBusy;
+                const double rStart = std::max(t, renderBusy);
+                while (nextVb < rStart + 8.0 - 1e-6) nextVb += kP;
+                const double vb1 = nextVb;
+                nextVb += kP;
+                auto recordPose = [&](double pose) {
+                    if (t >= 1500.0) {
+                        if (prevPose >= 0.0) {
+                            const double d = pose - prevPose;
+                            if (std::fabs(d) < 1e-6) ++freezes;
+                            if (d >= 0.99) ++jumps;
+                        }
+                        prevPose = pose;
+                    }
+                };
+                recordPose(stepsThisPass > 0U ? (static_cast<double>(stepNum) - 0.5)
+                                              : static_cast<double>(stepNum));
+                if (pair) {
+                    const double vb2 = nextVb;
+                    nextVb += kP;
+                    recordPose(static_cast<double>(stepNum));
+                    renderBusy = vb2;
+                    if (t >= 6000.0) ++finalPairs;
+                } else {
+                    renderBusy = vb1;
+                }
+            }
+            if (freezes != 0U) {
+                throw std::runtime_error("W1-1 flower spike produced frozen duplicate pictures: " +
+                                         std::to_string(freezes));
+            }
+            if (jumps != 0U) {
+                throw std::runtime_error("W1-1 flower spike produced frame jumps: " +
+                                         std::to_string(jumps));
+            }
+            if (finalPairs != 0U || simCtrl.InPairMode()) {
+                throw std::runtime_error("pair cadence did not cleanly return to 1-refresh mode after spike");
+            }
         }
     }
 }

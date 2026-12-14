@@ -371,6 +371,20 @@ NativePresentationStep NativePresentationScheduler::AdvancePlanned(
         elapsedSeconds * static_cast<double>(kSm3dlNativeTimeUnitsPerSecond);
     request.Phase = mGuestRefreshPhase + request.Elapsed;
     const auto decision = plan(request);
+    return AdvanceWithDecision(elapsedSeconds, decision);
+}
+
+NativePresentationStep NativePresentationScheduler::AdvanceWithDecision(
+    double elapsedSeconds, NativeCadenceRefreshDecision decision) {
+    if (!std::isfinite(elapsedSeconds) || elapsedSeconds < 0.0) {
+        throw std::invalid_argument(
+            "presentation elapsed time must be finite and non-negative");
+    }
+    if (!mStarted) {
+        return Advance(elapsedSeconds);
+    }
+    NativePresentationStep step;
+    ++mStats.PresentationFrames;
     step.GuestRefreshesDue =
         std::min(decision.Due, kMaximumGuestRefreshesPerPresentation);
     step.DroppedGuestRefreshes = decision.Dropped;

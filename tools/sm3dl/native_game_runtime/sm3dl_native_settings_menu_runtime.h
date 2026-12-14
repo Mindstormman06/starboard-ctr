@@ -58,11 +58,14 @@ void DrawButtonHints(uint32_t width, uint32_t height, float presentedWidth, std:
 // row "Button hints" covers it.
 void NoteButtonHintButtons(uint32_t heldKinds);
 
-// Overlay switches (rows "Show pictures per second", "Show GPU time").
+// Overlay switches (rows "Show FPS", "Show GPU time").
 [[nodiscard]] bool FpsCounterOn();
 [[nodiscard]] bool GpuTimeOn();
 [[nodiscard]] bool ButtonHintsOn();
 [[nodiscard]] bool ButtonHintsAnimating();
+// True while a transient corner notification (such as a launch update toast)
+// is visible so the frame loop keeps ImGui active while it animates.
+[[nodiscard]] bool HasActiveNotification();
 // gpu_ms_step of the last perf window (deko3d/OpenGL timer), for the GPU line.
 void SetGpuMsStep(double milliseconds);
 [[nodiscard]] double GpuMsStep();

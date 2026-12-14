@@ -5,6 +5,7 @@
 // _frame.cpp (frame loop and renderer side) and _savestate.cpp.
 
 #include "sm3dl_native_input_latency.h"
+#include "sm3dl_native_pair_cadence.h"
 #include "three_ds_sdl_controller.h"
 #include "sm3dl_prebackend_budget.h"
 #include "sm3dl_cpu_phase_probe.h"
@@ -458,6 +459,7 @@ private:
   // picture and, one display period later, the in-between picture, both from
   // the render thread (PresentPairedInBetweenPicture).
   bool fps60PairPresents = false;
+  Sm3dlNativeGame::NativePairCadenceController pairCadence;
   std::atomic<uint64_t> pairPresentedPictures{0};
   // Controller read to picture swap (sm3dl_native_input_latency.h).
   Sm3dlNativeGame::InputLatencyRecorder inputLatency;
