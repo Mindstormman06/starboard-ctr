@@ -433,6 +433,7 @@ void PicaResources::Shutdown() noexcept {
         }
     }
     mImageSlabs.clear();
+    mImageSlabEmptySince.clear();
     mImageSlabPool.Clear();
     if (mFixed != nullptr) {
         dkMemBlockDestroy(mFixed);
@@ -493,12 +494,21 @@ PicaResources::ImageSlabBlock PicaResources::AllocateImageBlock(uint32_t bytes, 
             DkMemBlock slab = mDevice->MakeBlock(kImageSlabBytes, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image,
                                                  "image slab");
             if (slab != nullptr) {
-                mImageSlabs.push_back(slab);
-                mImageSlabPool.AddSlab(kImageSlabBytes);
+                const uint32_t slabIdx = mImageSlabPool.AddSlab(kImageSlabBytes);
+                if (slabIdx < mImageSlabs.size()) {
+                    mImageSlabs[slabIdx] = slab;
+                    mImageSlabEmptySince[slabIdx] = ~0ULL;
+                } else {
+                    mImageSlabs.push_back(slab);
+                    mImageSlabEmptySince.push_back(~0ULL);
+                }
                 alloc = mImageSlabPool.TryAllocate(bytes, alignment);
             }
         }
         if (alloc.Valid()) {
+            if (alloc.SlabIndex < mImageSlabEmptySince.size()) {
+                mImageSlabEmptySince[alloc.SlabIndex] = ~0ULL;
+            }
             return {mImageSlabs[alloc.SlabIndex], alloc};
         }
     }
@@ -659,12 +669,12 @@ bool PicaResources::AcquireLargeStaging(uint32_t bytes, const char* what, void*&
     if (mDevice == nullptr || bytes == 0U) {
         return false;
     }
-    std::vector<PicaLargeStagingSlotMeta> meta;
-    meta.reserve(mLargeStagingPool.size());
+    mLargeStagingMetaScratch.clear();
+    mLargeStagingMetaScratch.reserve(mLargeStagingPool.size());
     for (const LargeStagingEntry& entry : mLargeStagingPool) {
-        meta.push_back({entry.Bytes, entry.LastUsedFrame});
+        mLargeStagingMetaScratch.push_back({entry.Bytes, entry.LastUsedFrame});
     }
-    const size_t reuseIdx = SelectReusableLargeStagingSlot(meta, bytes, mFrame, kFramesInFlight);
+    const size_t reuseIdx = SelectReusableLargeStagingSlot(mLargeStagingMetaScratch, bytes, mFrame, kFramesInFlight);
     if (reuseIdx < mLargeStagingPool.size()) {
         LargeStagingEntry& entry = mLargeStagingPool[reuseIdx];
         entry.LastUsedFrame = mFrame;
@@ -680,7 +690,7 @@ bool PicaResources::AcquireLargeStaging(uint32_t bytes, const char* what, void*&
         return false;
     }
     if (mLargeStagingPool.size() >= kMaxLargeStagingBlocks) {
-        const size_t replaceIdx = SelectReplaceableLargeStagingSlot(meta, mFrame, kFramesInFlight);
+        const size_t replaceIdx = SelectReplaceableLargeStagingSlot(mLargeStagingMetaScratch, mFrame, kFramesInFlight);
         if (replaceIdx < mLargeStagingPool.size()) {
             if (mLargeStagingPool[replaceIdx].Block != nullptr) {
                 dkMemBlockDestroy(mLargeStagingPool[replaceIdx].Block);
@@ -721,12 +731,12 @@ void PicaResources::CollectRetiredImages(uint64_t frame) {
     }
     mLargeStagingPool.erase(keepStaging, mLargeStagingPool.end());
     while (mLargeStagingPool.size() > kMaxLargeStagingBlocks) {
-        std::vector<PicaLargeStagingSlotMeta> meta;
-        meta.reserve(mLargeStagingPool.size());
+        mLargeStagingMetaScratch.clear();
+        mLargeStagingMetaScratch.reserve(mLargeStagingPool.size());
         for (const LargeStagingEntry& entry : mLargeStagingPool) {
-            meta.push_back({entry.Bytes, entry.LastUsedFrame});
+            mLargeStagingMetaScratch.push_back({entry.Bytes, entry.LastUsedFrame});
         }
-        const size_t evictIdx = SelectReplaceableLargeStagingSlot(meta, frame, kFramesInFlight);
+        const size_t evictIdx = SelectReplaceableLargeStagingSlot(mLargeStagingMetaScratch, frame, kFramesInFlight);
         if (evictIdx >= mLargeStagingPool.size()) {
             break;
         }
@@ -963,6 +973,83 @@ void PicaResources::Evict() {
         mLuts.erase(found);
     }
     CollectRetiredImages(mFrame);
+    // Bound long-session GPU geometry residency (64 MiB soft cap, only evicting
+    // entries idle for >= 120 frames so active scene meshes never thrash).
+    constexpr uint64_t kGeometryLiveBudgetBytes = 64ULL << 20;
+    if (GeometryBufferBytes() > kGeometryLiveBudgetBytes) {
+        if (mGeometryRegistry.EvictOldest(256U, mFrame, 120U) != 0U) {
+            for (const uint64_t evictedId : mGeometryRegistry.TakeEvictedIdentities()) {
+                if (const auto it = mGeometryGpu.find(evictedId); it != mGeometryGpu.end()) {
+                    InvalidateGeometryL1Entry(evictedId);
+                    RetireGeometryEntry(it->second);
+                    mGeometryGpu.erase(it);
+                }
+            }
+            CollectRetiredGeometry(mFrame);
+        }
+    }
+    // Reclaim completely empty 16 MiB slabs after 60 frames (~1 s) hysteresis
+    // while keeping a warm reserve (2 image slabs, 1 geometry slab) so level
+    // transitions never churn dkMemBlockCreate/Destroy and long sessions never
+    // bloat Switch RAM past the eviction budget.
+    constexpr uint64_t kSlabReclaimIdleFrames = 60U;
+    constexpr size_t kWarmImageSlabs = 2U;
+    constexpr size_t kWarmGeometrySlabs = 1U;
+    for (uint32_t i = 0U; i < mImageSlabs.size(); ++i) {
+        if (mImageSlabs[i] == nullptr) {
+            continue;
+        }
+        if (!mImageSlabPool.IsSlabEmpty(i)) {
+            mImageSlabEmptySince[i] = ~0ULL;
+            continue;
+        }
+        if (mImageSlabEmptySince[i] == ~0ULL) {
+            mImageSlabEmptySince[i] = mFrame;
+            continue;
+        }
+        if (mImageSlabPool.ActiveSlabCount() > kWarmImageSlabs &&
+            mFrame >= mImageSlabEmptySince[i] + kSlabReclaimIdleFrames) {
+            bool inRetired = false;
+            for (const RetiredImage& retired : mRetiredImages) {
+                if (retired.Allocation.Slab.Valid() && retired.Allocation.Slab.SlabIndex == i) {
+                    inRetired = true;
+                    break;
+                }
+            }
+            if (!inRetired && mImageSlabPool.ReclaimEmptySlab(i)) {
+                dkMemBlockDestroy(mImageSlabs[i]);
+                mImageSlabs[i] = nullptr;
+                mImageSlabEmptySince[i] = ~0ULL;
+            }
+        }
+    }
+    for (uint32_t i = 0U; i < mGeometrySlabs.size(); ++i) {
+        if (mGeometrySlabs[i].Block == nullptr) {
+            continue;
+        }
+        if (!mGeometrySlabPool.IsSlabEmpty(i)) {
+            mGeometrySlabs[i].EmptySinceFrame = ~0ULL;
+            continue;
+        }
+        if (mGeometrySlabs[i].EmptySinceFrame == ~0ULL) {
+            mGeometrySlabs[i].EmptySinceFrame = mFrame;
+            continue;
+        }
+        if (mGeometrySlabPool.ActiveSlabCount() > kWarmGeometrySlabs &&
+            mFrame >= mGeometrySlabs[i].EmptySinceFrame + kSlabReclaimIdleFrames) {
+            bool inRetired = false;
+            for (const RetiredGeometry& retired : mRetiredGeometry) {
+                if (retired.Slab.Valid() && retired.Slab.SlabIndex == i) {
+                    inRetired = true;
+                    break;
+                }
+            }
+            if (!inRetired && mGeometrySlabPool.ReclaimEmptySlab(i)) {
+                dkMemBlockDestroy(mGeometrySlabs[i].Block);
+                mGeometrySlabs[i] = {};
+            }
+        }
+    }
     mStats.TextureBytes = mTextureBytes;
 }
 
@@ -1466,7 +1553,7 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
     // The PICA's ETC1 re-laid as standard blocks (pica_etc1_transcode.h); a
     // level it refuses (a side not a multiple of 8, an undefined differential
     // block, alpha in ETC1A4) leaves the texture to the RGBA8 path.
-    std::array<std::vector<uint8_t>, kMaxPicaMipLevels> blocks;
+    auto& blocks = mEtc2Scratch;
     std::array<uint32_t, kMaxPicaMipLevels> offsets{};
     size_t source = 0U;
     uint64_t total = 0U;
@@ -1684,17 +1771,17 @@ DkResHandle PicaResources::UploadReplacement(
     auto* stagingBytesPtr = static_cast<uint8_t*>(stagingCpu);
     texture.ColorTransformMatched = ctMatch.Matched;
     if (applyColorTransform) {
-        std::vector<uint8_t> workBuf(mips[0].Bytes);
+        auto& prevMip = mColorTransformScratchA;
+        auto& nextMip = mColorTransformScratchB;
+        prevMip.resize(mips[0].Bytes);
         if (expandToRgba8) {
-            ExpandCompactR8Rg8ToRgba8(replacement.Format, basePixels.data(), pixelCount, workBuf.data());
+            ExpandCompactR8Rg8ToRgba8(replacement.Format, basePixels.data(), pixelCount, prevMip.data());
         } else {
-            std::memcpy(workBuf.data(), basePixels.data(), mips[0].Bytes);
+            std::memcpy(prevMip.data(), basePixels.data(), mips[0].Bytes);
         }
-        ct.TransformRgba8(ctMatch.NativeHash, ctMatch.LegacyHash, mips[0].Width, mips[0].Height, workBuf.data());
-        std::memcpy(stagingBytesPtr + mips[0].Offset, workBuf.data(), mips[0].Bytes);
+        ct.TransformRgba8(ctMatch.NativeHash, ctMatch.LegacyHash, mips[0].Width, mips[0].Height, prevMip.data());
+        std::memcpy(stagingBytesPtr + mips[0].Offset, prevMip.data(), mips[0].Bytes);
         UploadLevel(texture, 0U, mips[0].Width, mips[0].Height, stagingGpu + mips[0].Offset);
-        std::vector<uint8_t> prevMip = std::move(workBuf);
-        std::vector<uint8_t> nextMip;
         for (uint32_t level = 1U; level < levels; ++level) {
             nextMip.resize(mips[level].Bytes);
             ::Sm3dl::Renderer::DownscaleRgba8Half(prevMip.data(), mips[level - 1U].Width, mips[level - 1U].Height,
@@ -1702,6 +1789,12 @@ DkResHandle PicaResources::UploadReplacement(
             std::memcpy(stagingBytesPtr + mips[level].Offset, nextMip.data(), mips[level].Bytes);
             UploadLevel(texture, level, mips[level].Width, mips[level].Height, stagingGpu + mips[level].Offset);
             prevMip.swap(nextMip);
+        }
+        if (prevMip.capacity() > (8U << 20)) {
+            std::vector<uint8_t>().swap(prevMip);
+        }
+        if (nextMip.capacity() > (8U << 20)) {
+            std::vector<uint8_t>().swap(nextMip);
         }
     } else if (expandToRgba8) {
         ExpandCompactR8Rg8ToRgba8(replacement.Format, basePixels.data(), pixelCount, stagingBytesPtr + mips[0].Offset);
@@ -2213,8 +2306,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
             mGeometryGpu.erase(it);
         }
     }
-    if (!resolved.Cacheable || resolved.Geometry == nullptr || resolved.Geometry->Payload.empty() ||
-        resolved.Geometry->Payload.size() > 0x7FFFFFFFULL) {
+    if (!resolved.Cacheable || resolved.Geometry == nullptr) {
         return false;
     }
     const auto& prepared = *resolved.Geometry;
@@ -2234,6 +2326,9 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
         }
         ++mStats.GeometryPersistentDraws;
         return true;
+    }
+    if (prepared.Payload.empty() || prepared.Payload.size() > 0x7FFFFFFFULL) {
+        return false;
     }
 
     if (gpuIt != mGeometryGpu.end()) {
@@ -2280,14 +2375,20 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
                 mDevice->MakeBlock(kGeometrySlabBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached,
                                    "geometry slab");
             if (slab != nullptr) {
-                mGeometrySlabs.push_back(
-                    {slab, static_cast<uint8_t*>(dkMemBlockGetCpuAddr(slab)), dkMemBlockGetGpuAddr(slab)});
-                mGeometrySlabPool.AddSlab(kGeometrySlabBytes);
+                const uint32_t slabIdx = mGeometrySlabPool.AddSlab(kGeometrySlabBytes);
+                const GeometrySlabInfo info{
+                    slab, static_cast<uint8_t*>(dkMemBlockGetCpuAddr(slab)), dkMemBlockGetGpuAddr(slab), ~0ULL};
+                if (slabIdx < mGeometrySlabs.size()) {
+                    mGeometrySlabs[slabIdx] = info;
+                } else {
+                    mGeometrySlabs.push_back(info);
+                }
                 entry.Slab = mGeometrySlabPool.TryAllocate(payloadBytes, kPicaVertexStreamAlignment);
             }
         }
         if (entry.Slab.Valid()) {
-            const GeometrySlabInfo& slab = mGeometrySlabs[entry.Slab.SlabIndex];
+            GeometrySlabInfo& slab = mGeometrySlabs[entry.Slab.SlabIndex];
+            slab.EmptySinceFrame = ~0ULL;
             dstCpu = slab.Cpu + entry.Slab.Offset;
             entry.BaseGpu = slab.Gpu + entry.Slab.Offset;
         }
@@ -2304,6 +2405,8 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
         entry.BaseGpu = dkMemBlockGetGpuAddr(entry.DedicatedMemory);
     }
     std::memcpy(dstCpu, prepared.Payload.data(), payloadBytes);
+    // Drop the duplicate CPU staging payload now that it is resident in GPU VRAM.
+    mGeometryRegistry.ReleasePayload(draw.GeometryIdentity);
     for (const auto& sourceBinding : prepared.SourceBindings) {
         if (sourceBinding.Binding < kPicaConstantVertexBinding) {
             entry.Vertices.BindingOffset[sourceBinding.Binding] = static_cast<uint32_t>(sourceBinding.Offset);

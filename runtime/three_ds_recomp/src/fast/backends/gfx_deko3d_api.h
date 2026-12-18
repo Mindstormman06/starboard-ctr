@@ -225,6 +225,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // Barriers before the next draw: uploads/descriptors/shader code.
     void FlushPicaInvalidations();
     bool RecordPicaDraw(const GfxNativePicaDrawView& draw, const PicaProgram& program,
+                        const Deko3d::PicaOutputMergerPlan& merger,
                         Deko3d::PicaTarget& target, Deko3d::PicaDepthTarget& depth, bool anyCopyReference,
                         bool needFxaaClass, bool is2dUi);
     void ApplyTargetFxaa(Deko3d::PicaTarget& target);
@@ -288,10 +289,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     bool mLeanBarriers = false;  // config/deko3d_lean_barriers
     bool mBlitBarrier = false;   // config/deko3d_blit_barrier
     bool mDirectScanout = true;  // config/deko3d_direct_scanout ("0": copy to a display image first)
-    // config/deko3d_scanout_barrier: "fragments" orders fragments only before
-    // the scanout samples the target (deko3d's render-to-texture barrier);
-    // default the full barrier the copy path issues after its blit.
-    DkBarrier mScanoutBarrier = DkBarrier_Full;
+    // config/deko3d_scanout_barrier: "fragments" (default) orders prior
+    // fragment/ROP writes before scanout samples the render target without
+    // draining the full pipeline; "full" restores DkBarrier_Full.
+    DkBarrier mScanoutBarrier = DkBarrier_Fragments;
     bool mDepthFillDedupe = true; // config/deko3d_depth_fill_dedupe ("0": every depth fill clears)
     // config/deko3d_alpha_zero_drop: alpha-blended draws without depth write
     // or stencil test run with the alpha test "greater than zero"
@@ -328,6 +329,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         bool OutputMergerValid = false;
         bool BlendEnable = false;
         bool AlphaZeroDrop = false;
+        bool AlphaRefZeroSet = false;
         uint8_t LogicOp = 0;
         uint8_t ColorMask = 0;
         bool BlendStateValid = false;
@@ -342,6 +344,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         uint8_t StencilCompareMask = 0;
         bool RasterValid = false;
         bool DepthBias = false; // rasterizer state with the depth-only bias bound
+        bool DepthBiasValueSet = false;
         DkFace CullMode = DkFace_None;
         DkFrontFace FrontFace = DkFrontFace_CCW;
         bool ViewportValid = false;
@@ -418,6 +421,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // draws recorded since the last part, and the device frame they belong to.
     uint32_t mEarlySubmitDraws = 0;
     uint32_t mDrawsSincePart = 0;
+    uint32_t mPartsSubmittedThisFrame = 0;
     uint32_t mDrawsThisFrame = 0;     // recorded draws of the frame mPartFrame
     uint32_t mDrawsPreviousFrame = 0; // and of the frame before it (the parts' spacing)
     uint64_t mPartFrame = ~uint64_t{0};

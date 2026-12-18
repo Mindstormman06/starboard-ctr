@@ -943,8 +943,8 @@ CtrTitleParallaxConfig TitleParallaxConfigured() {
 }
 
 // A 3D draw: c86-c89 hold a perspective projection (its w row has x, y or z).
-bool HasPerspectiveCamera(const Sm3dlPicaShaderState& shader) {
-    const auto& row = shader.FloatUniforms[89];
+bool HasPerspectiveCamera(const std::array<std::array<float, 4>, 96>& floats) {
+    const auto& row = floats[89];
     return row[0] != 0.0F || row[1] != 0.0F || row[2] != 0.0F;
 }
 } // namespace
@@ -1012,13 +1012,13 @@ float CtrSingleScreenComposer::ComputeTitleParallaxWeight(double seconds) const 
     return 0.5F;
 }
 
-void CtrSingleScreenComposer::CaptureStereoCamera(const Sm3dlPicaShaderState& shader,
+void CtrSingleScreenComposer::CaptureStereoCamera(const std::array<std::array<float, 4>, 96>& floats,
                                                   const std::array<uint32_t, 0x300>& registers) {
-    if (!TitleParallaxActive() || ClassifyPass(registers) != DrawPass::Upper || !HasPerspectiveCamera(shader)) return;
+    if (!TitleParallaxActive() || ClassifyPass(registers) != DrawPass::Upper || !HasPerspectiveCamera(floats)) return;
     auto& target = RightEyePassActive() ? mRightCamera : mLeftCamera;
     if (target.has_value()) return;
     CameraRows rows{};
-    for (size_t row = 0; row < rows.size(); ++row) rows[row] = shader.FloatUniforms[86U + row];
+    for (size_t row = 0; row < rows.size(); ++row) rows[row] = floats[86U + row];
     target = rows;
 }
 
@@ -1427,7 +1427,7 @@ namespace {
 // Desktop diagnostics: SM3DL_STEREO_DEBUG=1 prints the camera rows
 // (c86-c92) of the first 3D draw of each upper pass, left eye and dropped
 // right eye, for 40 frames.
-void DebugStereoRows(const Sm3dlPicaShaderState& shader, bool rightEye) {
+void DebugStereoRows(const std::array<std::array<float, 4>, 96>& f, bool rightEye) {
     static const bool on = std::getenv("SM3DL_STEREO_DEBUG") != nullptr;
     static int printed = 0;
     static bool leftDone = false;
@@ -1436,7 +1436,6 @@ void DebugStereoRows(const Sm3dlPicaShaderState& shader, bool rightEye) {
     bool& done = rightEye ? rightDone : leftDone;
     if (done) return;
     // A 3D draw: c86-c89 hold a perspective projection (w row non-zero in x, y or z).
-    const auto& f = shader.FloatUniforms;
     if (f[89][0] == 0.0F && f[89][1] == 0.0F && f[89][2] == 0.0F) return;
     done = true;
     std::fprintf(stderr, "SM3DL_STEREO %s c86=(%.3f %.3f %.3f %.3f) c87=(%.3f %.3f %.3f %.3f) c90=(%.3f %.3f %.3f %.3f) c91w=%.3f c92w=%.3f\n",
@@ -1602,9 +1601,9 @@ bool CtrSingleScreenComposer::SubmitDrawView(const DrawView& view, SubmitFn&& su
     mLastMeasureHitState = nullptr;
     const DrawPass pass = ClassifyPass(view.Registers);
 #if !defined(__SWITCH__)
-    if (pass == DrawPass::Upper) DebugStereoRows(view.VertexShader, RightEyePassActive());
+    if (pass == DrawPass::Upper) DebugStereoRows(view.FloatUniforms, RightEyePassActive());
 #endif
-    CaptureStereoCamera(view.VertexShader, view.Registers);
+    CaptureStereoCamera(view.FloatUniforms, view.Registers);
     switch (ReceiveDraw(view.Registers, pass)) {
     case DrawAction::Drop:
         ++mStats.DroppedRightEyeDraws;
@@ -1663,6 +1662,26 @@ bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSo
         [&](std::string* submitError) {
             return ForwardDrawToQueue(
                 [&](std::string* innerError) { return mQueue.SubmitDrawPacketSource(source, innerError); },
+                submitError);
+        },
+        error);
+}
+
+bool CtrSingleScreenComposer::SubmitLazyDrawPacketSource(const Sm3dlPicaLazyDrawSource& lazy,
+                                                         std::string* error) {
+    if (lazy.Registers == nullptr || lazy.VertexShader == nullptr ||
+        lazy.VertexFloatUniforms == nullptr || lazy.DefaultAttributes == nullptr) {
+        return SubmitDrawPacketSource(lazy.MaterializeSource(), error);
+    }
+    const DrawView view{*lazy.Registers, *lazy.VertexShader, *lazy.VertexFloatUniforms,
+                        *lazy.DefaultAttributes, lazy.Indexed, lazy.PagedRegisters};
+    return SubmitDrawView(
+        view,
+        [&](std::string* submitError) {
+            return ForwardDrawToQueue(
+                [&](std::string* innerError) {
+                    return mQueue.SubmitDrawPacketSource(lazy.MaterializeSource(), innerError);
+                },
                 submitError);
         },
         error);
@@ -1776,6 +1795,75 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     // vertex/index bytes.
     bool versionEligible = mMemory.HasNativeMemory() && !mMemory.HasPhysicalAliases() &&
                            programIdentity != 0U && swizzleIdentity != 0U;
+    const bool hasProgId = programIdentity != 0U && swizzleIdentity != 0U;
+    uint16_t packedBoolMask = 0U;
+    for (size_t b = 0U; b < 16U; ++b) {
+        if (shader.BooleanUniforms[b]) {
+            packedBoolMask |= static_cast<uint16_t>(1U << b);
+        }
+    }
+    const uint64_t progMaskHash =
+        hasProgId ? ((((programIdentity ^ (swizzleIdentity * 0xBF58476D1CE4E5B9ULL)) * 0x9E3779B97F4A7C15ULL) ^
+                      (uint64_t{state.ShaderInterface.VertexMainOffset} << 32U) ^
+                      (uint64_t{packedBoolMask} << 16U) ^ uint64_t{posPacked}) *
+                     0x94D049BB133111EBULL)
+                  : 0ULL;
+    const size_t progMaskSet =
+        static_cast<size_t>((progMaskHash ^ (progMaskHash >> 29U)) & (kMeasureProgMaskSets - 1U));
+    bool hasProgReadMask = false;
+    std::array<uint64_t, 2> progReadMask{};
+    if (hasProgId) {
+        const auto& set = mMeasureProgReadMasks[progMaskSet];
+        for (size_t w = 0U; w < 2U; ++w) {
+            const auto& e = set.Ways[w];
+            if (e.Valid && e.ProgramIdentity == programIdentity && e.SwizzleIdentity == swizzleIdentity &&
+                e.EntryPoint == state.ShaderInterface.VertexMainOffset && e.BoolMask == packedBoolMask &&
+                e.PosPacked == posPacked) {
+                hasProgReadMask = true;
+                progReadMask = e.ReadMask;
+                break;
+            }
+        }
+    }
+    const auto mixReadUniforms = [&](uint64_t k, const std::array<uint64_t, 2>& mask) noexcept -> uint64_t {
+        if ((mask[0] | mask[1]) == 0U) {
+            return k;
+        }
+        for (uint64_t bits = mask[0]; bits != 0U; bits &= bits - 1U) {
+            const size_t row = static_cast<size_t>(std::countr_zero(bits));
+            uint64_t w0 = 0U, w1 = 0U;
+            std::memcpy(&w0, draw.FloatUniforms[row].data(), 8U);
+            std::memcpy(&w1, draw.FloatUniforms[row].data() + 2U, 8U);
+            k = (k ^ w0) * 0x9E3779B97F4A7C15ULL;
+            k = (k ^ w1) * 0xBF58476D1CE4E5B9ULL;
+        }
+        for (uint64_t bits = mask[1]; bits != 0U; bits &= bits - 1U) {
+            const size_t row = 64U + static_cast<size_t>(std::countr_zero(bits));
+            if (row < draw.FloatUniforms.size()) {
+                uint64_t w0 = 0U, w1 = 0U;
+                std::memcpy(&w0, draw.FloatUniforms[row].data(), 8U);
+                std::memcpy(&w1, draw.FloatUniforms[row].data() + 2U, 8U);
+                k = (k ^ w0) * 0x9E3779B97F4A7C15ULL;
+                k = (k ^ w1) * 0xBF58476D1CE4E5B9ULL;
+            }
+        }
+        return k ^ (k >> 29U);
+    };
+    const auto rememberProgReadMask = [&](const std::array<uint64_t, 2>& mask) noexcept -> std::array<uint64_t, 2> {
+        if (!hasProgId) {
+            return mask;
+        }
+        if (hasProgReadMask) {
+            return progReadMask;
+        }
+        auto& set = mMeasureProgReadMasks[progMaskSet];
+        const size_t way = !set.Ways[0].Valid ? 0U : (!set.Ways[1].Valid ? 1U : (set.NextWay++ & 1U));
+        set.Ways[way] = {true, programIdentity, swizzleIdentity, state.ShaderInterface.VertexMainOffset,
+                         posPacked, packedBoolMask, mask};
+        hasProgReadMask = true;
+        progReadMask = mask;
+        return mask;
+    };
     uint16_t activeLoaderMask = 0U;
     uint8_t activeLoaderCount = 0U;
     std::array<uint32_t, kMaxMeasureVersionLoaders> curLoaderPhys{};
@@ -1788,6 +1876,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     uint32_t indexBytes = 0U;
     uint64_t versionMeta0 = 0U;
     uint64_t versionMeta1 = 0U;
+    uint64_t baseVersionKey = 0U;
     uint64_t versionKey = 0U;
 
     if (versionEligible) {
@@ -1849,11 +1938,15 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
             for (const uint64_t word : uniformWords) versionKey = (versionKey ^ word) * 0x9E3779B97F4A7C15ULL;
         }
         versionKey ^= versionKey >> 29U;
+        baseVersionKey = versionKey;
+        if (hasProgReadMask) {
+            versionKey = mixReadUniforms(baseVersionKey, progReadMask);
+        }
 
         // At most kMaxVersionCandidates entries of the same key are tried: a
         // long chain of sprites that moved costs more than the full path saves
         // (newest entries first; a draw past the limit takes the full path).
-        constexpr uint32_t kMaxVersionCandidates = 8U;
+        constexpr uint32_t kMaxVersionCandidates = 16U;
         uint32_t versionCandidates = 0U;
         for (uint16_t slot = mMeasureVersionIndex.Head[MeasureIndex::BucketOf(versionKey)];
              slot != MeasureIndex::kEmpty && versionCandidates < kMaxVersionCandidates;
@@ -2066,7 +2159,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
             if ((frameState >> 1U) + 2U <= currentFrame) {
                 staleSameKeySlot = slot;
             }
-            if ((frameState & 1U) == 0U) {
+            if ((frameState & 1U) == 0U && (frameState >> 1U) < currentFrame) {
                 ++sameKeyUnhitCount;
                 unhitSameKeyOldest = slot;
             }
@@ -2087,9 +2180,16 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         // uncertified, refresh its version certificate in place so subsequent
         // frames take the zero-gather fast hit path again.
         if (canCertifyVersion) {
+            if (!hasProgReadMask && hasProgId) {
+                std::array<uint64_t, 2> fullMask = memo.FloatUniformReads;
+                if (memo.FirstReadRow != 0xFFU) {
+                    fullMask[memo.FirstReadRow / 64U] |= uint64_t{1} << (memo.FirstReadRow % 64U);
+                }
+                const auto learnedMask = rememberProgReadMask(fullMask);
+                versionKey = mixReadUniforms(baseVersionKey, learnedMask);
+            }
             bool sameVersionTarget = !memo.VersionValid;
             if (!sameVersionTarget &&
-                mMeasureVersionKeys[slot] == versionKey &&
                 memo.VersionMeta0 == versionMeta0 && memo.VersionMeta1 == versionMeta1 &&
                 memo.VersionIndexOrOffset == indexOrOffset &&
                 memo.AttrFmtRegs == attrFmtRegs && memo.InputMapRegs == inputMapRegs &&
@@ -2131,6 +2231,12 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     const NdcBounds bounds = MeasureNdcUncached(
         draw, state, cornersOnly, &uniformReads, nullptr, false, &compactView, allowFarProbe, &farSampled);
     if (farSampled) return bounds;
+    if (!hasProgReadMask && hasProgId) {
+        const auto learnedMask = rememberProgReadMask(uniformReads);
+        if (versionEligible) {
+            versionKey = mixReadUniforms(baseVersionKey, learnedMask);
+        }
+    }
     uint16_t slot = MeasureIndex::kEmpty;
     if (staleSameKeySlot != MeasureIndex::kEmpty) {
         slot = staleSameKeySlot;
@@ -4712,10 +4818,10 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
                         static_cast<int>(dumped.Scissor.X2), static_cast<int>(dumped.Scissor.Y2),
                         static_cast<int>(rows.FirstRow) +
                             1000 * static_cast<int>(std::lround(
-                                       (shader.FloatUniforms[rows.FirstRow][0] * 7.0F +
-                                        shader.FloatUniforms[rows.FirstRow][3] * 13.0F +
-                                        shader.FloatUniforms[rows.FirstRow + 1U][1] * 17.0F +
-                                        shader.FloatUniforms[rows.FirstRow + 1U][3] * 19.0F) *
+                                       (draw.FloatUniforms[rows.FirstRow][0] * 7.0F +
+                                        draw.FloatUniforms[rows.FirstRow][3] * 13.0F +
+                                        draw.FloatUniforms[rows.FirstRow + 1U][1] * 17.0F +
+                                        draw.FloatUniforms[rows.FirstRow + 1U][3] * 19.0F) *
                                        100.0F))};
                     if (std::find(seen.begin(), seen.end(), key) == seen.end() && seen.size() < 200U) {
                         seen.push_back(key);
@@ -4725,7 +4831,7 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
                                      key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7], key[8], key[9],
                                      static_cast<unsigned>(dumped.VertexInput.VertexCount));
                         for (unsigned row = 0; row < 4U; ++row) {
-                            const auto& r = shader.FloatUniforms[rows.FirstRow + row];
+                            const auto& r = draw.FloatUniforms[rows.FirstRow + row];
                             std::fprintf(stderr, "    row %u: %.4f %.4f %.4f %.4f\n", row, r[0], r[1], r[2], r[3]);
                         }
                     }

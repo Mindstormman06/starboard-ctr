@@ -1734,6 +1734,49 @@ double NormalizedVertexUniformDeltaMasked(
     return maximum;
 }
 
+inline void HashByteSpanFast(uint64_t& hash, std::span<const uint8_t> bytes) noexcept {
+    constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
+    constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
+    constexpr uint64_t kMul3 = 0x94D049BB133111EBULL;
+    const size_t size = bytes.size();
+    hash = (hash ^ size) * kMul1;
+    const uint8_t* p = bytes.data();
+    size_t remaining = size;
+    if (remaining >= 32U) {
+        uint64_t h0 = hash;
+        uint64_t h1 = hash ^ kMul2;
+        uint64_t h2 = hash ^ kMul3;
+        uint64_t h3 = hash ^ (kMul1 ^ kMul2);
+        do {
+            uint64_t w0 = 0U, w1 = 0U, w2 = 0U, w3 = 0U;
+            std::memcpy(&w0, p, 8U);
+            std::memcpy(&w1, p + 8U, 8U);
+            std::memcpy(&w2, p + 16U, 8U);
+            std::memcpy(&w3, p + 24U, 8U);
+            h0 = (h0 ^ w0) * kMul1;
+            h1 = (h1 ^ w1) * kMul2;
+            h2 = (h2 ^ w2) * kMul3;
+            h3 = (h3 ^ w3) * kMul1;
+            p += 32U;
+            remaining -= 32U;
+        } while (remaining >= 32U);
+        hash = ((h0 ^ (h1 >> 17U)) * kMul2) ^ ((h2 ^ (h3 >> 19U)) * kMul3);
+    }
+    while (remaining >= 8U) {
+        uint64_t w = 0U;
+        std::memcpy(&w, p, 8U);
+        hash = (hash ^ w) * kMul1;
+        p += 8U;
+        remaining -= 8U;
+    }
+    if (remaining != 0U) {
+        uint64_t tail = 0U;
+        std::memcpy(&tail, p, remaining);
+        hash = (hash ^ tail) * kMul2;
+    }
+    hash ^= hash >> 29U;
+}
+
 uint64_t ComputeStructuralDrawIdentity(
     const Sm3dlPicaVulkanDrawPlan& plan) {
     uint64_t hash = kFnvOffset;
@@ -1796,9 +1839,7 @@ uint64_t ComputeStructuralDrawIdentity(
         HashValue(hash, attribute.ComponentCount);
         HashValue(hash, attribute.ByteOffset);
     }
-    for (const uint8_t byte : plan.ResolvedIndexBytes()) {
-      HashValue(hash, byte);
-    }
+    HashByteSpanFast(hash, plan.ResolvedIndexBytes());
     for (const auto& texture : plan.Textures) {
         HashValue(hash, texture.Slot);
         HashValue(hash, texture.State.Enabled);
@@ -2126,9 +2167,7 @@ uint64_t ComputeDynamicFlatDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
         HashValue(hash, attribute.ComponentCount);
         HashValue(hash, attribute.ByteOffset);
     }
-    for (const uint8_t byte : plan.ResolvedIndexBytes()) {
-        HashValue(hash, byte);
-    }
+    HashByteSpanFast(hash, plan.ResolvedIndexBytes());
     for (const auto& texture : plan.Textures) {
         HashValue(hash, texture.Slot);
         HashValue(hash, texture.State.Enabled);
@@ -9894,6 +9933,8 @@ void InterpolateVisualVertexUniforms(
                             std::array<ProvenTranslation, 16> Proven{};
                         };
                         static thread_local std::array<TexProbeMemoEntry, 32> probeMemo{};
+                        static thread_local std::array<uint64_t, 32> probeMemoHashes{};
+                        static thread_local uint32_t probeMemoValidMask = 0U;
                         static thread_local uint32_t probeMemoCursor = 0U;
 
                         // Fingerprint unchanged components of texRows (all rows that can affect UV)
@@ -9950,8 +9991,14 @@ void InterpolateVisualVertexUniforms(
                         size_t provenCount = 0U;
                         bool probeMemoVerified = false;
                         const auto baseBA = useTexSlice ? evalSlice(&texScratchBefore, vA) : evalAt(before, vA);
-                        if (canMemoProbe && baseBA.Completed) {
-                            for (const auto& entry : probeMemo) {
+                        if (canMemoProbe && baseBA.Completed && probeMemoValidMask != 0U) {
+                            for (uint32_t validBits = probeMemoValidMask; validBits != 0U;
+                                 validBits &= validBits - 1U) {
+                                const size_t memoIdx = static_cast<size_t>(std::countr_zero(validBits));
+                                if (probeMemoHashes[memoIdx] != probeKeyHash) {
+                                    continue;
+                                }
+                                const auto& entry = probeMemo[memoIdx];
                                 if (!entry.Valid ||
                                     entry.KeyHash != probeKeyHash ||
                                     entry.ProvenCount != changedCount ||
@@ -10258,7 +10305,10 @@ void InterpolateVisualVertexUniforms(
                                 }
                                 if (!afterBaseFailed) {
                                     if (canMemoProbe && provenCount > 0U && provenCount == changedCount) {
-                                        auto& dst = probeMemo[(probeMemoCursor++) & 31U];
+                                        const size_t memoSlot = (probeMemoCursor++) & 31U;
+                                        auto& dst = probeMemo[memoSlot];
+                                        probeMemoHashes[memoSlot] = probeKeyHash;
+                                        probeMemoValidMask |= (uint32_t{1U} << memoSlot);
                                         dst.KeyHash = probeKeyHash;
                                         dst.ProgId = progId;
                                         dst.MainOffset = currentProgram->MainOffset;
@@ -11761,6 +11811,23 @@ struct CarryBlinkHistory {
         return false;
     }
 
+    void BeginStep(std::vector<uint64_t>*& appearedOut, std::vector<uint64_t>*& vanishedOut) noexcept {
+        RecentAppeared[Slot].clear();
+        RecentVanished[Slot].clear();
+        appearedOut = &RecentAppeared[Slot];
+        vanishedOut = &RecentVanished[Slot];
+    }
+
+    void FinishStep() {
+        auto& appeared = RecentAppeared[Slot];
+        auto& vanished = RecentVanished[Slot];
+        std::sort(appeared.begin(), appeared.end());
+        appeared.erase(std::unique(appeared.begin(), appeared.end()), appeared.end());
+        std::sort(vanished.begin(), vanished.end());
+        vanished.erase(std::unique(vanished.begin(), vanished.end()), vanished.end());
+        Slot = (Slot + 1U) % kWindow;
+    }
+
     void RecordStep(std::vector<uint64_t> appeared, std::vector<uint64_t> vanished) {
         std::sort(appeared.begin(), appeared.end());
         appeared.erase(std::unique(appeared.begin(), appeared.end()), appeared.end());
@@ -12873,19 +12940,20 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
     }
     if (mImpl->Options.CarryUnmatched) {
         BuildVisualUnmatchedCarry(previous, current, mImpl->Matching, mImpl->Carry, &mImpl->BlinkHistory);
-        std::vector<uint64_t> appeared;
+        std::vector<uint64_t>* appeared = nullptr;
+        std::vector<uint64_t>* vanished = nullptr;
+        mImpl->BlinkHistory.BeginStep(appeared, vanished);
         for (size_t c = 0; c < current.Draws.size(); ++c) {
             if (!mImpl->Matching.PreviousByCurrent[c].has_value()) {
-                appeared.push_back(CarryBlinkSignature(current.Draws[c]));
+                appeared->push_back(CarryBlinkSignature(current.Draws[c]));
             }
         }
-        std::vector<uint64_t> vanished;
         for (size_t p = 0; p < previous.Draws.size(); ++p) {
             if (p < mImpl->Carry.CurrentByPrevious.size() && mImpl->Carry.CurrentByPrevious[p] < 0) {
-                vanished.push_back(CarryBlinkSignature(previous.Draws[p]));
+                vanished->push_back(CarryBlinkSignature(previous.Draws[p]));
             }
         }
-        mImpl->BlinkHistory.RecordStep(std::move(appeared), std::move(vanished));
+        mImpl->BlinkHistory.FinishStep();
     }
     mImpl->PreviousSequence = previous.Sequence;
     mImpl->CurrentSequence = current.Sequence;

@@ -594,6 +594,22 @@ void TestSlabPool() {
   Require(pool.AddSlab() == 1U, "second slab");
   const auto second = pool.TryAllocate(64U, 64U);
   Require(second.Valid() && second.SlabIndex == 1U && second.Offset == 0U, "allocates in the second slab");
+  Require(pool.ActiveSlabCount() == 2U, "two active slabs");
+  Require(!pool.IsSlabEmpty(0U) && !pool.IsSlabEmpty(1U), "allocated slabs are not empty");
+  Require(!pool.ReclaimEmptySlab(0U), "cannot reclaim non-empty slab");
+  pool.Free(whole);
+  Require(pool.IsSlabEmpty(0U) && !pool.IsSlabEmpty(1U), "freed slab 0 is empty while slab 1 stays live");
+  Require(pool.ReclaimEmptySlab(0U), "reclaims empty slab 0");
+  Require(!pool.IsSlabActive(0U) && pool.IsSlabActive(1U) && pool.ActiveSlabCount() == 1U,
+          "reclaimed slab marked inactive without shifting live slab 1 index");
+  // Re-adding a slab reuses the inactive slot 0.
+  Require(pool.AddSlab() == 0U && pool.ActiveSlabCount() == 2U && pool.IsSlabActive(0U),
+          "AddSlab reuses reclaimed slot 0");
+  const auto reused = pool.TryAllocate(256U, 256U);
+  Require(reused.Valid() && reused.SlabIndex == 0U && reused.Offset == 0U, "allocates in reused slab 0");
+  pool.Free(second);
+  pool.Free(reused);
+  Require(pool.LiveBytes() == 0U && pool.IsSlabEmpty(0U) && pool.IsSlabEmpty(1U), "all reclaimed and freed");
 }
 
 } // namespace
@@ -1251,6 +1267,23 @@ void TestEarlySubmit() {
           "not turned: as configured");
   Require(EffectiveEarlySubmitDraws(0U, true) == kEarlySubmitDefaultDraws, "turned from off: default part size");
   Require(EffectiveEarlySubmitDraws(40U, true) == 0U, "turned from on: off");
+
+  // Adaptive early-submit cadence: first kick at perPart (64), subsequent
+  // kicks at 2*perPart (128), skipping kicks within perPart/2 of previous end.
+  Require(!ShouldSubmitEarlyScenePart(0U, 64U, 64U, 0U, 200U), "disabled early submit never kicks");
+  Require(!ShouldSubmitEarlyScenePart(64U, 63U, 63U, 0U, 204U), "below first threshold does not kick");
+  Require(ShouldSubmitEarlyScenePart(64U, 64U, 64U, 0U, 204U), "first part kicks at perPart (64)");
+  Require(!ShouldSubmitEarlyScenePart(64U, 128U, 64U, 1U, 204U), "second part waits for 2*perPart (128)");
+  Require(!ShouldSubmitEarlyScenePart(64U, 192U, 128U, 1U, 204U),
+          "kick within perPart/2 of previous frame end is skipped");
+  Require(ShouldSubmitEarlyScenePart(64U, 192U, 128U, 1U, 380U),
+          "second part kicks at 2*perPart when plenty of draws remain");
+  Require(!ShouldSubmitEarlyScenePart(64U, 64U, 64U, 0U, 80U),
+          "first kick skipped when previous frame ended shortly after perPart");
+  Require(ShouldSubmitEarlyScenePart(64U, 64U, 64U, 0U, 0U),
+          "first frame with unknown previous count still kicks at perPart");
+  Require(!ShouldSubmitEarlyScenePart(64U, 1000U, 128U, kEarlySubmitMaxPartsPerFrame, 2000U),
+          "respects max parts per frame cap");
 
   // No marks: everything is draws.
   {

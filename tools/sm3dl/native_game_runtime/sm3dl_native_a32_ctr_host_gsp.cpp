@@ -398,19 +398,31 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                << std::setw(8) << std::setfill('0')
                                << initialQueueHeader;
             }
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+            thread_local std::vector<NativePicaGxJob> pendingGxBatch;
+            pendingGxBatch.clear();
+            const auto flushGxBatch = [&] {
+                if (!pendingGxBatch.empty() && mConfig.PicaAsync != nullptr) {
+                    mConfig.PicaAsync->SubmitBatch(pendingGxBatch);
+                    pendingGxBatch.clear();
+                }
+            };
+            if (submitted && commandCount != 0U && status == 0U &&
+                shouldStop == 0U && mConfig.PicaAsync != nullptr) {
+                DeliverFinishedPicaJobs(memory);
+            }
+#endif
             while (submitted && commandCount != 0U && status == 0U &&
                    shouldStop == 0U) {
                 const uint32_t commandAddress =
                     queueAddress + 0x20U + index * 0x20U;
                 std::array<uint32_t, 8> words{};
-                for (size_t wordIndex = 0; wordIndex < words.size();
-                     ++wordIndex) {
-                    submitted = submitted &&
-                                memory.Read32(commandAddress +
-                                                  static_cast<uint32_t>(
-                                                      wordIndex * 4U),
-                                              &words[wordIndex]);
-                }
+                submitted = submitted &&
+                            memory.ReadBytes(
+                                commandAddress,
+                                std::span<uint8_t>(
+                                    reinterpret_cast<uint8_t*>(words.data()),
+                                    sizeof(words)));
                 Sm3dlGspCommandPacket packet{};
                 packet.Control = words[0];
                 std::copy_n(words.begin() + 1, packet.Parameters.size(),
@@ -438,6 +450,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 }
                 const uint32_t commandId = packet.Control & 0xFFU;
                 std::vector<uint32_t> commandList;
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+                std::vector<Sm3dlPicaCommandListCompositionSpan> compositionSpans;
+                bool acquiredCompositionSpans = false;
+#endif
                 size_t commandListWords = 0U;
                 bool commandListFromSyncScratch = false;
                 if (commandId ==
@@ -455,8 +471,14 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                             if (mConfig.PicaAsync != nullptr &&
                                 mConfig.PicaFrontend != nullptr &&
                                 mConfig.PicaAsync->Accepts()) {
-                                mConfig.PicaAsync->AcquireCommandListBuffer(
-                                    commandList);
+                                if (mConfig.PicaCompositionProvider != nullptr) {
+                                    mConfig.PicaAsync->AcquireJobBuffers(
+                                        commandList, &compositionSpans);
+                                    acquiredCompositionSpans = true;
+                                } else {
+                                    mConfig.PicaAsync->AcquireCommandListBuffer(
+                                        commandList);
+                                }
                             } else
 #endif
                             {
@@ -534,14 +556,22 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 std::string picaError;
                 NativeA32CtrPicaSubmissionResult submissionResult;
                 bool queuedToGxWorker = false;
+                // CacheFlush (GSP command 5) is a CPU-side data-cache flush on
+                // 3DS with no PICA state change, sink work, or GSP interrupt.
+                // Eliding it when diagnostic history and profiling are off
+                // avoids waking the GX worker and interrupting guest AOT slices
+                // for a no-op.
+                const bool elideCacheFlush =
+                    submitted &&
+                    commandId == static_cast<uint32_t>(Sm3dlGspCommandId::CacheFlush) &&
+                    !mConfig.ProfileRuntime &&
+                    (mConfig.PicaFrontend == nullptr ||
+                     !mConfig.PicaFrontend->DiagnosticHistoryEnabled());
+                if (elideCacheFlush) {
+                    queuedToGxWorker = true;
+                }
 #if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
-                if (submitted && mConfig.PicaAsync != nullptr) {
-                    // GX worker (sm3dl_native_pica_gx_worker.h): requests the
-                    // worker has run are finished first; this one is queued
-                    // behind the ones still with the worker, or, for a kind
-                    // that stays synchronous, handled here once the worker
-                    // has nothing left.
-                    DeliverFinishedPicaJobs(memory);
+                if (submitted && !elideCacheFlush && mConfig.PicaAsync != nullptr) {
                     const bool queueable =
                         commandId == static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList) ||
                         commandId == static_cast<uint32_t>(Sm3dlGspCommandId::MemoryFill) ||
@@ -558,8 +588,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                             mConfig.PicaCompositionProvider != nullptr) {
                             // The provider belongs to the game thread: its
                             // spans for this list travel with the request.
-                            mConfig.PicaAsync->AcquireCompositionSpansBuffer(
-                                job.CompositionSpans);
+                            if (acquiredCompositionSpans) {
+                                job.CompositionSpans = std::move(compositionSpans);
+                            } else {
+                                mConfig.PicaAsync->AcquireCompositionSpansBuffer(
+                                    job.CompositionSpans);
+                            }
                             job.HasCompositionSpans = true;
                             submitted =
                                 mConfig.PicaCompositionProvider
@@ -578,10 +612,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                         if (submitted) {
                             job.CommandList = std::move(commandList);
                             job.CommandListWords = commandListWords;
-                            mConfig.PicaAsync->Submit(std::move(job));
+                            pendingGxBatch.push_back(std::move(job));
                         }
                         queuedToGxWorker = true;
                     } else {
+                        flushGxBatch();
                         SynchronizePicaAsync(memory);
                         if (commandId == static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy)) {
                             // Four seconds of refreshes: longer than a wipe.
@@ -671,6 +706,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     status = 1U;
                 }
             }
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+            flushGxBatch();
+#endif
             queueHeader = index | (commandCount << 8U) |
                           (status << 16U) | (shouldStop << 24U);
             if (commandDetail.has_value()) {

@@ -382,6 +382,8 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet, std::string* error = nullptr) override;
     bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
                                 std::string* error = nullptr) override;
+    bool SubmitLazyDrawPacketSource(const Sm3dlPicaLazyDrawSource& lazy,
+                                    std::string* error = nullptr) override;
     bool SubmitInterruptAfterGpuWork(Sm3dlPicaInterruptId interrupt,
                                      std::string* error = nullptr) override;
     bool SubmitDisplayTransfer(const Sm3dlPicaDisplayTransfer& transfer, bool* deferredToGpu,
@@ -592,7 +594,8 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     std::optional<CameraRows> mLeftCamera;
     std::optional<CameraRows> mRightCamera;
     std::optional<CameraRows> mStereoOffset;
-    void CaptureStereoCamera(const Sm3dlPicaShaderState& shader, const std::array<uint32_t, 0x300>& registers);
+    void CaptureStereoCamera(const std::array<std::array<float, 4>, 96>& floats,
+                             const std::array<uint32_t, 0x300>& registers);
 #if !defined(__SWITCH__)
     void DumpParticleRows(const DrawView& draw);
 #endif
@@ -863,6 +866,21 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     mutable MemoBucketIndex<kMeasureMemoEntries> mMeasureMemoIndex;
     mutable std::array<uint64_t, kMeasureMemoEntries> mMeasureVersionKeys{};
     mutable MemoBucketIndex<kMeasureMemoEntries> mMeasureVersionIndex;
+    static constexpr size_t kMeasureProgMaskSets = 64U;
+    struct MeasureProgReadMaskEntry {
+        bool Valid = false;
+        uint64_t ProgramIdentity = 0U;
+        uint64_t SwizzleIdentity = 0U;
+        uint32_t EntryPoint = 0U;
+        uint32_t PosPacked = 0U;
+        uint16_t BoolMask = 0U;
+        std::array<uint64_t, 2> ReadMask{};
+    };
+    struct MeasureProgReadMaskSet {
+        std::array<MeasureProgReadMaskEntry, 2> Ways{};
+        uint8_t NextWay = 0U;
+    };
+    mutable std::array<MeasureProgReadMaskSet, kMeasureProgMaskSets> mMeasureProgReadMasks{};
     mutable size_t mMeasureMemoNext = 0;
     mutable std::vector<std::array<float, 4>> mMeasureReadUniformPool;
     mutable std::vector<std::array<float, 4>> mMeasureActiveInputPool;

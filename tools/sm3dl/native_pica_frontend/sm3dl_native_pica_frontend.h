@@ -1339,6 +1339,25 @@ struct Sm3dlPicaDrawPacketSource {
     const Sm3dlPicaDefaultAttributesState* DefaultAttributesSnapshot = nullptr;
 };
 
+// Lightweight pre-snapshot draw view passed to SubmitLazyDrawPacketSource so a
+// filtering sink (e.g. widescreen / single-screen composer) can measure and
+// drop draws before the frontend snapshots dirty float uniform pages, hashes
+// lighting LUTs, snapshots default attributes, or resolves composition spans.
+struct Sm3dlPicaLazyDrawSource {
+    bool Indexed = false;
+    const std::array<uint32_t, 0x300>* Registers = nullptr;
+    const Sm3dlPicaRegisterFile* PagedRegisters = nullptr;
+    const Sm3dlPicaShaderState* VertexShader = nullptr;
+    const std::array<std::array<float, 4>, 96>* VertexFloatUniforms = nullptr;
+    const std::array<std::array<float, 4>, 16>* DefaultAttributes = nullptr;
+    const Sm3dlPicaDrawPacketSource& (*Materialize)(void* context) = nullptr;
+    void* Context = nullptr;
+
+    [[nodiscard]] const Sm3dlPicaDrawPacketSource& MaterializeSource() const {
+        return Materialize(Context);
+    }
+};
+
 struct Sm3dlPicaDrawPacket {
     Sm3dlPicaDrawPacket() = default;
 
@@ -1500,6 +1519,14 @@ class Sm3dlPicaPacketSink {
         const Sm3dlPicaDrawPacket packet(source);
         return SubmitDrawPacket(packet, error);
     }
+    // Same draw before vertex/geometry float uniform page snapshotting,
+    // lighting LUT hashing, default attribute snapshotting, and composition
+    // span lookup. Sinks that drop draws can return true without calling
+    // lazy.MaterializeSource().
+    virtual bool SubmitLazyDrawPacketSource(const Sm3dlPicaLazyDrawSource& lazy,
+                                            std::string* error = nullptr) {
+        return SubmitDrawPacketSource(lazy.MaterializeSource(), error);
+    }
     virtual bool SubmitInterruptAfterGpuWork(
         Sm3dlPicaInterruptId interrupt, std::string* error = nullptr) {
         (void)interrupt;
@@ -1559,6 +1586,9 @@ class Sm3dlNativePicaFrontend {
         Sm3dlPicaPacketSink* packetSink = nullptr);
     void SetPacketSink(Sm3dlPicaPacketSink* packetSink);
     void SetDiagnosticHistoryEnabled(bool enabled);
+    [[nodiscard]] bool DiagnosticHistoryEnabled() const noexcept {
+        return mDiagnosticHistoryEnabled;
+    }
     // config/offload_capture: without diagnostic history, draws reach the
     // sink as SubmitDrawPacketSource (built in place by the queue).
     void SetInPlaceDrawPackets(bool enabled) noexcept {
@@ -1731,6 +1761,10 @@ class Sm3dlNativePicaFrontend {
                                   std::span<const uint32_t>& commandListWords,
                                   uint32_t& commandListAddress,
                                   std::string* error);
+    void MaterializeDrawPacketSource(
+        uint32_t commandListAddress, uint32_t valueOffset, bool indexed,
+        std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+        Sm3dlPicaDrawPacketSource& outSource);
     bool SubmitDrawTriggerFast(
         uint32_t commandListAddress, uint32_t valueOffset, bool indexed,
         std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
