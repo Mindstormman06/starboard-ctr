@@ -675,6 +675,7 @@ int main(int argc, char** argv) {
                                         }
                                     };
                                     addEntry(libcFns.MemcpyPc, &sm3dl_fast_memcpy_entry, "aeabi_memcpy");
+                                    addEntry(libcFns.MemcpyV6Pc, &sm3dl_fast_memcpy_entry, "rt_memcpy_v6");
                                     addEntry(libcFns.Memcpy4Pc, &sm3dl_fast_memcpy_entry, "aeabi_memcpy4");
                                     addEntry(libcFns.MemmovePc, &sm3dl_fast_memmove_entry, "aeabi_memmove");
                                     addEntry(libcFns.MemclrPc, &sm3dl_fast_memclr_entry, "aeabi_memclr");
@@ -683,18 +684,26 @@ int main(int argc, char** argv) {
                                     addEntry(libcFns.MemsetWordsPc, &sm3dl_fast_memset_entry, "memset_w");
                                     addEntry(libcFns.IdivmodPc, &sm3dl_fast_aeabi_idivmod_entry, "aeabi_idivmod");
                                     addEntry(libcFns.UidivmodPc, &sm3dl_fast_aeabi_uidivmod_entry, "aeabi_uidivmod");
+                                    addEntry(libcFns.LdivmodPc, &sm3dl_fast_aeabi_ldivmod_entry, "aeabi_ldivmod");
+                                    addEntry(libcFns.UldivmodPc, &sm3dl_fast_aeabi_uldivmod_entry, "aeabi_uldivmod");
+                                    addEntry(libcFns.F2lzPc, &sm3dl_fast_aeabi_f2lz_entry, "aeabi_f2lz");
+                                    addEntry(libcFns.F2ulzPc, &sm3dl_fast_aeabi_f2ulz_entry, "aeabi_f2ulz");
                                     addEntry(libcFns.StrlenPc, &sm3dl_fast_strlen_entry, "strlen");
                                     addEntry(libcFns.StrcmpPc, &sm3dl_fast_strcmp_entry, "strcmp");
                                     addEntry(libcFns.StreqPc, &sm3dl_fast_streq_entry, "streq");
+                                    addEntry(libcFns.SeadRandomU32Pc, &sm3dl_fast_sead_random_u32_entry, "sead_rand_u32");
                                     std::fprintf(
                                         stderr,
-                                        "SM3DL_NATIVE_LIBC discovered count=%zu memcpy=0x%08X memcpy4=0x%08X "
+                                        "SM3DL_NATIVE_LIBC discovered count=%zu memcpy=0x%08X memcpyv6=0x%08X memcpy4=0x%08X "
                                         "memmove=0x%08X memclr=0x%08X memclr4=0x%08X memset=0x%08X "
-                                        "idiv=0x%08X uidiv=0x%08X strlen=0x%08X strcmp=0x%08X streq=0x%08X\n",
-                                        libcFns.Count(), libcFns.MemcpyPc, libcFns.Memcpy4Pc,
+                                        "idiv=0x%08X uidiv=0x%08X ldiv=0x%08X uldiv=0x%08X f2lz=0x%08X f2ulz=0x%08X "
+                                        "strlen=0x%08X strcmp=0x%08X streq=0x%08X rand32=0x%08X\n",
+                                        libcFns.Count(), libcFns.MemcpyPc, libcFns.MemcpyV6Pc, libcFns.Memcpy4Pc,
                                         libcFns.MemmovePc, libcFns.MemclrPc, libcFns.Memclr4Pc,
                                         libcFns.MemsetPc, libcFns.IdivmodPc, libcFns.UidivmodPc,
-                                        libcFns.StrlenPc, libcFns.StrcmpPc, libcFns.StreqPc);
+                                        libcFns.LdivmodPc, libcFns.UldivmodPc, libcFns.F2lzPc, libcFns.F2ulzPc,
+                                        libcFns.StrlenPc, libcFns.StrcmpPc, libcFns.StreqPc,
+                                        libcFns.SeadRandomU32Pc);
                                 }
                             } else {
                                 std::fprintf(stderr, "SM3DL_NATIVE_LIBC disabled by config/native_libc\n");

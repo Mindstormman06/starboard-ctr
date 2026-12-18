@@ -1210,6 +1210,32 @@ class PicaUniformDedupCache {
                 return {};
             }
         }
+        // O(1) pointer-identity fast hit across the 1-cache-line external
+        // pointer table before touching payload cache lines for ExtractProbes.
+        if (checkMain && mHasExternalPtr && bytes.data() != nullptr) {
+            const uint8_t* const targetPtr = bytes.data();
+            const size_t hotIdx = multiSlot ? mLastHit : 0U;
+            if (mExternalPtrs[hotIdx] == targetPtr) {
+                const SlotMeta& meta = mMeta[hotIdx];
+                if (meta.Frame == frame && meta.Address != invalidAddress && meta.BlockBytes == blockBytes &&
+                    meta.SentBytes >= send && meta.BoundSize >= size) {
+                    return {meta.Address, meta.BoundSize, true};
+                }
+            }
+            if (multiSlot) {
+                for (size_t idx = 0U; idx < Slots; ++idx) {
+                    if (idx == hotIdx || mExternalPtrs[idx] != targetPtr) {
+                        continue;
+                    }
+                    const SlotMeta& meta = mMeta[idx];
+                    if (meta.Frame == frame && meta.Address != invalidAddress && meta.BlockBytes == blockBytes &&
+                        meta.SentBytes >= send && meta.BoundSize >= size) {
+                        mLastHit = idx;
+                        return {meta.Address, meta.BoundSize, true};
+                    }
+                }
+            }
+        }
         const ProbeWords probes = ExtractProbes(bytes.data(), send);
         if (probesOut != nullptr) {
             *probesOut = probes;

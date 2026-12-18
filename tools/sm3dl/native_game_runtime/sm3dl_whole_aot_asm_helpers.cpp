@@ -1386,6 +1386,29 @@ Sm3dlWholeAotFlow sm3dl_native_streq_fast_c(
     return {Sm3dlWholeAotFlowKind::Returned, state->R[14], 0U};
 }
 
+__attribute__((used))
+Sm3dlWholeAotFlow sm3dl_native_sead_random_u32_fast_c(
+    Sm3dlWholeAotContext* context,
+    Sm3dlAotArchitecturalState* state) noexcept {
+    if (context == nullptr || state == nullptr) {
+        return {Sm3dlWholeAotFlowKind::Unsupported, 0U, 0U};
+    }
+    uint32_t t = 0U;
+    uint32_t y = 0U;
+    uint32_t z = 0U;
+    uint32_t w = 0U;
+    uint32_t faultAddr = 0U;
+    if (!ExecuteCtrFastSeadRandomU32(context->Memory, state->R[0], t, y, z, w, faultAddr)) {
+        return sm3dl_asm_memory_fault(context, state->R[14], faultAddr);
+    }
+    state->R[0] = t;
+    state->R[1] = t;
+    state->R[2] = w;
+    state->R[3] = z;
+    state->R[12] = y;
+    return {Sm3dlWholeAotFlowKind::Returned, state->R[14], 0U};
+}
+
 } // extern "C"
 
 #if defined(__aarch64__) && defined(__ELF__)
@@ -1481,6 +1504,62 @@ __asm__(
     "  stp  wzr, w8, [x21]\n"
     "  b    21b\n"
     ".size sm3dl_fast_aeabi_uidivmod_entry, .-sm3dl_fast_aeabi_uidivmod_entry\n"
+    // Pure leaf hardware 64-bit signed/unsigned divmod (PatchAtEntry=true):
+    // R[0]:R[1]=num, R[2]:R[3]=den -> R[0]:R[1]=q, R[2]:R[3]=r.
+    // On den==0 matches RVCT __aeabi_ldiv0: q=0, r=original dividend.
+    // On INT64_MIN/-1 AArch64 sdiv/msub produces q=INT64_MIN, r=0 (matches RVCT).
+    ".balign 16\n"
+    ".global sm3dl_fast_aeabi_ldivmod_entry\n"
+    ".type sm3dl_fast_aeabi_ldivmod_entry, %function\n"
+    "sm3dl_fast_aeabi_ldivmod_entry:\n"
+    "  ldp  x8, x9, [x21]\n"
+    "  cbz  x9, 25f\n"
+    "  sdiv x10, x8, x9\n"
+    "  msub x11, x10, x9, x8\n"
+    "  stp  x10, x11, [x21]\n"
+    "  b    .Lfast_libc_leaf_ret\n"
+    "25:\n"
+    "  stp  xzr, x8, [x21]\n"
+    "  b    .Lfast_libc_leaf_ret\n"
+    ".size sm3dl_fast_aeabi_ldivmod_entry, .-sm3dl_fast_aeabi_ldivmod_entry\n"
+    ".balign 16\n"
+    ".global sm3dl_fast_aeabi_uldivmod_entry\n"
+    ".type sm3dl_fast_aeabi_uldivmod_entry, %function\n"
+    "sm3dl_fast_aeabi_uldivmod_entry:\n"
+    "  ldp  x8, x9, [x21]\n"
+    "  cbz  x9, 26f\n"
+    "  udiv x10, x8, x9\n"
+    "  msub x11, x10, x9, x8\n"
+    "  stp  x10, x11, [x21]\n"
+    "  b    .Lfast_libc_leaf_ret\n"
+    "26:\n"
+    "  stp  xzr, x8, [x21]\n"
+    "  b    .Lfast_libc_leaf_ret\n"
+    ".size sm3dl_fast_aeabi_uldivmod_entry, .-sm3dl_fast_aeabi_uldivmod_entry\n"
+    // Pure leaf hardware float -> int64/uint64 truncating conversions (PatchAtEntry=true):
+    // R[0]=IEEE-754 float bits -> R[0]:R[1]=int64_t / uint64_t.
+    // AArch64 fcvtzs/fcvtzu saturate +/-Inf and out-of-range to INT64_MAX/INT64_MIN
+    // (or UINT64_MAX/0) and map NaN to 0, bit-exact with RVCT __aeabi_f2lz/__aeabi_f2ulz.
+    ".balign 16\n"
+    ".global sm3dl_fast_aeabi_f2lz_entry\n"
+    ".type sm3dl_fast_aeabi_f2lz_entry, %function\n"
+    "sm3dl_fast_aeabi_f2lz_entry:\n"
+    "  ldr    w8, [x21]\n"
+    "  fmov   s0, w8\n"
+    "  fcvtzs x8, s0\n"
+    "  str    x8, [x21]\n"
+    "  b      .Lfast_libc_leaf_ret\n"
+    ".size sm3dl_fast_aeabi_f2lz_entry, .-sm3dl_fast_aeabi_f2lz_entry\n"
+    ".balign 16\n"
+    ".global sm3dl_fast_aeabi_f2ulz_entry\n"
+    ".type sm3dl_fast_aeabi_f2ulz_entry, %function\n"
+    "sm3dl_fast_aeabi_f2ulz_entry:\n"
+    "  ldr    w8, [x21]\n"
+    "  fmov   s0, w8\n"
+    "  fcvtzu x8, s0\n"
+    "  str    x8, [x21]\n"
+    "  b      .Lfast_libc_leaf_ret\n"
+    ".size sm3dl_fast_aeabi_f2ulz_entry, .-sm3dl_fast_aeabi_f2ulz_entry\n"
     // Slow-path C-helper trampoline macro (only hit for multi-page, watched,
     // traced, deferred, overlapping-backward, or faulting calls).
     ".macro SM3DL_FAST_SLOW_TRAMP label, cfunc\n"
@@ -1542,14 +1621,24 @@ __asm__(
     "  add  x8, x15, x11\n"
     "  adds x15, x3, #1\n"
     "  b.eq .Lmc_slow\n"
-    "  cmp  x10, #16\n"
-    "  b.lo .Lmc_tail\n"
-    ".Lmc_loop16:\n"
-    "  ldp  x11, x12, [x9], #16\n"
-    "  stp  x11, x12, [x8], #16\n"
-    "  sub  x10, x10, #16\n"
-    "  cmp  x10, #16\n"
-    "  b.hs .Lmc_loop16\n"
+    "  cmp  x10, #64\n"
+    "  b.lo .Lmc_tail64\n"
+    ".Lmc_loop64:\n"
+    "  ldp  q0, q1, [x9], #32\n"
+    "  ldp  q2, q3, [x9], #32\n"
+    "  stp  q0, q1, [x8], #32\n"
+    "  stp  q2, q3, [x8], #32\n"
+    "  sub  x10, x10, #64\n"
+    "  cmp  x10, #64\n"
+    "  b.hs .Lmc_loop64\n"
+    ".Lmc_tail64:\n"
+    "  tbz  x10, #5, 38f\n"
+    "  ldp  q0, q1, [x9], #32\n"
+    "  stp  q0, q1, [x8], #32\n"
+    "38:\n"
+    "  tbz  x10, #4, .Lmc_tail\n"
+    "  ldr  q0, [x9], #16\n"
+    "  str  q0, [x8], #16\n"
     ".Lmc_tail:\n"
     "  tbz  x10, #3, 40f\n"
     "  ldr  x11, [x9], #8\n"
@@ -1624,11 +1713,21 @@ __asm__(
     "  b.eq .Lmf_slow\n"
     "  cmp  x10, #16\n"
     "  b.lo .Lmf_tail\n"
-    ".Lmf_loop16:\n"
-    "  stp  x11, x11, [x8], #16\n"
-    "  sub  x10, x10, #16\n"
-    "  cmp  x10, #16\n"
-    "  b.hs .Lmf_loop16\n"
+    "  dup  v0.2d, x11\n"
+    "  cmp  x10, #64\n"
+    "  b.lo .Lmf_tail64\n"
+    ".Lmf_loop64:\n"
+    "  stp  q0, q0, [x8], #32\n"
+    "  stp  q0, q0, [x8], #32\n"
+    "  sub  x10, x10, #64\n"
+    "  cmp  x10, #64\n"
+    "  b.hs .Lmf_loop64\n"
+    ".Lmf_tail64:\n"
+    "  tbz  x10, #5, 48f\n"
+    "  stp  q0, q0, [x8], #32\n"
+    "48:\n"
+    "  tbz  x10, #4, .Lmf_tail\n"
+    "  str  q0, [x8], #16\n"
     ".Lmf_tail:\n"
     "  tbz  x10, #3, 50f\n"
     "  str  x11, [x8], #8\n"
@@ -1757,5 +1856,45 @@ __asm__(
     "  b    .Lfast_libc_leaf_ret\n"
     "SM3DL_FAST_SLOW_TRAMP .Lse_slow, sm3dl_native_streq_fast_c\n"
     ".size sm3dl_fast_streq_entry, .-sm3dl_fast_streq_entry\n"
+    // Pure-leaf single-page XorShift128 PRNG (sead::Random::getU32, R[0]=state[4]).
+    // Zero host stack frame, zero guest stack push/pop, 1 page-table lookup,
+    // architectural parity for R[0..3] and R[12].
+    ".balign 16\n"
+    ".global sm3dl_fast_sead_random_u32_entry\n"
+    ".type sm3dl_fast_sead_random_u32_entry, %function\n"
+    "sm3dl_fast_sead_random_u32_entry:\n"
+    "  ldr  w8, [x21]\n"
+    "  tst  w8, #3\n"
+    "  b.ne .Lrnd_slow\n"
+    "  and  w11, w8, #4095\n"
+    "  cmp  w11, #4080\n"
+    "  b.hi .Lrnd_slow\n"
+    "  lsr  x15, x8, #20\n"
+    "  ldr  x14, [x22, x15, lsl #3]\n"
+    "  cbz  x14, .Lrnd_slow\n"
+    "  ubfx x15, x8, #12, #8\n"
+    "  add  x14, x14, x15, lsl #5\n"
+    "  ldr  x15, [x14, #8]\n"
+    "  cbz  x15, .Lrnd_slow\n"
+    "  add  x8, x15, x11\n"
+    "  adds x15, x3, #1\n"
+    "  b.eq .Lrnd_slow\n"
+    "  ldp  w9, w10, [x8]\n"
+    "  ldp  w11, w12, [x8, #8]\n"
+    "  eor  w9, w9, w9, lsl #11\n"
+    "  eor  w13, w12, w12, lsr #19\n"
+    "  eor  w9, w9, w9, lsr #8\n"
+    "  eor  w9, w9, w13\n"
+    "  stp  w10, w11, [x8]\n"
+    "  stp  w12, w9, [x8, #8]\n"
+    "  mov  x3, x15\n"
+    "  stur x3, [x22, #-32]\n"
+    "  str  x3, [x14, #16]\n"
+    "  stp  w9, w9, [x21]\n"
+    "  stp  w12, w11, [x21, #8]\n"
+    "  str  w10, [x21, #48]\n"
+    "  b    .Lfast_libc_leaf_ret\n"
+    "SM3DL_FAST_SLOW_TRAMP .Lrnd_slow, sm3dl_native_sead_random_u32_fast_c\n"
+    ".size sm3dl_fast_sead_random_u32_entry, .-sm3dl_fast_sead_random_u32_entry\n"
 );
 #endif

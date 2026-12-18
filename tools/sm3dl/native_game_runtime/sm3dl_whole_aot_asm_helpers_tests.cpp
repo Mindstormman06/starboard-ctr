@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string_view>
 
 namespace Sm3dlNativeGame::GeneratedWholeAot {
@@ -453,7 +454,7 @@ void TestNativeYaz0DiscoveryAndExecution() {
 void TestNativeFastLibcDiscoveryAndExecution() {
     // 1. Signature discovery across all RVCT routines (and rejection of backward
     //    memmove copy loop as memcpy).
-    std::vector<uint32_t> code(128U, 0xE1A00000U); // nop
+    std::vector<uint32_t> code(230U, 0xE1A00000U); // nop
     const auto put = [&](size_t idx, std::initializer_list<uint32_t> ws) {
         size_t p = idx;
         for (uint32_t w : ws) code[p++] = w;
@@ -485,12 +486,38 @@ void TestNativeFastLibcDiscoveryAndExecution() {
                0xE3520000U, 0x0A000005U, 0xE0D020D1U, 0xE0D130D1U,
                0xE1520003U, 0x0AFFFFF9U, 0xE3A00000U, 0xE12FFF1EU,
                0xE3A00001U, 0xE12FFF1EU});
+    // RVCT rt_memcpy_v6 at 128
+    put(128U, {0xE3520003U, 0x9A000017U, 0xE210C003U, 0x0A000008U,
+               0xE4D13001U, 0xE35C0002U, 0xE082200CU, 0x94D1C001U});
+    // sead::Random::getU32 at 138
+    put(138U, {0xE52D4004U, 0xE8901002U, 0xE590200CU, 0xE5903008U,
+               0xE0211581U, 0xE02249A2U, 0xE0211421U, 0xE0211004U,
+               0xE580100CU, 0xE5802008U, 0xE5803004U, 0xE580C000U,
+               0xE49D4004U, 0xE1A00001U, 0xE12FFF1EU});
+    // __aeabi_ldivmod at 156 (BL at 166 targets __aeabi_uldivmod at 178 -> delta = 178 - (166 + 2) = +10)
+    put(156U, {0xE92D4010U, 0xE1B040C1U, 0xE02440A3U, 0x5A000001U, 0xE2700000U,
+               0xE2E11000U, 0xE1130003U, 0x5A000001U, 0xE2722000U, 0xE2E33000U,
+               0xEB00000AU, 0xE3140101U, 0x0A000001U, 0xE2700000U, 0xE2E11000U,
+               0xE3140102U, 0x0A000001U, 0xE2722000U, 0xE2E33000U, 0xE8BD8010U});
+    // __aeabi_uldivmod at 178
+    put(178U, {0xE92D4070U, 0xE1A04003U, 0xE1A05002U, 0xE1A03001U, 0xE1A02000U,
+               0xE3540000U, 0x11A0C004U, 0x01A0C005U, 0xE16FEF1CU, 0xE28E0001U,
+               0xE1A0C01CU, 0x127EE03FU});
+    // __aeabi_f2lz at 192
+    put(192U, {0xE1B02BC0U, 0xE1A03400U, 0x13833102U, 0x4A000007U, 0xE27220BEU,
+               0x9A000012U, 0xE1A01233U, 0xE252C020U, 0x21A00C33U, 0x3262C020U,
+               0x31A00C13U, 0xE12FFF1EU});
+    // __aeabi_f2ulz at 206
+    put(206U, {0xE1B02BC0U, 0xE1A03400U, 0x13833102U, 0x4A000007U, 0xE27220BEU,
+               0x3A00000BU, 0xE1A01233U, 0xE252C020U, 0x21A00C33U, 0x3262C020U,
+               0x31A00C13U, 0xE12FFF1EU});
     std::vector<uint8_t> codeBytes(code.size() * 4U);
     std::memcpy(codeBytes.data(), code.data(), codeBytes.size());
 
     Sm3dlNativeGame::CtrFastLibcFunctions fns{};
     Sm3dlNativeGame::FindCtrFastLibcFunctions(0x00100000U, codeBytes, fns);
     Require(fns.MemcpyPc == 0x00100000U + 4U * 4U, "memcpy discovery");
+    Require(fns.MemcpyV6Pc == 0x00100000U + 128U * 4U, "memcpy_v6 discovery");
     Require(fns.MemmovePc == 0x00100000U + 16U * 4U, "memmove discovery");
     Require(fns.Memcpy4Pc == 0x00100000U + 34U * 4U, "memcpy4 discovery");
     Require(fns.Memclr4Pc == 0x00100000U + 44U * 4U, "memclr4 discovery");
@@ -499,10 +526,15 @@ void TestNativeFastLibcDiscoveryAndExecution() {
     Require(fns.MemsetWordsPc == 0x00100000U + 61U * 4U, "memset_w discovery");
     Require(fns.IdivmodPc == 0x00100000U + 70U * 4U, "idivmod discovery");
     Require(fns.UidivmodPc == 0x00100000U + 80U * 4U, "uidivmod discovery");
+    Require(fns.LdivmodPc == 0x00100000U + 156U * 4U, "ldivmod discovery");
+    Require(fns.UldivmodPc == 0x00100000U + 178U * 4U, "uldivmod discovery");
+    Require(fns.F2lzPc == 0x00100000U + 192U * 4U, "f2lz discovery");
+    Require(fns.F2ulzPc == 0x00100000U + 206U * 4U, "f2ulz discovery");
     Require(fns.StrlenPc == 0x00100000U + 94U * 4U, "strlen discovery");
     Require(fns.StrcmpPc == 0x00100000U + 104U * 4U, "strcmp discovery");
     Require(fns.StreqPc == 0x00100000U + 113U * 4U, "streq discovery");
-    Require(fns.Count() == 12U, "all 12 RVCT functions discovered");
+    Require(fns.SeadRandomU32Pc == 0x00100000U + 138U * 4U, "sead_rand_u32 discovery");
+    Require(fns.Count() == 18U, "all 18 RVCT/SDK functions discovered");
 
     // 2. Execution tests across single-page, multi-page, overlapping, and fault paths.
     HelperTestHarness h;
@@ -614,7 +646,7 @@ void TestNativeFastLibcDiscoveryAndExecution() {
             : "+r"(x0), "+r"(x1), "+r"(x4)
             : "r"(x20), "r"(x21), "r"(x16)
             : "x2", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13",
-              "x14", "x15", "x17", "x30", "cc", "memory");
+              "x14", "x15", "x17", "x30", "v0", "v1", "v2", "v3", "cc", "memory");
         retX0 = x0;
         retX1 = x1;
         outR0 = s.R[0];
@@ -636,6 +668,105 @@ void TestNativeFastLibcDiscoveryAndExecution() {
     Require(q == (0xFFFFFFFDU / 10U) && r == (0xFFFFFFFDU % 10U), "uidivmod unsigned");
     f0 = callFastAsm(&sm3dl_fast_aeabi_uidivmod_entry, 99U, 0U, 0x0010BEEFU, q, r, w4);
     Require(q == 0U && r == 99U, "uidivmod div0");
+
+    // 3b. Pure-leaf 64-bit ldivmod / uldivmod and float->int64/uint64 f2lz / f2ulz!
+    const auto callFastAsm64 = [&](void (*fn)() noexcept, uint64_t a, uint64_t b, uint32_t lr,
+                                   uint64_t& outLo, uint64_t& outHi, uint32_t& outW4) -> uint64_t {
+        sm3dl::recomp::a32::GuestState gs{};
+        Sm3dlNativeGame::Sm3dlAotArchitecturalState s(gs);
+        s.R[0] = static_cast<uint32_t>(a);
+        s.R[1] = static_cast<uint32_t>(a >> 32U);
+        s.R[2] = static_cast<uint32_t>(b);
+        s.R[3] = static_cast<uint32_t>(b >> 32U);
+        s.R[14] = lr;
+        uint64_t retX0 = 0U;
+        uint64_t retX1 = 0U;
+        register uint64_t x0 asm("x0") = 0U;
+        register uint64_t x1 asm("x1") = 0U;
+        register uint64_t x4 asm("x4") = 10U;
+        register void* x20 asm("x20") = &ctx;
+        register void* x21 asm("x21") = &s;
+        register void* x16 asm("x16") = reinterpret_cast<void*>(fn);
+        asm volatile(
+            "blr x16\n"
+            : "+r"(x0), "+r"(x1), "+r"(x4)
+            : "r"(x20), "r"(x21), "r"(x16)
+            : "x2", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13",
+              "x14", "x15", "x17", "x30", "v0", "cc", "memory");
+        retX0 = x0;
+        retX1 = x1;
+        outLo = uint64_t{s.R[0]} | (uint64_t{s.R[1]} << 32U);
+        outHi = uint64_t{s.R[2]} | (uint64_t{s.R[3]} << 32U);
+        outW4 = static_cast<uint32_t>(x4);
+        Require(retX1 == 0U, "64-bit fast asm Detail must be 0");
+        return retX0;
+    };
+    uint64_t q64 = 0U, r64 = 0U;
+    f0 = callFastAsm64(&sm3dl_fast_aeabi_ldivmod_entry,
+                       static_cast<uint64_t>(int64_t{-1000000000000LL}),
+                       static_cast<uint64_t>(int64_t{7000003LL}),
+                       0x0010CAFEU, q64, r64, w4);
+    Require((f0 & 0xFFFFFFFFULL) == 0U && (f0 >> 32U) == 0x0010CAFEU && w4 == 9U, "ldivmod flow");
+    Require(static_cast<int64_t>(q64) == (-1000000000000LL / 7000003LL) &&
+            static_cast<int64_t>(r64) == (-1000000000000LL % 7000003LL), "ldivmod signed 64-bit");
+    f0 = callFastAsm64(&sm3dl_fast_aeabi_ldivmod_entry, 0x8000000000000000ULL,
+                       0xFFFFFFFFFFFFFFFFULL, 0x0010CAFEU, q64, r64, w4);
+    Require(q64 == 0x8000000000000000ULL && r64 == 0U, "ldivmod INT64_MIN/-1");
+    f0 = callFastAsm64(&sm3dl_fast_aeabi_ldivmod_entry, 0x123456789ABCDEF0ULL,
+                       0U, 0x0010CAFEU, q64, r64, w4);
+    Require(q64 == 0U && r64 == 0x123456789ABCDEF0ULL, "ldivmod div0");
+
+    f0 = callFastAsm64(&sm3dl_fast_aeabi_uldivmod_entry, 0xFEDCBA9876543210ULL,
+                       1000000007ULL, 0x0010D00DU, q64, r64, w4);
+    Require((f0 & 0xFFFFFFFFULL) == 0U && (f0 >> 32U) == 0x0010D00DU && w4 == 9U, "uldivmod flow");
+    Require(q64 == (0xFEDCBA9876543210ULL / 1000000007ULL) &&
+            r64 == (0xFEDCBA9876543210ULL % 1000000007ULL), "uldivmod unsigned 64-bit");
+    f0 = callFastAsm64(&sm3dl_fast_aeabi_uldivmod_entry, 0xCAFEBABE12345678ULL,
+                       0U, 0x0010D00DU, q64, r64, w4);
+    Require(q64 == 0U && r64 == 0xCAFEBABE12345678ULL, "uldivmod div0");
+
+    const auto floatBits = [](float f) -> uint32_t {
+        uint32_t u = 0U;
+        std::memcpy(&u, &f, sizeof(u));
+        return u;
+    };
+    const auto checkF2lz = [&](uint32_t bits, int64_t expected, const char* msg) {
+        uint64_t lo = 0U, hi = 0U;
+        const uint64_t fl = callFastAsm64(&sm3dl_fast_aeabi_f2lz_entry, bits, 0U, 0x0010F210U, lo, hi, w4);
+        Require((fl & 0xFFFFFFFFULL) == 0U && (fl >> 32U) == 0x0010F210U && w4 == 9U, msg);
+        Require(static_cast<int64_t>(lo) == expected, msg);
+    };
+    checkF2lz(floatBits(0.0F), 0LL, "f2lz +0");
+    checkF2lz(0x80000000U, 0LL, "f2lz -0");
+    checkF2lz(0x00000001U, 0LL, "f2lz +denorm");
+    checkF2lz(floatBits(1.999F), 1LL, "f2lz +1.999");
+    checkF2lz(floatBits(-1.999F), -1LL, "f2lz -1.999");
+    checkF2lz(floatBits(4611686018427387904.0F), 4611686018427387904LL, "f2lz +2^62");
+    checkF2lz(floatBits(-9223372036854775808.0F), std::numeric_limits<int64_t>::min(), "f2lz -2^63");
+    checkF2lz(floatBits(9223372036854775808.0F), std::numeric_limits<int64_t>::max(), "f2lz +2^63 sat");
+    checkF2lz(0x7F800000U, std::numeric_limits<int64_t>::max(), "f2lz +Inf");
+    checkF2lz(0xFF800000U, std::numeric_limits<int64_t>::min(), "f2lz -Inf");
+    checkF2lz(0x7FC00000U, 0LL, "f2lz qNaN");
+    checkF2lz(0x7F800001U, 0LL, "f2lz sNaN");
+
+    const auto checkF2ulz = [&](uint32_t bits, uint64_t expected, const char* msg) {
+        uint64_t lo = 0U, hi = 0U;
+        const uint64_t fl = callFastAsm64(&sm3dl_fast_aeabi_f2ulz_entry, bits, 0U, 0x0010F220U, lo, hi, w4);
+        Require((fl & 0xFFFFFFFFULL) == 0U && (fl >> 32U) == 0x0010F220U && w4 == 9U, msg);
+        Require(lo == expected, msg);
+    };
+    checkF2ulz(floatBits(0.0F), 0ULL, "f2ulz +0");
+    checkF2ulz(0x80000000U, 0ULL, "f2ulz -0");
+    checkF2ulz(0x00000001U, 0ULL, "f2ulz +denorm");
+    checkF2ulz(floatBits(1.999F), 1ULL, "f2ulz +1.999");
+    checkF2ulz(floatBits(-0.5F), 0ULL, "f2ulz -0.5");
+    checkF2ulz(floatBits(-100.0F), 0ULL, "f2ulz -100");
+    checkF2ulz(floatBits(9223372036854775808.0F), 0x8000000000000000ULL, "f2ulz +2^63");
+    checkF2ulz(floatBits(18446744073709551616.0F), std::numeric_limits<uint64_t>::max(), "f2ulz +2^64 sat");
+    checkF2ulz(0x7F800000U, std::numeric_limits<uint64_t>::max(), "f2ulz +Inf");
+    checkF2ulz(0xFF800000U, 0ULL, "f2ulz -Inf");
+    checkF2ulz(0x7FC00000U, 0ULL, "f2ulz qNaN");
+    checkF2ulz(0x7F800001U, 0ULL, "f2ulz sNaN");
 
     // 4. Directly exercise the pure-leaf AArch64 memcpy / memmove / memclr /
     //    memset / strlen / strcmp / streq entry points (single-page leaf +
@@ -664,7 +795,7 @@ void TestNativeFastLibcDiscoveryAndExecution() {
             : "+r"(x0), "+r"(x1), "+r"(x3), "+r"(x4)
             : "r"(x20), "r"(x21), "r"(x22), "r"(x16)
             : "x2", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13",
-              "x14", "x15", "x17", "x30", "cc", "memory");
+              "x14", "x15", "x17", "x30", "v0", "v1", "v2", "v3", "cc", "memory");
         outR0 = s.R[0];
         outX3 = x3;
         Require(x4 == 9U, "leaf libc budget decrement");
@@ -674,14 +805,14 @@ void TestNativeFastLibcDiscoveryAndExecution() {
         return x0;
     };
 
-    // Single-page leaf memcpy across sizes 0, 1, 7, 15, 16, 31, 63, 79.
+    // Single-page leaf memcpy across NEON 64B loops and all 32/16/8/4/2/1 tails.
     uint32_t outR0 = 0U;
     uint64_t outX3 = 0U;
-    for (uint32_t sz : {0U, 1U, 7U, 15U, 16U, 31U, 63U, 79U}) {
+    for (uint32_t sz : {0U, 1U, 7U, 15U, 16U, 31U, 32U, 48U, 63U, 64U, 65U, 79U, 127U, 128U, 129U, 255U, 513U}) {
         std::vector<uint8_t> pat(sz);
         for (uint32_t i = 0U; i < sz; ++i) pat[i] = static_cast<uint8_t>((i * 29U + sz) & 0xFFU);
         if (sz != 0U) Require(mem.WriteBytes(kBase + 0x2000U, pat), "leaf write pat");
-        Require(mem.Fill(kBase + 0x2400U, 96U, 0xCCU), "leaf poison dst");
+        Require(mem.Fill(kBase + 0x2400U, sz + 32U, 0xCCU), "leaf poison dst");
         const uint64_t genBefore = mem.WriteGeneration();
         const uint64_t f = callFastLibc(&sm3dl_fast_memcpy_entry, kBase + 0x2400U, kBase + 0x2000U, sz, 0x00109999U, outR0, outX3);
         Require((f & 0xFFFFFFFFULL) == 0U && (f >> 32U) == 0x00109999U, "leaf memcpy return");
@@ -692,6 +823,35 @@ void TestNativeFastLibcDiscoveryAndExecution() {
         }
         uint8_t guard = 0U;
         Require(mem.Read8(kBase + 0x2400U + sz, &guard) && guard == 0xCCU, "leaf memcpy no overrun");
+    }
+    // Single-page leaf memmove forward overlaps (dst < src, shifts 1, 7, 33, 63) across 64B NEON loop.
+    for (uint32_t shift : {1U, 7U, 33U, 63U}) {
+        constexpr uint32_t kLen = 195U;
+        std::vector<uint8_t> ov(kLen);
+        for (uint32_t i = 0U; i < kLen; ++i) ov[i] = static_cast<uint8_t>((i * 17U + shift) & 0xFFU);
+        Require(mem.WriteBytes(kBase + 0x2800U + shift, ov), "leaf ov write");
+        (void)callFastLibc(&sm3dl_fast_memmove_entry, kBase + 0x2800U, kBase + 0x2800U + shift, kLen, 0x0010999AU, outR0, outX3);
+        std::vector<uint8_t> got(kLen, 0U);
+        Require(mem.ReadBytes(kBase + 0x2800U, got) && got == ov, "leaf memmove fwd overlap NEON");
+    }
+    // Single-page leaf memclr & memset across NEON 64B loops and all tails.
+    for (uint32_t sz : {0U, 1U, 15U, 16U, 31U, 48U, 63U, 64U, 65U, 129U, 319U}) {
+        Require(mem.Fill(kBase + 0x2C00U, sz + 16U, 0xEEU), "leaf fill poison");
+        (void)callFastLibc(&sm3dl_fast_memset_entry, kBase + 0x2C00U, sz, 0x37U, 0x0010999BU, outR0, outX3);
+        if (sz != 0U) {
+            std::vector<uint8_t> got(sz, 0U);
+            Require(mem.ReadBytes(kBase + 0x2C00U, got), "leaf memset read");
+            for (uint8_t b : got) Require(b == 0x37U, "leaf memset byte match");
+        }
+        uint8_t guard = 0U;
+        Require(mem.Read8(kBase + 0x2C00U + sz, &guard) && guard == 0xEEU, "leaf memset no overrun");
+        (void)callFastLibc(&sm3dl_fast_memclr_entry, kBase + 0x2C00U, sz, 0U, 0x0010999CU, outR0, outX3);
+        if (sz != 0U) {
+            std::vector<uint8_t> got(sz, 0xFFU);
+            Require(mem.ReadBytes(kBase + 0x2C00U, got), "leaf memclr read");
+            for (uint8_t b : got) Require(b == 0U, "leaf memclr byte zero");
+        }
+        Require(mem.Read8(kBase + 0x2C00U + sz, &guard) && guard == 0xEEU, "leaf memclr no overrun");
     }
 
     // Leaf memmove backward overlap (slow path) and forward overlap (leaf path).
@@ -735,6 +895,33 @@ void TestNativeFastLibcDiscoveryAndExecution() {
     Require(outR0 == 0U, "leaf streq false");
     callFastLibc(&sm3dl_fast_streq_entry, kBase + 0x0FF8U, kBase + 0x2FF8U, 0U, 0x0010CCCCU, outR0, outX3);
     Require(outR0 == 1U, "leaf streq cross-page true");
+
+    // Leaf + cross-page sead::Random::getU32 parity check.
+    auto refStep = [](std::array<uint32_t, 4>& s) noexcept -> uint32_t {
+        uint32_t t = s[0] ^ (s[0] << 11U);
+        t ^= t >> 8U;
+        t ^= s[3] ^ (s[3] >> 19U);
+        s = {s[1], s[2], s[3], t};
+        return t;
+    };
+    for (uint32_t addr : {kBase + 0x3600U, kBase + 0x0FF8U}) {
+        std::array<uint32_t, 4> refState{0x12345678U, 0x9ABCDEF0U, 0xCAFEBABEU, 0xDEADBEEFU};
+        Require(mem.WriteBytes(addr, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(refState.data()), 16U)),
+                "write sead_rand seed");
+        for (int iter = 0; iter < 8; ++iter) {
+            const uint32_t expected = refStep(refState);
+            const uint64_t f = callFastLibc(&sm3dl_fast_sead_random_u32_entry, addr, 0U, 0U, 0x0010DDDDU, outR0, outX3);
+            Require((f & 0xFFFFFFFFULL) == 0U && (f >> 32U) == 0x0010DDDDU, "sead_rand return flow");
+            Require(outR0 == expected, "sead_rand exact xorshift128 output");
+            std::array<uint32_t, 4> gotState{};
+            Require(mem.ReadBytes(addr, std::span<uint8_t>(reinterpret_cast<uint8_t*>(gotState.data()), 16U)) &&
+                        gotState == refState,
+                    "sead_rand exact state rotation");
+        }
+    }
+    st.R[0] = 0x20000000U;
+    flow = sm3dl_native_sead_random_u32_fast_c(&ctx, &st);
+    Require(flow.Kind == Sm3dlNativeGame::Sm3dlWholeAotFlowKind::MemoryFault, "sead_rand unmapped fault");
 #endif
 }
 

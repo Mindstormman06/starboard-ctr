@@ -130,12 +130,19 @@ Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_native_strcmp_fast_c(
 Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_native_streq_fast_c(
     Sm3dlNativeGame::Sm3dlWholeAotContext* context,
     Sm3dlNativeGame::Sm3dlAotArchitecturalState* state) noexcept;
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_native_sead_random_u32_fast_c(
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context,
+    Sm3dlNativeGame::Sm3dlAotArchitecturalState* state) noexcept;
 
 #if defined(__aarch64__) && defined(__ELF__)
 void sm3dl_fast_yaz0_decomp_entry() noexcept;
 void sm3dl_fast_yaz0_stream_entry() noexcept;
 void sm3dl_fast_aeabi_idivmod_entry() noexcept;
 void sm3dl_fast_aeabi_uidivmod_entry() noexcept;
+void sm3dl_fast_aeabi_ldivmod_entry() noexcept;
+void sm3dl_fast_aeabi_uldivmod_entry() noexcept;
+void sm3dl_fast_aeabi_f2lz_entry() noexcept;
+void sm3dl_fast_aeabi_f2ulz_entry() noexcept;
 void sm3dl_fast_memcpy_entry() noexcept;
 void sm3dl_fast_memmove_entry() noexcept;
 void sm3dl_fast_memclr_entry() noexcept;
@@ -143,6 +150,7 @@ void sm3dl_fast_memset_entry() noexcept;
 void sm3dl_fast_strlen_entry() noexcept;
 void sm3dl_fast_strcmp_entry() noexcept;
 void sm3dl_fast_streq_entry() noexcept;
+void sm3dl_fast_sead_random_u32_entry() noexcept;
 #endif
 
 } // extern "C"
