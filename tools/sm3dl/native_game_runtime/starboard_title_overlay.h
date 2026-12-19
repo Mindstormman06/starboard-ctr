@@ -56,6 +56,10 @@ struct TitleOverlayInput {
     // The runtime shows the guest's lower screen as a panel of its own (a
     // screen the guest needs touch or its second screen for).
     bool LowerScreenShown = false;
+    // True when the runtime's lower-screen HUD detector sees an active
+    // gameplay HUD (or when the title does not configure lower HUD regions).
+    // False on boot, title, and loading screens where gameplay HUD is absent.
+    bool LowerHudPresent = true;
 };
 
 struct TitleOverlayInputResult {
@@ -65,6 +69,9 @@ struct TitleOverlayInputResult {
     // TitleOverlayButton bits the guest must not see this frame. A swallowed
     // button stays hidden from the guest until it is released.
     uint32_t SwallowButtons = 0U;
+    // TitleOverlayButton bits handed back to the guest although still held
+    // (a hold the overlay first took for itself and now passes on).
+    uint32_t ReleaseButtons = 0U;
 };
 
 // Direction auto-repeat: the first repeat after kFirstDelay, then every
@@ -110,6 +117,9 @@ class TitleOverlaySwallowLatch {
         mLatched = (mLatched | swallow) & held;
         return mLatched | swallow;
     }
+
+    // Hands still-held buttons back to the guest.
+    void Release(uint32_t buttons) noexcept { mLatched &= ~buttons; }
 
     void Reset() noexcept { mLatched = 0U; }
 
