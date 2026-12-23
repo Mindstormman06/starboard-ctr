@@ -153,7 +153,10 @@ def resolve_libgcc(compiler: str, extra_flags: list[str]) -> Path:
 
 
 def extract_member(ar_tool: str, archive: Path, member: str) -> bytes:
-    return subprocess.check_output([ar_tool, "p", str(archive), member])
+    # Extract to a file: on Windows "ar p" writes stdout in text mode (0x0A -> 0x0D 0x0A).
+    with tempfile.TemporaryDirectory(prefix="starboard-ar-") as folder:
+        subprocess.check_call([ar_tool, "x", str(archive.resolve()), member], cwd=folder)
+        return (Path(folder) / member).read_bytes()
 
 
 def write_if_changed(target: Path, content: bytes) -> None:

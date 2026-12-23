@@ -736,6 +736,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
         )
         foreach(_sm3dl_kt_cand IN LISTS _sm3dl_kit_tools_candidates)
+            if (CMAKE_HOST_WIN32 AND EXISTS "${_sm3dl_kt_cand}.exe")
+                string(APPEND _sm3dl_kt_cand ".exe")
+            endif()
             if (_sm3dl_kt_cand AND EXISTS "${_sm3dl_kt_cand}")
                 execute_process(
                     COMMAND "${_sm3dl_kt_cand}" --help
