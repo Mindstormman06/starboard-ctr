@@ -17,6 +17,7 @@ enum class UiOverlayAnchor : std::uint8_t {
     DockRight = 2,  // Lower drawer docked right over full upper screen
     SplitLeft = 3,  // Side-by-side: lower drawer LEFT, upper screen RIGHT
     SplitRight = 4, // Side-by-side: lower drawer RIGHT, upper screen LEFT
+    Stacked = 5,    // Upper screen above the lower one, as on the console
 };
 
 struct UiOverlayLayoutSpec {
@@ -28,6 +29,7 @@ struct UiOverlayLayoutSpec {
     bool HideFooterLegend = false;    // True when the card has its own close bar or upper screen shows bottom captions
     float VerticalBias = 0.5F;        // 0.0 = top-aligned, 0.5 = centred (default), 1.0 = bottom-aligned
     float UnDimBottomFraction = 0.0F; // Keep bottom fraction of window undimmed (for upper-screen bottom preview bars)
+    float SplitUpperScale = 1.0F;     // Split*/Stacked: upper card height as a multiple of the lower card height
 };
 
 } // namespace Sm3dl::Renderer
@@ -150,8 +152,10 @@ struct UiPresentationPoint {
 }
 
 // Places an interactive lower-screen overlay according to `spec`, supporting
-// centered modals, edge-docked drawers, and non-occluding equal-height
-// side-by-side splits alongside the upper screen.
+// centered modals, edge-docked drawers, and non-occluding side-by-side or
+// stacked splits alongside the upper screen (equal heights unless
+// SplitUpperScale says otherwise; the shorter card sits on the taller one's
+// bottom edge).
 [[nodiscard]] inline UiSplitPresentation PlaceUiOverlayLayout(
     std::uint32_t targetWidth, std::uint32_t targetHeight,
     float lowerLogicalWidth, float lowerLogicalHeight,
@@ -237,7 +241,8 @@ struct UiPresentationPoint {
         return out;
     }
     case UiOverlayAnchor::SplitLeft:
-    case UiOverlayAnchor::SplitRight: {
+    case UiOverlayAnchor::SplitRight:
+    case UiOverlayAnchor::Stacked: {
         const float upW =
             (std::isfinite(upperLogicalWidth) && upperLogicalWidth > 0.0F &&
              std::isfinite(upperLogicalHeight) && upperLogicalHeight > 0.0F)
@@ -250,22 +255,49 @@ struct UiPresentationPoint {
                 : height;
         const float lowerAspect = lowerLogicalWidth / lowerLogicalHeight;
         const float upperAspect = upW / upH;
-        const float availWidth = std::max(width - 2.0F * edgeMargin - splitGap, 2.0F);
-        const float maxHeightByWidth = availWidth / (lowerAspect + upperAspect);
-        const float cardHeight = std::min(height * resolveHeightFrac(0.72F), maxHeightByWidth);
-        const float lowerWidth = cardHeight * lowerAspect;
-        const float upperWidth = cardHeight * upperAspect;
-        const float totalWidth = lowerWidth + splitGap + upperWidth;
-        const float leftStart = std::max((width - totalWidth) * 0.5F, 0.0F);
-        const float cardY = (height - cardHeight) * 0.5F;
+        const float upperScale =
+            (std::isfinite(spec.SplitUpperScale) && spec.SplitUpperScale > 0.0F)
+                ? std::clamp(spec.SplitUpperScale, 0.25F, 4.0F)
+                : 1.0F;
         UiSplitPresentation out{};
         out.SplitsUpper = true;
+        if (spec.Anchor == UiOverlayAnchor::Stacked) {
+            const float stackMargin = height * edgeFrac;
+            const float stackGap = height * gapFrac;
+            const float availHeight = std::max(height - 2.0F * stackMargin - stackGap, 2.0F);
+            const float maxLowerByWidth =
+                std::max(width - 2.0F * edgeMargin, 1.0F) /
+                std::max(lowerAspect, upperAspect * upperScale);
+            const float lowerHeight = std::min(availHeight / (1.0F + upperScale), maxLowerByWidth);
+            const float upperHeight = lowerHeight * upperScale;
+            const float lowerWidth = lowerHeight * lowerAspect;
+            const float upperWidth = upperHeight * upperAspect;
+            const float topStart =
+                std::max((height - upperHeight - stackGap - lowerHeight) * 0.5F, 0.0F);
+            out.UpperRect = {(width - upperWidth) * 0.5F, topStart, upperWidth, upperHeight};
+            out.LowerRect = {(width - lowerWidth) * 0.5F, topStart + upperHeight + stackGap,
+                             lowerWidth, lowerHeight};
+            return out;
+        }
+        const float availWidth = std::max(width - 2.0F * edgeMargin - splitGap, 2.0F);
+        const float maxLowerByWidth = availWidth / (lowerAspect + upperAspect * upperScale);
+        const float tallest = std::max(upperScale, 1.0F);
+        const float lowerHeight =
+            std::min(height * resolveHeightFrac(0.72F) / tallest, maxLowerByWidth);
+        const float upperHeight = lowerHeight * upperScale;
+        const float lowerWidth = lowerHeight * lowerAspect;
+        const float upperWidth = upperHeight * upperAspect;
+        const float totalWidth = lowerWidth + splitGap + upperWidth;
+        const float leftStart = std::max((width - totalWidth) * 0.5F, 0.0F);
+        const float cardBottom = (height + lowerHeight * tallest) * 0.5F;
+        const float lowerY = cardBottom - lowerHeight;
+        const float upperY = cardBottom - upperHeight;
         if (spec.Anchor == UiOverlayAnchor::SplitLeft) {
-            out.LowerRect = {leftStart, cardY, lowerWidth, cardHeight};
-            out.UpperRect = {leftStart + lowerWidth + splitGap, cardY, upperWidth, cardHeight};
+            out.LowerRect = {leftStart, lowerY, lowerWidth, lowerHeight};
+            out.UpperRect = {leftStart + lowerWidth + splitGap, upperY, upperWidth, upperHeight};
         } else {
-            out.UpperRect = {leftStart, cardY, upperWidth, cardHeight};
-            out.LowerRect = {leftStart + upperWidth + splitGap, cardY, lowerWidth, cardHeight};
+            out.UpperRect = {leftStart, upperY, upperWidth, upperHeight};
+            out.LowerRect = {leftStart + upperWidth + splitGap, lowerY, lowerWidth, lowerHeight};
         }
         return out;
     }

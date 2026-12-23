@@ -139,6 +139,9 @@ void SetGatewayCheatContext(std::optional<uint64_t> titleId, uint32_t codeStart,
 [[nodiscard]] CtrGatewayCheats& GatewayCheats();
 // 0 = centred overlay / modal only (default), 1 = compact corner PiP / minimap.
 [[nodiscard]] int BottomScreenStyle();
+// Row "Screen layout" (config/screen_layout) of a title with ScreenLayouts;
+// Corner for any other title.
+[[nodiscard]] CtrScreenLayout ScreenLayout();
 // Floating HUD relocation/composition toggle (row "HUD overlay", config/hud_overlay, on by default).
 [[nodiscard]] bool HudOverlayOn();
 // Live HUD size multiplier for the active display mode (handheld and docked

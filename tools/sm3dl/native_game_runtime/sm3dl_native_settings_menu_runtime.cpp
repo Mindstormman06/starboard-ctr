@@ -487,6 +487,7 @@ struct State {
     uint32_t GatewayCodeStart = 0U;
     uint32_t GatewayCodeEnd = 0U;
     int BottomScreenStyle = 0; // 0 = centred overlay / modal only, 1 = corner PiP / minimap
+    CtrScreenLayout ScreenLayout = CtrScreenLayout::Corner;
     bool HudOverlay = true;
     bool HideHud = false;
     bool DistanceFog = true;
@@ -1590,6 +1591,20 @@ std::vector<Row> MakeRows() {
         if (!nativeMapOnly) {
             rows.push_back(std::move(row));
         }
+        if (styleProfile.ScreenLayouts) {
+            Row layoutRow;
+            layoutRow.Key = layoutRow.File = "screen_layout";
+            layoutRow.Label = "Screen layout";
+            layoutRow.When = Applies::Now;
+            for (const auto& option : kCtrScreenLayoutOptions) {
+                layoutRow.Values.push_back(
+                    {option.Name,
+                     option.FileText != nullptr ? std::optional<std::string>(option.FileText) : std::nullopt, 0U});
+            }
+            layoutRow.Configured = layoutRow.Current = static_cast<int>(ParseCtrScreenLayout(
+                ReadSetting("screen_layout", "SM3DL_SCREEN_LAYOUT").value_or(std::string())));
+            rows.push_back(std::move(layoutRow));
+        }
     }
     {
         // The fast pack is read when the file says so; the other pack is
@@ -2021,6 +2036,9 @@ std::vector<Row> MakeRows() {
         PushTitleRowsForCategory(titleRows, category, placements);
     };
     // --- Display ---
+    if (profile.ScreenLayouts) {
+        placements.push_back({"screen_layout", "Display", "Choose where the two screens go"});
+    }
     if (!native60) {
         placements.push_back({"fps60", "Display", "Run at 60 FPS (next start)"});
     }
@@ -2890,6 +2908,10 @@ void Apply(State& state, const Change& change) {
     }
     if (row.Key == "bottom_screen_style") {
         state.BottomScreenStyle = row.Current;
+        BumpLiveDisplayRevision(state);
+    }
+    if (row.Key == "screen_layout") {
+        state.ScreenLayout = static_cast<CtrScreenLayout>(row.Current);
         BumpLiveDisplayRevision(state);
     }
     if (row.Key == "interp_weak_pairs") SetSm3dlPicaVisualWeakPairPolicy(row.Current);
@@ -7200,6 +7222,9 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
     }
     RefreshSavestateSlotCache(state);
     if (const Row* row = state.TheMenu.Find("bottom_screen_style")) state.BottomScreenStyle = row->Current;
+    if (const Row* row = state.TheMenu.Find("screen_layout")) {
+        state.ScreenLayout = static_cast<CtrScreenLayout>(row->Current);
+    }
     if (const Row* row = state.TheMenu.Find("audio_volume")) {
         SetHostAudioVolumePercent(row->Current * 10);
     }
@@ -8690,6 +8715,7 @@ float GyroSensitivityScale() { return Get().GyroSensitivity; }
 bool InvertGyroX() { return Get().InvertGyroX; }
 bool InvertGyroY() { return Get().InvertGyroY; }
 int BottomScreenStyle() { return Get().BottomScreenStyle; }
+CtrScreenLayout ScreenLayout() { return Get().ScreenLayout; }
 bool HudOverlayOn() { return Get().HudOverlay; }
 bool HideHudOn() { return Get().HideHud; }
 bool SetTitleSetting(std::string_view key, int valueIndex) {

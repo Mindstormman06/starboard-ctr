@@ -20,6 +20,7 @@ enum class UiOverlayAnchor : std::uint8_t {
     DockRight = 2,  // Lower drawer docked right over full upper screen
     SplitLeft = 3,  // Side-by-side: lower drawer LEFT, upper screen RIGHT
     SplitRight = 4, // Side-by-side: lower drawer RIGHT, upper screen LEFT
+    Stacked = 5,    // Upper screen above the lower one, as on the console
 };
 
 struct UiOverlayLayoutSpec {
@@ -31,6 +32,7 @@ struct UiOverlayLayoutSpec {
     bool HideFooterLegend = false;    // True when the card has its own close bar or upper screen shows bottom captions
     float VerticalBias = 0.5F;        // 0.0 = top-aligned, 0.5 = centred (default), 1.0 = bottom-aligned
     float UnDimBottomFraction = 0.0F; // Keep bottom fraction of window undimmed (for upper-screen bottom preview bars)
+    float SplitUpperScale = 1.0F;     // Split*/Stacked: upper card height as a multiple of the lower card height
 };
 
 } // namespace Sm3dl::Renderer
@@ -63,6 +65,70 @@ enum class LowerScreenAutoAction : uint8_t {
 enum class CtrTitleKind : uint8_t {
     Generic,
 };
+
+// Where a dual-screen title's two screens go in the window (row "Screen
+// layout", config/screen_layout). The order is the menu's.
+enum class CtrScreenLayout : uint8_t {
+    LargeTop = 0,   // large upper screen, small lower screen beside it (default)
+    SideBySide = 1, // both the same height
+    LargeBottom = 2,
+    Stacked = 3,    // upper above lower, as on the console
+    Corner = 4,     // full upper screen, lower one over its corner
+    TopOnly = 5,
+};
+
+struct CtrScreenLayoutOption {
+    const char* Name;
+    const char* FileText; // nullptr = the default: no file
+};
+
+inline constexpr std::array<CtrScreenLayoutOption, 6> kCtrScreenLayoutOptions{{
+    {"Large top", nullptr},
+    {"Side by side", "side_by_side"},
+    {"Large bottom", "large_bottom"},
+    {"Stacked", "stacked"},
+    {"Corner", "corner"},
+    {"Top only", "top_only"},
+}};
+
+[[nodiscard]] constexpr CtrScreenLayout ParseCtrScreenLayout(std::string_view text) noexcept {
+    constexpr std::string_view kSpace = " \t\r\n";
+    const size_t first = text.find_first_not_of(kSpace);
+    if (first == std::string_view::npos) return CtrScreenLayout::LargeTop;
+    text = text.substr(first, text.find_last_not_of(kSpace) - first + 1U);
+    for (size_t i = 1U; i < kCtrScreenLayoutOptions.size(); ++i) {
+        if (text == kCtrScreenLayoutOptions[i].FileText) return static_cast<CtrScreenLayout>(i);
+    }
+    return CtrScreenLayout::LargeTop;
+}
+
+// Placement of the layouts that show both screens side by side or stacked,
+// neither covering the other; nothing for Corner and TopOnly.
+[[nodiscard]] constexpr std::optional<Sm3dl::Renderer::UiOverlayLayoutSpec> CtrScreenLayoutSpec(
+    CtrScreenLayout layout) noexcept {
+    Sm3dl::Renderer::UiOverlayLayoutSpec spec{};
+    spec.Anchor = Sm3dl::Renderer::UiOverlayAnchor::SplitRight;
+    spec.HeightFraction = 0.92F;
+    spec.EdgeMarginFraction = 0.0F;
+    spec.SplitGapFraction = 0.008F;
+    switch (layout) {
+    case CtrScreenLayout::LargeTop:
+        spec.SplitUpperScale = 1.9F;
+        return spec;
+    case CtrScreenLayout::SideBySide:
+        return spec;
+    case CtrScreenLayout::LargeBottom:
+        spec.SplitUpperScale = 0.5F;
+        return spec;
+    case CtrScreenLayout::Stacked:
+        spec.Anchor = Sm3dl::Renderer::UiOverlayAnchor::Stacked;
+        return spec;
+    case CtrScreenLayout::Corner:
+    case CtrScreenLayout::TopOnly:
+        break;
+    }
+    return std::nullopt;
+}
 
 // How the runtime detects game frame boundaries (ctr_frame_boundary.h).
 enum class CtrFrameBoundarySource : uint8_t {
@@ -117,6 +183,10 @@ struct CtrTitleProfile {
     bool TopScreenUi = false;
     // Lower screen as picture-in-picture when single-screen mode is disabled.
     bool BottomScreenPictureInPicture = true;
+    // Offer the "Screen layout" row (CtrScreenLayout) for the picture-in-picture
+    // lower screen. Off: the corner picture only. Not for a title with
+    // BottomScreenCenteredOverlay, which has layouts of its own.
+    bool ScreenLayouts = false;
     // Widen the 5:3 (240x400) upper screen to 16:9 via CtrWidescreenFilter when
     // SingleScreen is false (title keeps its own separate lower screen pass).
     bool WidescreenUpperScreen = false;

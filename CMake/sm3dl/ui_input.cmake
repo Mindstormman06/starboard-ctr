@@ -60,6 +60,9 @@ sm3dl_target_defaults(sm3dl_native_a32_input FOLDER Tools)
 add_executable(sm3dl_native_a32_input_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_input_tests.cpp
 )
+target_include_directories(sm3dl_native_a32_input_tests PRIVATE
+    runtime/three_ds_recomp/include
+)
 target_link_libraries(sm3dl_native_a32_input_tests PRIVATE
     sm3dl_native_a32_input)
 sm3dl_target_defaults(sm3dl_native_a32_input_tests FOLDER Tests)

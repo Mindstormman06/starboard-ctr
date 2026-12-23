@@ -297,6 +297,9 @@ struct DualScreenOverlayState {
   bool UseCenteredLayout = false;
   bool ModalOpen = false;
   bool CornerVisible = false;
+  // Both screens beside each other (CtrScreenLayoutSpec): not a modal, it
+  // draws no frame and takes no buttons.
+  std::optional<::Sm3dl::Renderer::UiOverlayLayoutSpec> SplitLayout;
   bool AutoModalActive = false;
   bool AutoCornerCardActive = false;
   const Sm3dlNativeGame::CtrTitleProfile::LowerScreenAutoModeRule *AutoModeRule = nullptr;
@@ -308,6 +311,7 @@ struct DualScreenOverlayState {
     const Sm3dlNativeGame::CtrCenteredOverlayTabController &tabs,
     const std::optional<Sm3dlNativeGame::CtrWidescreenFilter> &widescreenFilter,
     int bottomScreenStyle,
+    Sm3dlNativeGame::CtrScreenLayout screenLayout,
     bool bottomScreenVisible,
     bool bottomScreenAutoHiddenAfterBoot,
     bool hideHudNow) noexcept {
@@ -385,11 +389,16 @@ struct DualScreenOverlayState {
       // on an empty lower screen (boot menu closing into a load) nothing is
       // shown, instead of one empty framed corner picture for a few frames.
       !out.UseCenteredLayout &&
+      screenLayout == Sm3dlNativeGame::CtrScreenLayout::Corner &&
       !hideHudNow &&
       !autoSuppressOverlay &&
       !upperDialogSuppressesCorner &&
       !lowerEmptySuppressesCorner;
   out.CornerVisible = out.AutoCornerCardActive || regularCornerVisible;
+  if (titleProfile.BottomScreenPictureInPicture && bottomScreenVisible &&
+      !out.ModalOpen && !out.CornerVisible) {
+    out.SplitLayout = Sm3dlNativeGame::CtrScreenLayoutSpec(screenLayout);
+  }
 
   if (inGameplay && !out.ModalOpen && !out.CornerVisible &&
       widescreenFilter.has_value()) {
@@ -2038,7 +2047,9 @@ bool NativeA32WindowSession::RunFrame() {
   const auto computeOverlayVisibility = [&]() noexcept -> DualScreenOverlayState {
     return ComputeDualScreenOverlayState(
         titleProfile, bottomScreenOverlayTabs, widescreenFilterStorage,
-        bottomScreenStyleNow, bottomScreenPictureInPictureVisible,
+        bottomScreenStyleNow,
+        Sm3dlNativeGame::SettingsMenuRuntime::ScreenLayout(),
+        bottomScreenPictureInPictureVisible,
         bottomScreenAutoHiddenAfterBoot, hideHudNow);
   };
   if (titleProfile.BottomScreenPictureInPicture) {
@@ -2692,17 +2703,21 @@ bool NativeA32WindowSession::RunFrame() {
           ? !activeCornerSpecPre.CornerBottomRight
           : (titleProfile.BottomScreenCornerTopRight ||
              !activeCornerSpecPre.CornerBottomRight);
+  // Touches go through PlaceUiOverlayLayout for a modal and a split alike.
+  const bool lowerScreenCenteredOverlay =
+      ovPreInput.ModalOpen || ovPreInput.SplitLayout.has_value();
   const bool lowerScreenPictureInPicture =
-      ovPreInput.ModalOpen || ovPreInput.CornerVisible;
-  const bool lowerScreenCenteredOverlay = ovPreInput.ModalOpen;
+      lowerScreenCenteredOverlay || ovPreInput.CornerVisible;
   const bool useCornerCropForInput =
       !lowerScreenCenteredOverlay && activeCornerSpecPre.HasCrop();
   const bool sidePanelDockedPre =
       widescreenFilterStorage.has_value() && widescreenFilterStorage->UpperModalPanelActive();
   const auto activeOverlayLayoutPre =
-      Sm3dlNativeGame::ResolveActiveOverlayLayout(
-          titleProfile, bottomScreenOverlayTabs, ovPreInput.BootPhase,
-          ovPreInput.AutoModeRule, sidePanelDockedPre);
+      ovPreInput.SplitLayout.has_value()
+          ? *ovPreInput.SplitLayout
+          : Sm3dlNativeGame::ResolveActiveOverlayLayout(
+                titleProfile, bottomScreenOverlayTabs, ovPreInput.BootPhase,
+                ovPreInput.AutoModeRule, sidePanelDockedPre);
   // One screen: the whole upper image takes touches for the lower screen.
   const bool singleScreenTouch = static_cast<bool>(singleScreenTouchMapper);
   Sm3dlNativeGame::SettingsMenuRuntime::BeginHostFrame(runFrameCount);
@@ -7091,6 +7106,7 @@ void NativeA32WindowSession::PresentVisualFrame(
     const auto ovPresent = ComputeDualScreenOverlayState(
         titleProfile, bottomScreenOverlayTabs, widescreenFilterStorage,
         Sm3dlNativeGame::SettingsMenuRuntime::BottomScreenStyle(),
+        Sm3dlNativeGame::SettingsMenuRuntime::ScreenLayout(),
         bottomScreenPictureInPictureVisible,
         bottomScreenAutoHiddenAfterBoot,
         Sm3dlNativeGame::SettingsMenuRuntime::HideHudOn());
@@ -7110,19 +7126,23 @@ void NativeA32WindowSession::PresentVisualFrame(
         bottomScreenBootMenuReadyFrames > 0U ||
         (widescreenFilterStorage.has_value() && widescreenFilterStorage->LowerAutoModalPending());
     const bool bottomDisplayNeeded =
-        ovPresent.ModalOpen || ovPresent.CornerVisible || titleOverlayWantsLowerScreen ||
+        ovPresent.ModalOpen || ovPresent.CornerVisible ||
+        ovPresent.SplitLayout.has_value() || titleOverlayWantsLowerScreen ||
         lowerOverlayPrewarm;
     const bool skipUnframedSwitchModalFrame =
         ovPresent.ModalOpen &&
         titleProfile.OverlayStyledModalChrome &&
         !guiFrameActiveThisFrame;
-    const bool presentModalNow =
-        ovPresent.ModalOpen && !skipUnframedSwitchModalFrame;
+    // Placed by PlaceUiOverlayLayout: a modal, or the two screens split.
+    const bool presentPlacedNow =
+        (ovPresent.ModalOpen && !skipUnframedSwitchModalFrame) ||
+        ovPresent.SplitLayout.has_value();
     // The title's overlay keeps the lower screen's last picture
     // (TitleOverlayLowerPicture::Held).
     const bool holdLowerPicture =
         titleLowerPicture == StarboardCtr::TitleOverlayLowerPicture::Held &&
-        !ovPresent.ModalOpen && !ovPresent.CornerVisible;
+        !ovPresent.ModalOpen && !ovPresent.CornerVisible &&
+        !ovPresent.SplitLayout.has_value();
     const float upperLogicalW =
         widescreenFilterStorage.has_value()
             ? 400.0F * widescreenFilterStorage->WidescreenFactor()
@@ -7130,14 +7150,16 @@ void NativeA32WindowSession::PresentVisualFrame(
     constexpr float upperLogicalH = 240.0F;
     ::Sm3dl::Renderer::UiSplitPresentation splitPresent{};
     NormalizedPresentRect topPresentRect{};
-    NormalizedPresentRect bottomModalPresentRect{};
-    if (presentModalNow) {
+    NormalizedPresentRect bottomPlacedPresentRect{};
+    if (presentPlacedNow) {
       const bool sidePanelDockedPresent =
           widescreenFilterStorage.has_value() && widescreenFilterStorage->UpperModalPanelActive();
       const auto activeLayoutPresent =
-          Sm3dlNativeGame::ResolveActiveOverlayLayout(
-              titleProfile, bottomScreenOverlayTabs, ovPresent.BootPhase,
-              ovPresent.AutoModeRule, sidePanelDockedPresent);
+          ovPresent.SplitLayout.has_value()
+              ? *ovPresent.SplitLayout
+              : Sm3dlNativeGame::ResolveActiveOverlayLayout(
+                    titleProfile, bottomScreenOverlayTabs, ovPresent.BootPhase,
+                    ovPresent.AutoModeRule, sidePanelDockedPresent);
       splitPresent = ::Sm3dl::Renderer::PlaceUiOverlayLayout(
           guestFrameBeginWidth, guestFrameBeginHeight,
           320.0F, 240.0F, upperLogicalW, upperLogicalH,
@@ -7147,7 +7169,7 @@ void NativeA32WindowSession::PresentVisualFrame(
             splitPresent.UpperRect, guestFrameBeginWidth, guestFrameBeginHeight);
       }
       if (splitPresent.LowerRect.Valid()) {
-        bottomModalPresentRect = NormalizeUiRect(
+        bottomPlacedPresentRect = NormalizeUiRect(
             splitPresent.LowerRect, guestFrameBeginWidth, guestFrameBeginHeight);
       }
     }
@@ -7956,7 +7978,7 @@ void NativeA32WindowSession::PresentVisualFrame(
           const bool drawCpuTop = cpuReadable && cpuTopHasCachedTexture;
           renderStream.Submit(
               [&, drainedCompletedFrame, drainedSupersededFrames,
-               cpuRgbaUpload, drawCpuTop, winWidth, winHeight,
+               cpuRgbaUpload, drawCpuTop, winWidth, winHeight, topPresentRect,
                presentationElapsedSeconds,
                guestReferences = CollectGuestCopyReferences()] {
                 if (rendererFrameSkipped) return;
@@ -8059,9 +8081,21 @@ void NativeA32WindowSession::PresentVisualFrame(
                     static constexpr float kIdentity[16] = {
                         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
                         0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
-                    const auto vp =
+                    auto vp =
                         Sm3dlNativeGame::Sm3dlPlanCpuFramebufferViewport(
                             winWidth, winHeight, kCpuTopWidth, kCpuTopHeight);
+                    if (topPresentRect.Valid()) {
+                      // SetViewport counts Y from the bottom.
+                      const auto px = [](float fraction, uint32_t size) {
+                        return static_cast<int>(
+                            std::lround(fraction * static_cast<float>(size)));
+                      };
+                      vp = {px(topPresentRect.X, winWidth),
+                            px(1.0F - topPresentRect.Y - topPresentRect.H,
+                               winHeight),
+                            std::max(1, px(topPresentRect.W, winWidth)),
+                            std::max(1, px(topPresentRect.H, winHeight))};
+                    }
                     api.StartDrawToFramebuffer(0, 1.0F);
                     if (cpuTopShader != nullptr) {
                       api.LoadShader(cpuTopShader);
@@ -8192,9 +8226,9 @@ void NativeA32WindowSession::PresentVisualFrame(
       }
     }
 
-    // A dual-screen title's lower screen goes over the top one, either as a
-    // modal/drawer or in a corner (ctr_title_profile.h).
-    if ((presentModalNow || ovPresent.CornerVisible) &&
+    // A dual-screen title's lower screen goes over the top one as a
+    // modal/drawer or in a corner, or beside it (ctr_title_profile.h).
+    if ((presentPlacedNow || ovPresent.CornerVisible) &&
         bottomFramebuffer.has_value()) {
       uint32_t matchedBottomAddress = 0U;
       const auto selectedBottom = findBottomTransfer(&matchedBottomAddress);
@@ -8208,8 +8242,8 @@ void NativeA32WindowSession::PresentVisualFrame(
             ovPresent.AutoCornerCardActive && ovPresent.AutoModeRule != nullptr
                 ? ovPresent.AutoModeRule->CardSpec
                 : titleProfile.CornerMinimap;
-        if (presentModalNow) {
-          ApplyPresentRect(bottomTransfer, bottomModalPresentRect);
+        if (presentPlacedNow) {
+          ApplyPresentRect(bottomTransfer, bottomPlacedPresentRect);
         } else {
           ApplyPresentRect(bottomTransfer, {});
           if (activeCornerSpec.HasCrop()) {
@@ -8229,7 +8263,7 @@ void NativeA32WindowSession::PresentVisualFrame(
                 : (titleProfile.BottomScreenCornerTopRight ||
                    !activeCornerSpec.CornerBottomRight);
         renderStream.Submit(
-            [&, presentCenteredOverlay = presentModalNow, cornerTopRight,
+            [&, presentCenteredOverlay = presentPlacedNow, cornerTopRight,
              bottomSelection = std::move(bottomTransfer)]() mutable {
               // The executed visual sample is a guest frame behind the
               // latest transfer: show what it executed into this output.

@@ -1,6 +1,7 @@
 #include "sm3dl_native_controller_tap_latch.h"
 #include "sm3dl_native_hid_edge_capture.h"
 #include "sm3dl_native_a32_input.h"
+#include "sm3dl/renderer/ui_presentation_layout.h"
 #include "sm3dl_native_input_frame_delay.h"
 #include "sm3dl_native_input_latency.h"
 #include "starboard_title_hooks.h"
@@ -2073,6 +2074,70 @@ int main(int argc, char** argv) {
                 NativeA32TouchPresentation::LowerScreenCenteredOverlay,
                 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, &dockRight, kUpperW, kUpperH);
             Require(!missDockRight.Inside, "DockRight left-edge pointer must not hit drawer");
+        }
+
+        // Screen layouts (config/screen_layout): both whole screens inside the
+        // window, at their own proportions, neither over the other, and a
+        // touch only where the lower one is drawn.
+        {
+            for (size_t i = 0U; i < kCtrScreenLayoutOptions.size(); ++i) {
+                const char* text = kCtrScreenLayoutOptions[i].FileText;
+                Require((text == nullptr) == (i == 0U) &&
+                            ParseCtrScreenLayout(text != nullptr ? text : "") == static_cast<CtrScreenLayout>(i),
+                        "a screen layout's file text did not parse back to it");
+            }
+            Require(ParseCtrScreenLayout(" stacked\r\n") == CtrScreenLayout::Stacked &&
+                        ParseCtrScreenLayout("bogus") == CtrScreenLayout::LargeTop,
+                    "screen layout text must be trimmed and unknown text give the default");
+            Require(!CtrScreenLayoutSpec(CtrScreenLayout::Corner).has_value() &&
+                        !CtrScreenLayoutSpec(CtrScreenLayout::TopOnly).has_value(),
+                    "Corner and TopOnly keep the upper screen whole");
+            const std::array<std::array<uint32_t, 2>, 3> windows{{{1280U, 720U}, {1920U, 1080U}, {800U, 600U}}};
+            for (const auto& [w, h] : windows) {
+                float upperHeight[4]{};
+                float lowerHeight[4]{};
+                for (size_t i = 0U; i < 4U; ++i) {
+                    const auto spec = CtrScreenLayoutSpec(static_cast<CtrScreenLayout>(i));
+                    Require(spec.has_value(), "a split screen layout has no placement");
+                    const auto placed = Sm3dl::Renderer::PlaceUiOverlayLayout(
+                        w, h, 320.0F, 240.0F, 400.0F, 240.0F, *spec);
+                    const auto& up = placed.UpperRect;
+                    const auto& low = placed.LowerRect;
+                    const auto inside = [&](const Sm3dl::Renderer::UiPresentationRect& r) {
+                        return r.Valid() && r.X >= -0.01F && r.Y >= -0.01F &&
+                               r.X + r.Width <= static_cast<float>(w) + 0.01F &&
+                               r.Y + r.Height <= static_cast<float>(h) + 0.01F;
+                    };
+                    Require(placed.SplitsUpper && inside(up) && inside(low),
+                            "a screen layout puts a screen outside the window");
+                    Require(std::fabs(up.Width / up.Height - 5.0F / 3.0F) < 0.001F &&
+                                std::fabs(low.Width / low.Height - 4.0F / 3.0F) < 0.001F,
+                            "a screen layout changes a screen's proportions");
+                    Require(up.X + up.Width <= low.X || up.Y + up.Height <= low.Y,
+                            "a screen layout puts one screen over the other");
+                    upperHeight[i] = up.Height;
+                    lowerHeight[i] = low.Height;
+                    const auto touch = [&](float x, float y) {
+                        return MapHostPointerToNativeA32Touch(
+                            static_cast<int32_t>(x), static_cast<int32_t>(y), w, h, true,
+                            NativeA32TouchPresentation::LowerScreenCenteredOverlay, 0.0F, 0.0F, 0.0F,
+                            0.0F, 0.0F, &*spec, 400.0F, 240.0F);
+                    };
+                    const auto middle = touch(low.X + low.Width * 0.5F, low.Y + low.Height * 0.5F);
+                    Require(middle.Pressed && std::abs(static_cast<int>(middle.X) - 160) <= 1 &&
+                                std::abs(static_cast<int>(middle.Y) - 120) <= 1,
+                            "the lower screen's middle did not map to (160, 120)");
+                    const auto corner = touch(low.X + low.Width - 2.0F, low.Y + low.Height - 2.0F);
+                    Require(corner.Pressed && corner.X >= 316U && corner.Y >= 236U,
+                            "the lower screen's far corner did not map to its last pixels");
+                    Require(!touch(up.X + up.Width * 0.5F, up.Y + up.Height * 0.5F).Pressed,
+                            "a touch on the upper screen reached the lower one");
+                }
+                Require(upperHeight[0] > lowerHeight[0] * 1.8F && upperHeight[0] > upperHeight[1] &&
+                            std::fabs(upperHeight[1] - lowerHeight[1]) < 0.01F &&
+                            lowerHeight[2] > upperHeight[2] * 1.9F && lowerHeight[2] > lowerHeight[1],
+                        "the large screen layouts must enlarge the screen they name");
+            }
         }
 
         // ObserveTouchPress direct tab-button sync, ResolveActiveOverlayLayout, and AutoModal B-passthrough:
