@@ -758,6 +758,13 @@ void TestTargetsAndRects() {
   const auto bottom = PlanPicaTargetExtent(320, 240, 2.0F, 1.0666F, 480, 400);
   Require(bottom.Width == 640 && bottom.Height == 480 && !bottom.Wide, "other targets are not widened");
   Require(!PlanPicaTargetExtent(480, 400, 3.0F, 1.0F, 480, 400).Wide, "widescreen off");
+  const auto handheld = PlanPicaTargetExtent(240, 400, 3.0F, 1.0F, 480, 400);
+  const auto dockedExtent = PlanPicaTargetExtent(240, 400, 4.5F, 1.0F, 480, 400);
+  Require(PicaTargetNeedsRemake(handheld, dockedExtent, false) &&
+              PicaTargetNeedsRemake(dockedExtent, handheld, false),
+          "a dock change resizes a target both ways");
+  Require(!PicaTargetNeedsRemake(handheld, handheld, false), "an unchanged target keeps its image");
+  Require(PicaTargetNeedsRemake(handheld, handheld, true), "lost memory remakes every target");
   Require(ScaledEdge(7, 1.5F) == 11 && ScaledExtent(0, 2.0F) == 0 && ScaledExtent(1, 0.1F) == 1,
           "edges equal to those of PicaGlScale");
   const PicaRect viewport = PlanPicaViewport(10.7F, 0.0F, 240.9F, 400.0F, 2.0F);

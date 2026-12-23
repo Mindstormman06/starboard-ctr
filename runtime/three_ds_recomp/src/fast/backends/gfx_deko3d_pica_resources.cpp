@@ -381,6 +381,27 @@ void PicaResources::ClearGeometryCache() noexcept {
     mDedicatedGeometryBytes = 0U;
 }
 
+void PicaResources::ClearSampledImages() {
+    InvalidateTextureL1();
+    InvalidateLutL1();
+    for (auto& [key, texture] : mTextures) {
+        Destroy(texture);
+        if (!key.IsReplacement && key.Levels != 0U) {
+            Sm3dl::SharedPicaPredecodeCache().Forget(
+                {key.ContentHash, key.Width, key.Height, key.Format, key.Levels});
+        }
+    }
+    mTextures.clear();
+    mTextureBytes = 0U;
+    mStats.TextureBytes = 0U;
+    for (auto& [key, lut] : mLuts) {
+        Destroy(lut);
+    }
+    mLuts.clear();
+    mLutBytes = 0U;
+    mFallbacksUploaded = false;
+}
+
 uint32_t PicaResources::InternVertexLayoutId(
     uint64_t hash,
     const std::array<DkVtxAttribState, kPicaVertexAttributeCount>& attribs,

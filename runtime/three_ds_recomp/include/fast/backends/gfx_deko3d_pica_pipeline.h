@@ -397,6 +397,14 @@ struct PicaTargetExtent {
     return extent;
 }
 
+// Whether a target made as `current` has to be made again as `planned` (a new
+// resolution scale or widescreen factor); `always` for lost GPU memory.
+[[nodiscard]] constexpr bool PicaTargetNeedsRemake(const PicaTargetExtent& current, const PicaTargetExtent& planned,
+                                                   bool always) noexcept {
+    return always || current.Width != planned.Width || current.Height != planned.Height ||
+           current.Scale != planned.Scale || current.ScaleY != planned.ScaleY || current.Wide != planned.Wide;
+}
+
 struct PicaRect {
     int32_t X = 0;
     int32_t Y = 0;

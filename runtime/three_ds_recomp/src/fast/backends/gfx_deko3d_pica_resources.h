@@ -228,6 +228,9 @@ class PicaResources {
     bool Init(Device& device);
     void Shutdown() noexcept;
     void ClearGeometryCache() noexcept;
+    // Everything uploaded for sampling (textures, tables, fallbacks), uploaded
+    // again at its next use. After the GPU is idle, before BeginFrame.
+    void ClearSampledImages();
 
     // After Device::BeginFrame: binds the descriptor arrays for the frame's
     // commands and releases what the policy no longer keeps.

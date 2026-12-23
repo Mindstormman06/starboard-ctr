@@ -181,7 +181,85 @@ void PicaTargets::ReconfigureScale(float scale, float widescreenFactor) {
     mWidescreenFactor = std::max(widescreenFactor, 1.0F);
     PicaGlDynamicScale::gState.MaxScale = mScale;
     PicaGlDynamicScale::gState.Supported = mScale > 1.0F;
-    Reset();
+}
+
+void PicaTargets::RemakeTargets(bool always) {
+    InvalidateTargetL1();
+    DkCmdBuf cmd = mDevice->Cmd();
+    size_t remade = 0U;
+    size_t kept = 0U;
+    for (auto& [key, target] : mTargets) {
+        const PicaTargetExtent planned =
+            PlanPicaTargetExtent(key.Width, key.Height, NamespaceScale(key.Namespace), mWidescreenFactor,
+                                 Sm3dl::NativeTopScreenTargetWidth(), kTopScreenPhysicalHeight);
+        if (!PicaTargetNeedsRemake(target.Alloc, planned, always)) {
+            continue;
+        }
+        ImagePlacement color{
+            MakeLayout(mDevice->Handle(), DkImageFormat_RGBA8_Unorm, mRenderFlags, planned.Width, planned.Height)};
+        uint64_t bytes = 0U;
+        DkMemBlock memory = nullptr;
+        if (Place({&color}, bytes)) {
+            memory = mDevice->MakeBlock(static_cast<uint32_t>(bytes), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image,
+                                        "render target");
+        }
+        if (memory == nullptr) {
+            // Still a complete picture, only at the other size.
+            ++mStats.Failures;
+            ++kept;
+            continue;
+        }
+        if (remade++ == 0U) {
+            dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+        }
+        // The old image outlives this frame in mRetired; its view has to point
+        // at a copy, target.Color becomes the new image.
+        const DkImage oldImage = target.Color;
+        DkImageView oldView;
+        dkImageViewDefaults(&oldView, &oldImage);
+        const DkImageRect from = {0U, 0U, 0U, target.Extent.Width, target.Extent.Height, 1U};
+        (void)RetireTarget(target);
+        target.Memory = memory;
+        target.Bytes = bytes;
+        target.Alloc = planned;
+        target.Extent = planned;
+        // A new image for whoever remembers what it read; the write order among
+        // the targets (WriteSerial) stays.
+        target.Id = mNextId++;
+        target.SampledVersion = ~0ULL;
+        target.PendingDirectSnapshot.reset();
+        dkImageInitialize(&target.Color, &color.Layout, target.Memory, color.Offset);
+        dkImageViewDefaults(&target.ColorView, &target.Color);
+        target.ColorSlot = mResources->AllocateImageSlot();
+        if (target.ColorSlot < PicaResources::kMaxImages) {
+            mResources->WriteImageDescriptor(target.ColorSlot, target.Color);
+        }
+        mStats.TargetBytes += bytes;
+        mStats.LiveTargetBytes += bytes;
+        mStats.PeakLiveTargetBytes = std::max(mStats.PeakLiveTargetBytes, mStats.LiveTargetBytes);
+        const DkImageRect to = {0U, 0U, 0U, planned.Width, planned.Height, 1U};
+        dkCmdBufBlitImage(cmd, &oldView, &from, &target.ColorView, &to, DkBlitFlag_FilterLinear, 0);
+    }
+    // Depth has to fit its colour target. Made again (cleared, then the pending
+    // fills) at the next draw; games clear it at the start of a picture.
+    for (auto it = mDepthTargets.begin(); it != mDepthTargets.end();) {
+        const PicaTargetExtent planned =
+            PlanPicaTargetExtent(it->first.Width, it->first.Height, NamespaceScale(it->first.Namespace),
+                                 mWidescreenFactor, Sm3dl::NativeTopScreenTargetWidth(), kTopScreenPhysicalHeight);
+        if (!PicaTargetNeedsRemake(it->second.Alloc, planned, always)) {
+            ++it;
+            continue;
+        }
+        if (it->second.Memory != nullptr) {
+            mRetired.push_back({{it->second.Memory, {}}, PicaResources::kMaxImages, mFrame});
+        }
+        mStats.LiveTargetBytes -= std::min(mStats.LiveTargetBytes, it->second.Bytes);
+        it = mDepthTargets.erase(it);
+    }
+    if (remade != 0U) {
+        dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+    }
+    Log("targets: %zu made again with their picture, %zu kept at the old size (no memory)", remade, kept);
 }
 
 void PicaTargets::DestroyTarget(PicaTarget& target) noexcept {

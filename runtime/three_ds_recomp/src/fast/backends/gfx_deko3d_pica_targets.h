@@ -206,7 +206,15 @@ class PicaTargets {
     bool ApplySecondaryScale(const PicaColorTargetKey& key, PicaTarget& target);
     [[nodiscard]] float NamespaceScale(uint64_t targetNamespace) const noexcept;
     bool SetNamespaceScale(uint64_t targetNamespace, float scale);
+    // The sizes of targets from now on; RemakeTargets brings the live ones along.
     void ReconfigureScale(float scale, float widescreenFactor);
+    // Makes the live colour targets again at the configured scale with their
+    // picture resized into them, in the open frame. They must not just be
+    // dropped: the game may repeat or copy a picture it does not draw again,
+    // and a missing source ends the program. Displays and copies keep the size
+    // they were taken at. `always`: also those whose size stays. Pending direct
+    // snapshots must have been preserved.
+    void RemakeTargets(bool always);
     // The operation mode the targets are made for: without the file
     // config/deko3d_fb_compression, colour compression of the top-screen targets
     // is on when docked and off in the hand (the owner's docked console runs:

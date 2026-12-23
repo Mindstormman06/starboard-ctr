@@ -111,6 +111,16 @@ bool ReadDocked(uint64_t frame) {
     }
     return docked;
 }
+
+// Counted in the applet hook, not polled: the system suspends the program while
+// the HOME menu is open, and both focus changes can arrive in one event pump.
+std::atomic<uint32_t> gFocusRegained{0U};
+
+void CountFocusRegained(AppletHookType hook, void*) {
+    if (hook == AppletHookType_OnFocusState && appletGetFocusState() == AppletFocusState_InFocus) {
+        gFocusRegained.fetch_add(1U, std::memory_order_release);
+    }
+}
 } // namespace
 
 void GfxRenderingAPIDeko3d::Init() {
@@ -135,6 +145,8 @@ void GfxRenderingAPIDeko3d::Init() {
     gDeko3dWindowHeight.store(height, std::memory_order_release);
     InitPica();
     InitUi();
+    mFocusSerial = gFocusRegained.load(std::memory_order_acquire);
+    appletHook(&mFocusHook, &CountFocusRegained, nullptr);
     if (mFramebuffers.empty()) {
         mFramebuffers.push_back({width, height, false, true});
     }
@@ -143,6 +155,7 @@ void GfxRenderingAPIDeko3d::Init() {
 void GfxRenderingAPIDeko3d::Shutdown() {
     if (mDeviceReady) {
         LogPicaProgramCounters("shutdown");
+        appletUnhook(&mFocusHook);
         mDevice.WaitIdle();
         ShutdownUi();
         mVertexStages.Clear();
@@ -212,13 +225,37 @@ void GfxRenderingAPIDeko3d::OnResize() {
         Deko3d::Log("dock change at frame %llu: %s, window %ux%u, resolution scale %.2f, widescreen factor %.3f",
                     static_cast<unsigned long long>(mDevice.Frame()), docked ? "docked" : "handheld", width, height,
                     static_cast<double>(newScale), static_cast<double>(widescreen));
-        mPendingFills.clear();
-        mNextFillSerial = 0U;
-        mBoundTarget = nullptr;
-        mBoundDepth = nullptr;
-        mDrawState.Reset();
         mResourcesFrame = ~0ULL;
+        RemakePicaTargets(false);
     }
+}
+
+// The pending fills stay: a depth target made again still gets its clear.
+void GfxRenderingAPIDeko3d::RemakePicaTargets(bool always) {
+    EnsureFrame();
+    mTargets.ForEach([&](const Deko3d::PicaColorTargetKey&, Deko3d::PicaTarget& target) {
+        if (target.PendingDirectSnapshot.has_value()) {
+            PreservePicaDirectSnapshot(target);
+        }
+    });
+    mTargets.RemakeTargets(always);
+    mBoundTarget = nullptr;
+    mBoundDepth = nullptr;
+    mDrawState.Reset();
+}
+
+void GfxRenderingAPIDeko3d::OnFocusRegained() {
+    if (mDevice.FrameOpen()) {
+        mDevice.Submit();
+    }
+    mDevice.WaitIdle();
+    Deko3d::Log("focus regained at frame %llu: textures, geometry and targets made again",
+                static_cast<unsigned long long>(mDevice.Frame()));
+    mResources.ClearExternalUniformPointers();
+    mResources.ClearGeometryCache();
+    mResources.ClearSampledImages();
+    mResourcesFrame = ~0ULL;
+    RemakePicaTargets(true);
 }
 
 void GfxRenderingAPIDeko3d::StartFrame() {
@@ -241,6 +278,10 @@ void GfxRenderingAPIDeko3d::StartFrame() {
                 OnResize();
             }
         }
+    }
+    if (const uint32_t serial = gFocusRegained.load(std::memory_order_acquire); serial != mFocusSerial) {
+        mFocusSerial = serial;
+        OnFocusRegained();
     }
     EnsureFrame();
     mWindowBound = false;

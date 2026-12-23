@@ -131,6 +131,9 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     void Init() override;
     void Shutdown() override;
     void OnResize() override;
+    // After the HOME menu, the album or sleep: everything the GPU keeps between
+    // pictures is made again.
+    void OnFocusRegained();
     void StartFrame() override;
     void EndFrame() override;
     void FinishRender() override;
@@ -311,7 +314,11 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     bool mFrameFxaaActive = false;
     bool mFrameAlphaZeroDropActive = false;
     uint32_t mFrameEffectiveEarlySubmitDraws = 0;
+    void RemakePicaTargets(bool always);
+
     bool mLastDocked = false;
+    AppletHookCookie mFocusHook{};
+    uint32_t mFocusSerial = 0; // gFocusRegained at the last StartFrame
     uint32_t mDockPollCalls = 0; // StartFrame calls since the dock state was last asked
     struct Deko3dDrawStateCache {
         bool ShadersValid = false;
