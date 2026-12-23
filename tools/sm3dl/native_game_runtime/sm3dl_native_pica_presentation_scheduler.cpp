@@ -1067,6 +1067,16 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     return true;
   };
 
+  // The next transfer, after the fills the guest queued before it.
+  const auto submitNextTransfer = [&](size_t nextDrawPos) {
+    const auto &transfer = transfers[transferIndex++];
+    while (fillIndex < fills.size() &&
+           Sm3dlPicaFillPrecedesTransfer(fills[fillIndex], transfer)) {
+      if (!submitFill(fills[fillIndex++])) return false;
+    }
+    return submitTransfer(transfer, nextDrawPos, fillIndex);
+  };
+
   struct ReleaseFrameStableUniformsGuard {
     Sm3dl::Renderer::PicaRenderBackend &Backend;
     ~ReleaseFrameStableUniformsGuard() {
@@ -1098,7 +1108,7 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     const auto &draw = *drawView.BasePlan;
     while (transferIndex < transfers.size() &&
            transfers[transferIndex].AfterDrawSubmissionId < draw.SubmissionId) {
-      if (!submitTransfer(transfers[transferIndex++], position, fillIndex)) {
+      if (!submitNextTransfer(position)) {
         return false;
       }
     }
@@ -1177,7 +1187,7 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     while (transferIndex < transfers.size() &&
            transfers[transferIndex].AfterDrawSubmissionId ==
                draw.SubmissionId) {
-      if (!submitTransfer(transfers[transferIndex++], position + 1U, fillIndex)) {
+      if (!submitNextTransfer(position + 1U)) {
         return false;
       }
     }
@@ -1188,7 +1198,7 @@ bool Sm3dlPicaPresentationScheduler::Execute(
     }
   }
   while (transferIndex < transfers.size()) {
-    if (!submitTransfer(transfers[transferIndex++], sample.Draws.size(), fills.size())) {
+    if (!submitNextTransfer(sample.Draws.size())) {
       return false;
     }
   }

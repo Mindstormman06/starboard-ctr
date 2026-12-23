@@ -526,7 +526,19 @@ struct Sm3dlPicaMemoryFillSubmission {
     uint32_t Value = 0;
     uint16_t Control = 0;
     std::optional<Sm3dlPicaInterruptId> Interrupt;
+    // The next completion id when this fill was queued. Draw ids alone do not
+    // order a fill and a transfer with no draw between them. 0: not known.
+    uint64_t BeforeCompletionId = 0;
 };
+
+// The guest queued the fill before the transfer: a screen that is cleared and
+// shown without a draw must not show what the target held before.
+inline bool Sm3dlPicaFillPrecedesTransfer(
+    const Sm3dlPicaMemoryFillSubmission& fill,
+    const Sm3dlPicaDisplayTransferSubmission& transfer) noexcept {
+    return fill.BeforeCompletionId != 0U &&
+           fill.BeforeCompletionId <= transfer.CompletionId;
+}
 
 struct Sm3dlPicaSubmissionBatch {
     std::vector<Sm3dlPicaDrawSubmission> Draws;

@@ -2503,7 +2503,7 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitMemoryFill(
                 interrupt.has_value() ? mNextCompletionId++ : 0U;
             mPendingMemoryFills.push_back(
                 {completionId, mNextSubmissionId, item.Start, item.End,
-                 fill.Value, fill.Control, interrupt});
+                 fill.Value, fill.Control, interrupt, mNextCompletionId});
             mHasPending.store(true, std::memory_order_release);
         }
     }
@@ -2531,6 +2531,7 @@ void Sm3dlNativePicaSubmissionQueue::RestoreHeldColorFill() {
     // No draw may have been submitted since the hold (the caller's contract),
     // so this is the position the clear had in the guest's order.
     mHeldColorFill->BeforeDrawSubmissionId = mNextSubmissionId;
+    mHeldColorFill->BeforeCompletionId = mNextCompletionId;
     {
         std::lock_guard pendingGuard(mPendingMutex);
         MoveStagedDrawsToPendingLocked();
@@ -2553,6 +2554,7 @@ void Sm3dlNativePicaSubmissionQueue::RedirectHeldColorFill(
             ? (fill.EndPhysicalAddress - fill.StartPhysicalAddress)
             : 0U;
     fill.BeforeDrawSubmissionId = mNextSubmissionId;
+    fill.BeforeCompletionId = mNextCompletionId;
     fill.StartPhysicalAddress = newStartPhysicalAddress;
     fill.EndPhysicalAddress = newStartPhysicalAddress + length;
     {

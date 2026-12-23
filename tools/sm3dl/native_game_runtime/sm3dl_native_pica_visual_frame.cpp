@@ -14266,6 +14266,16 @@ std::vector<Sm3dlPicaVisualFrame> Sm3dlPicaVisualFrameAccumulator::FinishFrames(
         return startsNextFrame(draw, topTransfer.AfterDrawSubmissionId,
                                streamAllowsOtherGeometryContinuation);
     });
+    // The selected snapshot went out with an earlier visual frame (the guest
+    // copied twice with no draw between, as in a fade) and all pending work
+    // draws over its source: that work is the next frame's and waits for its
+    // own snapshot. Closing it here would copy the source again after the
+    // other screen's pass and leave every later frame one snapshot behind.
+    if (topTransfer.CompletionId != 0U && next == mPendingDraws.begin() &&
+        std::none_of(mPendingDisplayTransfers.begin(), mPendingDisplayTransfers.end(),
+                     [&](const auto& item) { return item.CompletionId == topTransfer.CompletionId; })) {
+        return frames;
+    }
     if (next != mPendingDraws.begin() && next != mPendingDraws.end()) {
         const uint64_t nextStart = next->SubmissionId;
         nextDraws = Sm3dlPicaPlanVector::Take(
@@ -14273,12 +14283,17 @@ std::vector<Sm3dlPicaVisualFrame> Sm3dlPicaVisualFrameAccumulator::FinishFrames(
         nextDraws.insert(nextDraws.end(), std::make_move_iterator(next),
                          std::make_move_iterator(mPendingDraws.end()));
         mPendingDraws.erase(next, mPendingDraws.end());
-        const auto fill = std::find_if(mPendingMemoryFills.begin(), mPendingMemoryFills.end(),
-                                       [&](const auto& item) { return item.BeforeDrawSubmissionId >= nextStart; });
-        nextFills.assign(fill, mPendingMemoryFills.end());
-        mPendingMemoryFills.erase(fill, mPendingMemoryFills.end());
         const auto transfer = std::find_if(mPendingDisplayTransfers.begin(), mPendingDisplayTransfers.end(),
                                            [&](const auto& item) { return item.AfterDrawSubmissionId >= nextStart; });
+        auto fill = std::find_if(mPendingMemoryFills.begin(), mPendingMemoryFills.end(),
+                                 [&](const auto& item) { return item.BeforeDrawSubmissionId >= nextStart; });
+        // A transfer that stays keeps the fills queued before it.
+        if (transfer != mPendingDisplayTransfers.begin()) {
+            const auto& last = *std::prev(transfer);
+            while (fill != mPendingMemoryFills.end() && Sm3dlPicaFillPrecedesTransfer(*fill, last)) ++fill;
+        }
+        nextFills.assign(fill, mPendingMemoryFills.end());
+        mPendingMemoryFills.erase(fill, mPendingMemoryFills.end());
         nextTransfers.assign(transfer, mPendingDisplayTransfers.end());
         mPendingDisplayTransfers.erase(transfer, mPendingDisplayTransfers.end());
     }
@@ -14371,13 +14386,18 @@ std::vector<Sm3dlPicaVisualFrame> Sm3dlPicaVisualFrameAccumulator::FinishFrames(
                 frame.StrictDrawIdentities.push_back(ComputeSm3dlPicaVisualDrawIdentity(plan));
             }
         }
-        // A fill precedes its draw; a transfer follows its draw.
-        const size_t firstFill = fill;
-        while (fill < mPendingMemoryFills.size() && mPendingMemoryFills[fill].BeforeDrawSubmissionId <= end) ++fill;
-        frame.MemoryFills.assign(mPendingMemoryFills.begin() + firstFill, mPendingMemoryFills.begin() + fill);
+        // A fill precedes its draw; a transfer follows its draw, and the fills
+        // queued before it.
         const size_t firstTransfer = transfer;
         while (transfer < mPendingDisplayTransfers.size() &&
                mPendingDisplayTransfers[transfer].AfterDrawSubmissionId <= end) ++transfer;
+        const size_t firstFill = fill;
+        while (fill < mPendingMemoryFills.size() &&
+               (mPendingMemoryFills[fill].BeforeDrawSubmissionId <= end ||
+                (transfer > firstTransfer &&
+                 Sm3dlPicaFillPrecedesTransfer(mPendingMemoryFills[fill],
+                                               mPendingDisplayTransfers[transfer - 1U])))) ++fill;
+        frame.MemoryFills.assign(mPendingMemoryFills.begin() + firstFill, mPendingMemoryFills.begin() + fill);
         frame.DisplayTransfers.assign(mPendingDisplayTransfers.begin() + firstTransfer,
                                       mPendingDisplayTransfers.begin() + transfer);
         frame.DependencyExecutedThroughDraw = executedThroughDraw;

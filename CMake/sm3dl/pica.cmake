@@ -618,6 +618,14 @@ target_link_libraries(sm3dl_native_pica_vulkan_bridge PUBLIC
     sm3dl_renderer_contracts)
 sm3dl_target_defaults(sm3dl_native_pica_vulkan_bridge FOLDER Tools)
 
+# Clears and display transfers with no draw between them keep the guest's order.
+add_executable(sm3dl_native_pica_fill_order_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_pica_fill_order_tests.cpp
+)
+target_link_libraries(sm3dl_native_pica_fill_order_tests PRIVATE
+    sm3dl_native_pica_vulkan_bridge)
+sm3dl_target_defaults(sm3dl_native_pica_fill_order_tests FOLDER Tests)
+
 add_executable(sm3dl_pica_draw_plan_bench EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_pica_draw_plan_bench.cpp
 )
