@@ -391,11 +391,20 @@ def main() -> int:
         type=Path,
         help="folder with the ExeFS icon/banner/logo sections (SelfNCCH archive)",
     )
+    parser.add_argument(
+        "--cro-modules",
+        type=Path,
+        help="fixed addresses of the CRO modules (sm3dl-aot-gen --cro-map-out)",
+    )
     args = parser.parse_args()
 
     manifest = build_manifest(
         args.exheader, args.code_bin, args.romfs_image, args.exefs_dir
     )
+    if args.cro_modules is not None:
+        manifest["process"]["cro_modules"] = json.loads(
+            args.cro_modules.read_text(encoding="utf-8")
+        )
     actual_hash = manifest["source"]["code_bin_sha256"]
     if args.expected_code_sha256 and actual_hash.lower() != args.expected_code_sha256.lower():
         raise SystemExit(

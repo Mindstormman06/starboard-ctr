@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ctr_cro_loader.h"
 #include "sm3dl_native_a32_process.h"
 
 #include <array>
@@ -59,6 +60,8 @@ struct NativeA32ProcessImageManifest {
     size_t LinearHeapSize = 0;
     uint32_t HeapBaseAddress = 0;
     size_t HeapSize = 0;
+    // Optional (process.cro_modules, written by the recompiler).
+    std::vector<CtrCroModule> CroModules;
     NativeA32PrimaryThreadConfig PrimaryThread;
 };
 

@@ -88,7 +88,7 @@ std::pair<uint32_t, uint32_t> CtrMemoryKind(const NativeA32MemoryRegionInfo& reg
     const uint32_t permissions = 1U | (region.Writable ? 2U : 0U) | (region.Executable ? 4U : 0U);
     const std::string_view name = region.Name;
     uint32_t state = kCtrMemoryPrivate;  // data and bss, heap
-    if (name == "text" || name == "rodata") {
+    if (name == "text" || name == "rodata" || name.starts_with("ctr_cro_")) {
         state = kCtrMemoryCode;
     } else if (name == "primary_stack" || name == "tls") {
         state = kCtrMemoryLocked;
@@ -547,6 +547,8 @@ void NativeA32CtrHostServices::ClassifyKernelObject(
             object.Service = KernelServiceKind::Frd;
         } else if (suffix == "ndm:u") {
             object.Service = KernelServiceKind::NdmU;
+        } else if (suffix == "ldr:ro") {
+            object.Service = KernelServiceKind::LdrRo;
         } else if (suffix == "err:f") {
             object.Service = KernelServiceKind::Errf;
         } else if (type == kFsDirectoryType) {
@@ -1986,6 +1988,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
             return HandleNdmRequest(state, memory, context, sessionType,
                                     commandBuffer, std::move(event));
         }
+        case KernelServiceKind::LdrRo:
+            return HandleLdrRoRequest(state, memory, commandBuffer, std::move(event));
         case KernelServiceKind::Errf:
             return HandleErrfRequest(state, memory, commandBuffer, std::move(event));
         case KernelServiceKind::FsDirectory: {
@@ -2062,7 +2066,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
                     serviceName == "cfg:u" || serviceName == "hid:USER" ||
                     serviceName == "ir:rst" || serviceName == "ndm:u" || serviceName == "y2r:u" ||
                     serviceName == "frd:u" || serviceName == "frd:a" ||
-                    serviceName == "ptm:u") {
+                    serviceName == "ptm:u" ||
+                    (serviceName == "ldr:ro" && !mConfig.CroModules.empty())) {
                     const uint32_t session = CreateHandle(
                         isAptAlias ? "client_session:APT:U" : ("client_session:" + serviceName));
                     if (memory.Write32(commandBuffer,

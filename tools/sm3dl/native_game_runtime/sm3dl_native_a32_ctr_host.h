@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ctr_cro_loader.h"
 #include "sm3dl_native_a32_ctr_pica_bridge.h"
 #include "sm3dl_native_a32_input.h"
 #include "sm3dl_native_a32_process.h"
@@ -268,6 +269,8 @@ struct NativeA32CtrHostConfig {
     size_t LinearHeapSize = 0;
     uint32_t HeapBaseAddress = 0;
     size_t HeapSize = 0;
+    // CRO modules the build translated. Empty: ldr:ro has no HLE (stub).
+    std::vector<CtrCroModule> CroModules;
     std::filesystem::path RomFsImagePath;
     uint64_t RomFsImageOffset = 0;
     uint64_t RomFsImageSize = 0;
@@ -564,6 +567,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
         PtmU,
         Frd,
         NdmU,
+        LdrRo,
         Errf,
         FsDirectory,
         Srv,
@@ -751,6 +755,9 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     NativeA32HostResult HandleNdmRequest(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
+        uint32_t commandBuffer, NativeA32CtrSvcEvent event);
+    NativeA32HostResult HandleLdrRoRequest(
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleFrdRequest(
         sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
@@ -945,6 +952,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     std::shared_ptr<KernelObject> mDspSemaphoreEvent;
     CtrServices::Y2rState mY2r;
     std::shared_ptr<KernelObject> mY2rCompletionEvent;
+    // Address of the static module ldr:ro was initialized with (0 = none).
+    uint32_t mLoadedCrs = 0;
     std::array<std::vector<uint8_t>, 8> mDspPipeOutput;
     std::shared_ptr<KernelObject> mHidSharedMemory;
     std::array<std::shared_ptr<KernelObject>, 5> mHidEvents{};

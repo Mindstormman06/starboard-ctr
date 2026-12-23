@@ -234,6 +234,7 @@ BuildHostConfig(const NativeA32ProcessImageManifest &manifest,
   config.LinearHeapSize = manifest.LinearHeapSize;
   config.HeapBaseAddress = manifest.HeapBaseAddress;
   config.HeapSize = manifest.HeapSize;
+  config.CroModules = manifest.CroModules;
   config.RomFsImageOffset = manifest.RomFsImageOffset;
   config.RomFsImageSize = manifest.RomFsImageSize;
   config.Filesystem = filesystem;

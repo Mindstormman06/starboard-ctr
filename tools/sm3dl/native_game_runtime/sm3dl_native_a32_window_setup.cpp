@@ -374,6 +374,7 @@ void NativeA32WindowSession::Setup() {
   hostConfig.LinearHeapSize = manifest->LinearHeapSize;
   hostConfig.HeapBaseAddress = manifest->HeapBaseAddress;
   hostConfig.HeapSize = manifest->HeapSize;
+  hostConfig.CroModules = manifest->CroModules;
   hostConfig.RomFsImagePath = manifest->RomFsImagePath;
   hostConfig.RomFsImageOffset = manifest->RomFsImageOffset;
   hostConfig.RomFsImageSize = manifest->RomFsImageSize;

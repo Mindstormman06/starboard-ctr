@@ -262,6 +262,32 @@ ParseNativeA32ProcessImageManifest(const Json& document,
             throw std::runtime_error("invalid CTR heap range");
         }
 
+        if (const auto modules = process.find("cro_modules"); modules != process.end()) {
+            uint64_t next = 0;
+            for (const auto& item : *modules) {
+                CtrCroModule module;
+                module.Name = item.at("name").get<std::string>();
+                module.Address = ReadU32(item, "address");
+                module.MappedSize = ReadU32(item, "mapped_size");
+                const auto id = item.at("id").get<std::string>();
+                if (id.size() != module.Id.size() * 2U ||
+                    id.find_first_not_of("0123456789abcdef") != std::string::npos ||
+                    module.MappedSize == 0 || module.Address % result.PageSize != 0 ||
+                    module.MappedSize % result.PageSize != 0 || module.Address < next) {
+                    throw std::runtime_error("invalid CRO module");
+                }
+                next = static_cast<uint64_t>(module.Address) + module.MappedSize;
+                if (next > result.HeapBaseAddress) {
+                    throw std::runtime_error("CRO modules overlap the heap");
+                }
+                for (size_t index = 0; index < module.Id.size(); ++index) {
+                    module.Id[index] = static_cast<uint8_t>(
+                        std::stoul(id.substr(index * 2U, 2U), nullptr, 16));
+                }
+                result.CroModules.push_back(std::move(module));
+            }
+        }
+
         result.PrimaryThread.EntryAddress = result.EntryAddress;
         result.PrimaryThread.StackBaseAddress =
             ReadU32(thread, "stack_base_address");

@@ -312,6 +312,7 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
         {"dsp_interrupt_events", std::move(dspInterruptEvents)},
         {"dsp_semaphore_event", objectId(mDspSemaphoreEvent)},
         {"y2r_completion_event", objectId(mY2rCompletionEvent)},
+        {"loaded_crs", mLoadedCrs},
         {"y2r", {{"input", mY2r.Input}, {"output", mY2r.Output},
                  {"rotation", mY2r.Rotation}, {"tiled", mY2r.Tiled},
                  {"width", mY2r.Width}, {"height", mY2r.Height},
@@ -859,6 +860,7 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
         staged.mDspSemaphoreEvent =
             object(state.at("dsp_semaphore_event").get<uint32_t>());
         staged.mY2rCompletionEvent = object(state.value("y2r_completion_event", 0U));
+        staged.mLoadedCrs = state.value("loaded_crs", 0U);
         if (state.contains("y2r")) {
             const auto& y2r = state.at("y2r");
             auto& s = staged.mY2r;

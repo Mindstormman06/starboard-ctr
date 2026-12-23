@@ -9,14 +9,14 @@
 //    (shards sm3dl_whole_aot_shard_*.cpp of any title), without a block
 //    registry. A PC outside the translated functions becomes a "MissingBlock" failure with the PC.
 // The title profile (ctr_title_profile.h) comes from the ExHeader program id.
-// Frame boundary (ctr_frame_boundary.h): the profile's provider is the
-// primary one; the GSP provider always runs (as a shadow when the profile uses the
-// SM3DL PCs) to compare count and pacing. It is written to report.json
+// The frame boundary statistics (ctr_frame_boundary.h) are written to report.json
 // ("frame_boundary") and to the stderr summary.
 #include "ctr_frame_boundary.h"
 #include "ctr_title_profile.h"
 #include "ctr_library_natives.h"
 #include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_dsp_memory_adapter.h"
 #include "sm3dl_native_a32_process_image.h"
 #include "sm3dl_native_pica_fragment_shader_gen.h"
 #include "sm3dl_native_pica_frontend.h"
@@ -31,6 +31,10 @@
 #include "sm3dl_a32_generated.h"
 #endif
 
+#include <map>
+#include <cstring>
+#include <cstdlib>
+#include <algorithm>
 #include <cstdio>
 
 #include <filesystem>
@@ -66,6 +70,9 @@ struct Arguments {
     // interrupts, in the order PSC, P3D, PPF) and lets the game continue, to
     // measure the frame boundary. The first 512 draws are kept in the report.
     bool CompleteGpuWork = false;
+    // --mash N: taps A every N VBlanks (Start on every eighth tap) and runs the DSP
+    // frames, to get past screens that wait for the player. 0 = no input.
+    uint32_t MashVblanks = 0;
 };
 
 void PrintUsage() {
@@ -73,7 +80,7 @@ void PrintUsage() {
                  "[--code-bin <code.bin>] [--output <report.json>] "
                  "[--save-data <directory>] [--vblanks <count>] "
                  "[--title-profile auto|sm3dl|generic] "
-                 "[--complete-gpu-work]\n";
+                 "[--complete-gpu-work] [--mash <vblanks>]\n";
 }
 
 std::optional<Arguments> ParseArguments(int argc, char** argv) {
@@ -105,10 +112,13 @@ std::optional<Arguments> ParseArguments(int argc, char** argv) {
             result.SaveDataDirectory = value;
         } else if (option == "--vblanks") {
             const auto count = std::stoul(value.string());
-            if (count > 600U) {
+            if (count > 108000U) {
                 return std::nullopt;
             }
             result.VblankCount = static_cast<uint32_t>(count);
+        } else if (option == "--mash") {
+            result.MashVblanks =
+                static_cast<uint32_t>(std::stoul(value.string()));
         } else {
             return std::nullopt;
         }
@@ -195,6 +205,133 @@ struct GpuWorkCompletionStats {
     uint64_t InterruptsSignaled = 0;
 };
 
+// SM3DL_PROBE_DRAW_LOG=<folder>: one line per fill, draw, copy and transfer of
+// the last rounds, in submission order, and the fragment shader of every state.
+class DrawLog {
+public:
+    DrawLog() {
+        if (const char* folder = std::getenv("SM3DL_PROBE_DRAW_LOG"); folder != nullptr && *folder != '\0') {
+            mFolder = folder;
+            std::filesystem::create_directories(mFolder);
+            mStream.open(mFolder / "draws.txt");
+        }
+        if (const char* first = std::getenv("SM3DL_PROBE_DRAW_LOG_FROM"); first != nullptr) {
+            mFirstRound = std::strtoull(first, nullptr, 10);
+        }
+        if (const char* every = std::getenv("SM3DL_PROBE_DRAW_LOG_EVERY"); every != nullptr) {
+            mEvery = std::max<uint64_t>(1U, std::strtoull(every, nullptr, 10));
+        }
+    }
+
+    void Record(uint64_t round, const Sm3dlNativeGame::Sm3dlPicaSubmissionBatch& batch) {
+        if (!mStream || !mStream.is_open() || round < mFirstRound || round % mEvery != 0U) {
+            return;
+        }
+        std::vector<std::pair<uint64_t, std::string>> lines;
+        char text[1024];
+        for (const auto& fill : batch.MemoryFills) {
+            std::snprintf(text, sizeof(text), "FILL %08x-%08x value=%08x control=%04x", fill.StartPhysicalAddress,
+                          fill.EndPhysicalAddress, fill.Value, fill.Control);
+            lines.emplace_back(fill.BeforeDrawSubmissionId * 4U, text);
+        }
+        for (const auto& draw : batch.Draws) {
+            const auto& state = draw.State;
+            const auto& om = state.OutputMerger;
+            Sm3dlNativeGame::Sm3dlPicaGeneratedFragmentShader shader;
+            std::string error;
+            const bool generated =
+                Sm3dlNativeGame::GenerateSm3dlPicaFragmentShader(draw.Packet, draw.State, shader, &error);
+            int used = std::snprintf(
+                text, sizeof(text),
+                "DRAW n=%u fb=%08x/%08x %ux%u cf=%u df=%u cw=%d dw=%d mask=%x mode=%u cull=%u topo=%u "
+                "depth=%d/%d/%u sten=%d cmp=%u ref=%02x rm=%02x wm=%02x ops=%u%u%u "
+                "blend=%d eq=%u/%u %u,%u,%u,%u k=%.2f,%.2f,%.2f,%.2f logic=%u vp=%.0fx%.0f+%d+%d vs=%04x geo=%d fs=%s",
+                state.VertexInput.VertexCount, state.Framebuffer.ColorPhysicalAddress,
+                state.Framebuffer.DepthPhysicalAddress, state.Framebuffer.Width, state.Framebuffer.Height,
+                state.Framebuffer.ColorFormat, state.Framebuffer.DepthFormat, state.Framebuffer.ColorWriteEnabled,
+                state.Framebuffer.DepthStencilWriteEnabled, om.ColorWriteMask, om.FragmentOperationMode,
+                static_cast<unsigned>(state.CullMode), static_cast<unsigned>(state.Topology), om.Depth.TestEnabled,
+                om.Depth.WriteEnabled, static_cast<unsigned>(om.Depth.Compare), om.Stencil.Enabled,
+                static_cast<unsigned>(om.Stencil.Compare), om.Stencil.Reference, om.Stencil.CompareMask,
+                om.Stencil.WriteMask, static_cast<unsigned>(om.Stencil.Fail),
+                static_cast<unsigned>(om.Stencil.DepthFail), static_cast<unsigned>(om.Stencil.Pass), om.Blend.Enabled,
+                static_cast<unsigned>(om.Blend.ColorEquation), static_cast<unsigned>(om.Blend.AlphaEquation),
+                static_cast<unsigned>(om.Blend.SourceColor), static_cast<unsigned>(om.Blend.DestinationColor),
+                static_cast<unsigned>(om.Blend.SourceAlpha), static_cast<unsigned>(om.Blend.DestinationAlpha),
+                om.Blend.ConstantColor[0], om.Blend.ConstantColor[1], om.Blend.ConstantColor[2],
+                om.Blend.ConstantColor[3], static_cast<unsigned>(om.LogicOperation), state.Viewport.HalfWidth * 2.0F,
+                state.Viewport.HalfHeight * 2.0F, state.Viewport.CornerX, state.Viewport.CornerY,
+                state.ShaderInterface.VertexMainOffset, state.ShaderInterface.GeometryShaderEnabled,
+                generated ? std::to_string(shader.StateKey).c_str() : error.c_str());
+            for (size_t unit = 0; unit < state.Textures.size() && used > 0 && used < 960; ++unit) {
+                const auto& texture = state.Textures[unit];
+                if (texture.Enabled) {
+                    used += std::snprintf(text + used, sizeof(text) - static_cast<size_t>(used),
+                                          " t%zu=%08x:%ux%u/f%u/y%u", unit, texture.PhysicalAddress, texture.Width,
+                                          texture.Height, texture.Format, texture.Type);
+                }
+            }
+            std::string line = text;
+            if (generated) {
+                line += " tev";
+                for (const auto& constant : shader.Uniforms.TevConstants) {
+                    std::snprintf(text, sizeof(text), " %.3f,%.3f,%.3f,%.3f", constant[0], constant[1], constant[2],
+                                  constant[3]);
+                    line += text;
+                }
+            }
+            for (const auto& resource : draw.Resources) {
+                if (resource.PhysicalAddress < 0x18000000U || resource.PhysicalAddress >= 0x18600000U) {
+                    continue;
+                }
+                const auto& bytes = resource.SharedBytes != nullptr ? *resource.SharedBytes : resource.Bytes;
+                std::map<uint32_t, size_t> words;
+                for (size_t at = 0; at + 4U <= bytes.size(); at += 4U) {
+                    uint32_t word = 0;
+                    std::memcpy(&word, bytes.data() + at, sizeof(word));
+                    if (words.size() < 64U || words.contains(word)) {
+                        ++words[word];
+                    }
+                }
+                std::snprintf(text, sizeof(text), " mem%u@%08x size=%zu refs=%zu words=%zu", resource.Slot,
+                              resource.PhysicalAddress, bytes.size(), resource.CopyReferences.size(), words.size());
+                line += text;
+                for (auto it = words.begin(); it != words.end() && std::distance(words.begin(), it) < 4; ++it) {
+                    std::snprintf(text, sizeof(text), " %08x*%zu", it->first, it->second);
+                    line += text;
+                }
+            }
+            lines.emplace_back(draw.Id * 4U + 1U, line);
+            if (generated && mShaders.insert(shader.StateKey).second) {
+                std::ofstream(mFolder / (std::to_string(shader.StateKey) + ".frag"))
+                    << "// " << shader.StateKey << '\n' << shader.Source;
+            }
+        }
+        for (const auto& transfer : batch.DisplayTransfers) {
+            std::snprintf(text, sizeof(text), "%s %08x -> %08x in=%08x out=%08x flags=%08x bytes=%u",
+                          transfer.Transfer.TextureCopyBytes != 0U ? "COPY" : "XFER", transfer.InputPhysicalAddress,
+                          transfer.OutputPhysicalAddress, transfer.Transfer.InputSize,
+                          transfer.Transfer.OutputSize, transfer.Transfer.Flags,
+                          transfer.Transfer.TextureCopyBytes);
+            lines.emplace_back(transfer.AfterDrawSubmissionId * 4U + 2U, text);
+        }
+        std::stable_sort(lines.begin(), lines.end(),
+                         [](const auto& left, const auto& right) { return left.first < right.first; });
+        mStream << "ROUND " << round << '\n';
+        for (const auto& line : lines) {
+            mStream << line.first / 4U << ' ' << line.second << '\n';
+        }
+        mStream.flush();
+    }
+
+private:
+    std::filesystem::path mFolder;
+    std::ofstream mStream;
+    uint64_t mFirstRound = 0;
+    uint64_t mEvery = 1;
+    std::set<uint64_t> mShaders;
+};
+
 // Completes the work that the frontend deferred to the GPU: only the interrupts that
 // the game waits for (the image does not matter to the probe). true = signaled something.
 bool CompleteDeferredGpuWork(
@@ -210,6 +347,8 @@ bool CompleteDeferredGpuWork(
     }
     ++stats.Rounds;
     stats.Draws += batch.Draws.size();
+    static DrawLog drawLog;
+    drawLog.Record(stats.Rounds, batch);
     for (auto& draw : batch.Draws) {
         if (retainedDraws.size() >= kRetainedDraws) {
             break;
@@ -413,6 +552,7 @@ int main(int argc, char** argv) {
         hostConfig.LinearHeapSize = manifest->LinearHeapSize;
         hostConfig.HeapBaseAddress = manifest->HeapBaseAddress;
         hostConfig.HeapSize = manifest->HeapSize;
+        hostConfig.CroModules = manifest->CroModules;
         hostConfig.RomFsImagePath = manifest->RomFsImagePath;
         hostConfig.RomFsImageOffset = manifest->RomFsImageOffset;
         hostConfig.RomFsImageSize = manifest->RomFsImageSize;
@@ -529,6 +669,51 @@ int main(int argc, char** argv) {
             }
         };
         completeGpuWork();
+        Sm3dlNativeGame::NativeA32DspHle dspHle(
+            Sm3dlNativeGame::BuildNativeA32DspPhysicalRegions(*manifest));
+        const auto playerStep = [&](uint32_t vblank) {
+            const uint32_t tap = vblank / arguments->MashVblanks;
+            Sm3dlNativeGame::NativeA32HidState hid;
+            if (tap != 0U && vblank % arguments->MashVblanks < 6U) {
+                hid.Buttons = Sm3dlNativeGame::NativeA32HidButtonMask(
+                    tap % 8U == 0U ? Sm3dlNativeGame::NativeA32HidButton::Start
+                                   : Sm3dlNativeGame::NativeA32HidButton::A);
+            }
+            // SM3DL_PROBE_WALK=<first vblank>: from then on the circle pad is
+            // held in a direction that changes every four taps.
+            static const char* const walk = std::getenv("SM3DL_PROBE_WALK");
+            if (walk != nullptr && vblank >= std::strtoul(walk, nullptr, 10)) {
+                constexpr std::array<std::array<int16_t, 2>, 5> kDirections{
+                    {{0, -150}, {150, 0}, {0, -150}, {-150, 0}, {0, 150}}};
+                const auto& direction = kDirections[tap / 4U % kDirections.size()];
+                hid.CirclePadX = direction[0];
+                hid.CirclePadY = direction[1];
+            }
+            if (vblank % 200U == 0U) {
+                std::fprintf(stderr, "[boot-probe] vblank %u round %llu\n", vblank,
+                             static_cast<unsigned long long>(gpuWork.Rounds));
+            }
+            const auto update =
+                hostServices.AdvanceHidToCurrentTick(process.Memory(), hid);
+            if (update.Status ==
+                Sm3dlNativeGame::NativeA32CtrHidUpdateStatus::Failed) {
+                throw std::runtime_error("HID sample could not be written");
+            }
+            result = RunUntilGuestWait(process);
+            const uint32_t frames = hostServices.TakePendingDspAudioFrames();
+            std::vector<int16_t> samples;
+            for (uint32_t frame = 0;
+                 frame < frames &&
+                 result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting;
+                 ++frame) {
+                std::string dspError;
+                if (!dspHle.ProcessFrame(process.Memory(), samples, &dspError) ||
+                    !hostServices.SignalDspAudioFrame()) {
+                    throw std::runtime_error("DSP frame failed: " + dspError);
+                }
+                result = RunUntilGuestWait(process);
+            }
+        };
         uint32_t vblanksDelivered = 0;
         uint64_t refreshTickRemainder = 0;
         uint64_t nextVblankTick = 0;
@@ -550,13 +735,15 @@ int main(int argc, char** argv) {
             if (!hostServices.SignalVBlank(process.Memory())) {
                 break;
             }
-            if (gspShadowFrameBoundary) {
-                // The PC-based provider also counts the VBlanks (pacing).
-                frameBoundary->ObserveVBlank();
-            }
             ++vblanksDelivered;
             result = RunUntilGuestWait(process);
             completeGpuWork();
+            if (arguments->MashVblanks != 0U &&
+                result.Kind ==
+                    Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting) {
+                playerStep(vblanksDelivered);
+                completeGpuWork();
+            }
         }
         const auto& state = process.PrimaryThreadState();
         nlohmann::json registers = nlohmann::json::array();
@@ -888,13 +1075,8 @@ int main(int argc, char** argv) {
         const nlohmann::json wholeAot = nullptr;
 #endif
         nlohmann::json frameBoundaryReport = DescribeFrameBoundary(*frameBoundary);
-        frameBoundaryReport["gsp_shadow"] =
-            gspShadowFrameBoundary
-                ? DescribeFrameBoundary(*gspShadowFrameBoundary)
-                : nlohmann::json(nullptr);
         {
             const auto& stats = frameBoundary->Stats();
-            const auto& gspStats = gspFrameBoundary.Stats();
             std::fprintf(
                 stderr,
                 "[boot-probe] frame boundaries (%s): %llu in %llu vblanks "
@@ -913,18 +1095,10 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(stats.IntervalHistogram[2]),
                 static_cast<unsigned long long>(stats.IntervalHistogram[3]),
                 static_cast<unsigned long long>(stats.IntervalHistogram[4]),
-                static_cast<unsigned long long>(gspStats.ScreenCommits[0]),
-                static_cast<unsigned long long>(gspStats.ScreenCommits[1]),
-                static_cast<unsigned long long>(gspStats.SetBufferSwapCommits),
-                static_cast<unsigned long long>(gspStats.SharedMemoryCommits));
-            if (gspShadowFrameBoundary) {
-                std::fprintf(stderr,
-                             "; sombra gsp_present: %llu fronteiras "
-                             "(%.3f/vblank)",
-                             static_cast<unsigned long long>(
-                                 gspStats.Boundaries),
-                             gspStats.BoundariesPerVBlank());
-            }
+                static_cast<unsigned long long>(stats.ScreenCommits[0]),
+                static_cast<unsigned long long>(stats.ScreenCommits[1]),
+                static_cast<unsigned long long>(stats.SetBufferSwapCommits),
+                static_cast<unsigned long long>(stats.SharedMemoryCommits));
             std::fprintf(stderr, "\n");
         }
         std::fprintf(stderr,

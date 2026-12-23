@@ -49,6 +49,8 @@ set(_sm3dl_native_a32_ctr_host_sources
     ${_ctr_open_source_archives_cpp}
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host_system.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host_ldr.cpp
+    tools/sm3dl/native_game_runtime/ctr_cro_loader.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host_applet.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host_directory.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host_hid.cpp
@@ -349,6 +351,13 @@ target_link_libraries(sm3dl_native_a32_ctr_host_tests PRIVATE
     sm3dl_native_a32_ctr_host)
 sm3dl_target_defaults(sm3dl_native_a32_ctr_host_tests FOLDER Tests)
 
+add_executable(ctr_cro_loader_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/ctr_cro_loader_tests.cpp
+)
+target_link_libraries(ctr_cro_loader_tests PRIVATE
+    sm3dl_native_a32_ctr_host)
+sm3dl_target_defaults(ctr_cro_loader_tests FOLDER Tests)
+
 add_executable(ctr_layered_romfs_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/ctr_layered_romfs_tests.cpp
 )
@@ -537,6 +546,7 @@ sm3dl_target_defaults(sm3dl_native_a32_savestate_diff FOLDER Tools)
 if (TARGET sm3dl_native_a32_aot)
     add_executable(sm3dl_native_a32_boot_probe EXCLUDE_FROM_ALL
         tools/sm3dl/native_game_runtime/sm3dl_native_a32_boot_probe.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_a32_dsp_memory_adapter.cpp
     )
     target_link_libraries(sm3dl_native_a32_boot_probe PRIVATE
         sm3dl_native_a32_process_image
@@ -567,6 +577,7 @@ endif()
 if (TARGET sm3dl_native_whole_aot AND NOT SM3DL_WHOLE_AOT_PRODUCT_MODE)
     add_executable(ctr_title_boot_probe EXCLUDE_FROM_ALL
         tools/sm3dl/native_game_runtime/sm3dl_native_a32_boot_probe.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_a32_dsp_memory_adapter.cpp
     )
     target_compile_definitions(ctr_title_boot_probe PRIVATE
         SM3DL_BOOT_PROBE_WHOLE_AOT=1)
