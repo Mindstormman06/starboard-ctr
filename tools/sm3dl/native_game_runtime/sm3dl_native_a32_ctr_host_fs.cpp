@@ -943,6 +943,32 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Resume};
     }
+    // Set/GetThisSaveDataSecureValue: a number the console keeps outside the
+    // save, so that a title can reject a restored older save. Some titles set
+    // it after each save and calls Break if that fails. It is accepted but not
+    // kept: "no value recorded" is what a title sees on a new console, and saves
+    // here can be backed up, restored and moved between devices.
+    if (event.Detail == kFsSetThisSaveDataSecureValueRequest &&
+        memory.Write32(commandBuffer, kFsSetThisSaveDataSecureValueResponse) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+        state.r[0] = kResultSuccess;
+        event.Name += ":SetThisSaveDataSecureValue";
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
+    // Reply: result, value exists (bool), game card title (bool), u64 value.
+    if (event.Detail == kFsGetThisSaveDataSecureValueRequest &&
+        memory.IsWritable(commandBuffer, 24U) &&
+        memory.Write32(commandBuffer, kFsGetThisSaveDataSecureValueResponse) &&
+        memory.Write32(commandBuffer + 4U, kResultSuccess) &&
+        memory.Fill(commandBuffer + 8U, 16U, 0U)) {
+        state.r[0] = kResultSuccess;
+        event.Name += ":GetThisSaveDataSecureValue";
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
     if (event.Detail == kFsOpenDirectoryRequest) {
         return OpenFsDirectory(state, memory, sessionType, commandBuffer, std::move(event));
     }

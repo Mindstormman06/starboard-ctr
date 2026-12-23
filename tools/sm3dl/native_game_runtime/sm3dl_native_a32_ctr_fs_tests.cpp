@@ -419,6 +419,20 @@ void TestFsSdkInitializeAndPriority() {
     Require(f.Word(2) == 0xFFFFFFFFU, "savestate without FS priority");
 }
 
+// Some titles call Break when setting the secure value fails, right after it
+// has written the save, and checks it again when it loads one.
+void TestFsSaveSecureValue() {
+    TestFs fs;
+    FsFixture f(fs);
+    f.Call(f.Fs, {0x086E00C0U, 0x1000U, 0x11111111U, 0x22222222U});
+    Require(f.State.r[0] == 0U && f.Word(0) == 0x086E0040U && f.Word(1) == 0U,
+            "SetThisSaveDataSecureValue was not served");
+    f.Call(f.Fs, {0x086F0040U, 0x1000U, 5U, 5U, 5U, 5U});
+    Require(f.State.r[0] == 0U && f.Word(0) == 0x086F0140U && f.Word(1) == 0U &&
+                f.Word(2) == 0U && f.Word(3) == 0U && f.Word(4) == 0U && f.Word(5) == 0U,
+            "GetThisSaveDataSecureValue must answer that no value is recorded");
+}
+
 void TestFullHistoryIntentionalWait() {
     auto config = MakeConfig();
     config.RetainFullSvcHistory = true;
@@ -2719,6 +2733,7 @@ int main(int argc, char** argv) {
     const std::vector<std::pair<std::string_view, void (*)()>> tests{
         {"TestFullHistoryIntentionalWait", TestFullHistoryIntentionalWait},
         {"TestFsSdkInitializeAndPriority", TestFsSdkInitializeAndPriority},
+        {"TestFsSaveSecureValue", TestFsSaveSecureValue},
         {"TestFsFailuresAndRestore", TestFsFailuresAndRestore},
         {"TestOpenFileDirectlyUpdateRomFs", TestOpenFileDirectlyUpdateRomFs},
         {"TestOpenLinkFile", TestOpenLinkFile},
