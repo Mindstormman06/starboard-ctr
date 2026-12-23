@@ -286,6 +286,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     const DkShader* mScanoutFragment = nullptr;
     const DkShader* mScanoutFxaaFragment = nullptr;
     const DkShader* mScanoutRoundFragment = nullptr; // PresentRoundMask
+    const DkShader* mScanoutLinesFragment = nullptr; // mLineFilter
     const DkShader* mDepthOnlyFragment = nullptr; // config/depth_prepass
     uint32_t mLinearClampSampler = 0;
     bool mCullInvert = false;    // config/deko3d_cull_invert
@@ -308,6 +309,8 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // (PicaOutputMergerPlan::AlphaZeroKeepsDestination). Off by default.
     bool mAlphaZeroDrop = false;
     bool mFxaa = false;          // config/fxaa ("1": FXAA edge smoothing in scanout)
+    // config/line_filter ("0": off): the lower screen without alternating lines, which make the LCD flicker.
+    bool mLineFilter = true;
     // Per-frame snapshots of atomic / A/B toggle states so the per-draw hot
     // path avoids repeated atomic loads on every draw call.
     bool mFrameGrassEnabled = false;

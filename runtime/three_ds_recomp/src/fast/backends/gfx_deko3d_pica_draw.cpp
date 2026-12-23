@@ -62,6 +62,7 @@ constexpr uint64_t kScanoutFragmentKey = 0xDE0C3D5CA0000002ULL;
 constexpr uint64_t kDepthOnlyFragmentKey = 0xDE0C3D5CA0000003ULL;
 constexpr uint64_t kScanoutFxaaFragmentKey = 0xDE0C3D5CA0000004ULL;
 constexpr uint64_t kScanoutRoundFragmentKey = 0xDE0C3D5CA0000006ULL;
+constexpr uint64_t kScanoutLinesFragmentKey = 0xDE0C3D5CA0000007ULL;
 
 std::optional<std::string> ReadFirstLine(const std::string& path) {
     std::ifstream file(path);
@@ -237,6 +238,9 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto fxaa = ReadFirstLine(SwitchPath("config/fxaa"))) {
         mFxaa = fxaa->empty() || (*fxaa)[0] != '0';
     }
+    if (const auto lines = ReadFirstLine(SwitchPath("config/line_filter"))) {
+        mLineFilter = lines->empty() || (*lines)[0] != '0';
+    }
     PicaSamplerKey linear;
     linear.MinLinear = true;
     linear.MagLinear = true;
@@ -248,6 +252,9 @@ void GfxRenderingAPIDeko3d::InitPica() {
     mDepthOnlyFragment = mShaders.Embedded(kDepthOnlyFragmentKey, std::span<const uint8_t>(kDepthOnlyFragmentDksh));
     mScanoutRoundFragment =
         mShaders.Embedded(kScanoutRoundFragmentKey, std::span<const uint8_t>(kScanoutRoundFragmentDksh));
+    mScanoutLinesFragment =
+        mShaders.Embedded(kScanoutLinesFragmentKey, std::span<const uint8_t>(kScanoutLinesFragmentDksh));
+    Deko3d::Log("pica: line filter %s", mScanoutLinesFragment == nullptr ? "MISSING" : mLineFilter ? "on" : "off");
     Deko3d::Log("pica: scanout shaders %s (fxaa %s, configured %d), cull invert %d, flip y %d, lean %d",
                 mScanoutVertex != nullptr && mScanoutFragment != nullptr ? "ready" : "MISSING",
                 mScanoutFxaaFragment != nullptr ? "ready" : "MISSING", mFxaa ? 1 : 0,
@@ -2052,11 +2059,20 @@ void GfxRenderingAPIDeko3d::DrawPicaScanout(const GfxNativePicaDisplayTransferVi
         uvParams.Reserved = 4.0F / static_cast<float>(std::max(8, std::min(placement.Viewport.Width,
                                                                           placement.Viewport.Height)));
     }
+    // The 3DS's lower screen is 240x320 (stored turned), the upper one 240x400.
+    const bool lineFilter = mLineFilter && !roundMask && !overlay && mScanoutLinesFragment != nullptr &&
+                            plan.OutputWidth == 240U && plan.OutputHeight == 320U && display.AllocWidth != 0U;
+    if (lineFilter) {
+        // One guest row in U (scanout_lines_fsh.glsl).
+        uvParams.Reserved = static_cast<float>(display.ContentWidth) /
+                            (static_cast<float>(plan.OutputWidth) * static_cast<float>(display.AllocWidth));
+    }
     std::memcpy(params.Cpu, &uvParams, sizeof(uvParams));
     const bool fxaaEnabled = !overlay && !pip && !centeredOverlay && display.Saw3dDraws && !display.FxaaApplied &&
                              mScanoutFxaaFragment != nullptr &&
                              (mFxaa != PicaAbCycle::Toggled(PicaAbCycle::kFxaa));
     const DkShader* shaders[] = {mScanoutVertex, roundMask     ? mScanoutRoundFragment
+                                                 : lineFilter  ? mScanoutLinesFragment
                                                  : fxaaEnabled ? mScanoutFxaaFragment
                                                                : mScanoutFragment};
     dkCmdBufBindShaders(cmd, DkStageFlag_Vertex | DkStageFlag_Fragment, shaders, 2);
