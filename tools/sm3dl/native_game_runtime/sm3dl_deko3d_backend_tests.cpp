@@ -724,6 +724,18 @@ void TestPipelineEnums() {
           "LogicOp::NoOp turns off the color mask");
 }
 
+void TestBlendCommands() {
+  using namespace Fast::Deko3d;
+  // Colour kept (Zero, One), alpha replaced (One, Zero): the destination
+  // alpha factor is its own, not the colour's.
+  constexpr auto alphaOnly = DekoBlendCommands(0U, 1U, 1U, 2U, 1U, 2U, 1U);
+  Require(alphaOnly == std::array<uint32_t, 8>{0x20070780U, 1U, 1U, 1U, 2U, 1U, 2U, 1U},
+          "blend commands carry the destination alpha factor");
+  constexpr auto constants = DekoBlendCommands(1U, 5U, 1U | 0x20U, 2U | 0x20U, 4U, 3U | 0x20U, 4U | 0x20U);
+  Require(constants == std::array<uint32_t, 8>{0x20070788U, 1U, 5U, 0xC001U, 0xC002U, 4U, 0xC003U, 0xC004U},
+          "blend commands: second target and constant factors");
+}
+
 void TestCullPlan() {
   using namespace Fast::Deko3d;
   using M = Fast::Renderer3ds::NativeCullMode;
@@ -1978,6 +1990,7 @@ int main() {
   TestSlabPool();
   TestVertexPlan();
   TestPipelineEnums();
+  TestBlendCommands();
   TestCullPlan();
   TestTargetsAndRects();
   TestFills();

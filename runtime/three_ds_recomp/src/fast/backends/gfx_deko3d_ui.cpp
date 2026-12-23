@@ -430,7 +430,7 @@ bool GfxRenderingAPIDeko3d::RecordUiDraw(const float* vertices, size_t floats, s
         dkBlendStateSetOps(&blendState, DkBlendOp_Add, DkBlendOp_Add);
         dkBlendStateSetFactors(&blendState, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha,
                                DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha);
-        dkCmdBufBindBlendState(cmd, 0, &blendState);
+        Deko3d::BindBlendState(cmd, 0, blendState);
     }
     dkCmdBufBindColorState(cmd, &colorState);
     DkColorWriteState writeState;
@@ -665,7 +665,7 @@ void GfxRenderingAPIDeko3d::RenderImGui(const ImDrawData* data) {
     dkBlendStateSetOps(&blendState, DkBlendOp_Add, DkBlendOp_Add);
     dkBlendStateSetFactors(&blendState, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha,
                            DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha);
-    dkCmdBufBindBlendState(cmd, 0, &blendState);
+    Deko3d::BindBlendState(cmd, 0, blendState);
     dkCmdBufBindColorState(cmd, &colorState);
     DkColorWriteState writeState;
     dkColorWriteStateDefaults(&writeState);

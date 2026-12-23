@@ -1137,7 +1137,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
             blend.dstColorBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestRgb));
             blend.srcAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.SourceAlpha));
             blend.dstAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestAlpha));
-            dkCmdBufBindBlendState(cmd, 0, &blend);
+            Deko3d::BindBlendState(cmd, 0, blend);
             mDrawState.BlendStateValid = true;
             mDrawState.BlendKey = blendKey;
         }
@@ -1340,7 +1340,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         outline.alphaBlendOp = DkBlendOp_Max;
         outline.srcAlphaBlendFactor = DkBlendFactor_ConstAlpha;
         outline.dstAlphaBlendFactor = DkBlendFactor_One;
-        dkCmdBufBindBlendState(cmd, 0, &outline);
+        Deko3d::BindBlendState(cmd, 0, outline);
         dkCmdBufSetBlendConst(cmd, 0.0F, 0.0F, 0.0F, 0.48F);
         for (const auto& pt : kOuterRing) {
             drawAt(pt[0], pt[1]);
@@ -1358,7 +1358,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         outline.alphaBlendOp = DkBlendOp_Add;
         outline.srcAlphaBlendFactor = DkBlendFactor_Zero;
         outline.dstAlphaBlendFactor = DkBlendFactor_Zero;
-        dkCmdBufBindBlendState(cmd, 0, &outline);
+        Deko3d::BindBlendState(cmd, 0, outline);
         drawAt(0.0F, 0.0F);
         for (const auto& pt : kInnerRing) {
             drawAt(pt[0], pt[1]);
@@ -1380,7 +1380,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         blend.dstColorBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestRgb));
         blend.srcAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.SourceAlpha));
         blend.dstAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestAlpha));
-        dkCmdBufBindBlendState(cmd, 0, &blend);
+        Deko3d::BindBlendState(cmd, 0, blend);
         DkColorState colorState;
         dkColorStateDefaults(&colorState);
         dkColorStateSetBlendEnable(&colorState, 0, true);
@@ -1896,7 +1896,7 @@ void GfxRenderingAPIDeko3d::DrawTargetBottomScrim(PicaTarget& target, float alph
     dkBlendStateSetOps(&blendState, DkBlendOp_Add, DkBlendOp_Add);
     dkBlendStateSetFactors(&blendState, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha,
                            DkBlendFactor_Zero, DkBlendFactor_One);
-    dkCmdBufBindBlendState(cmd, 0, &blendState);
+    Deko3d::BindBlendState(cmd, 0, blendState);
     dkCmdBufBindColorState(cmd, &colorState);
     DkColorWriteState writeState;
     dkColorWriteStateDefaults(&writeState);
@@ -2028,7 +2028,7 @@ void GfxRenderingAPIDeko3d::DrawPicaScanout(const GfxNativePicaDisplayTransferVi
         dkBlendStateSetOps(&blend, DkBlendOp_Add, DkBlendOp_Add);
         dkBlendStateSetFactors(&blend, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha, DkBlendFactor_SrcAlpha,
                                DkBlendFactor_InvSrcAlpha);
-        dkCmdBufBindBlendState(cmd, 0, &blend);
+        Deko3d::BindBlendState(cmd, 0, blend);
     }
     dkCmdBufBindColorState(cmd, &colorState);
     DkColorWriteState writeState;

@@ -15,6 +15,7 @@
 #include <deko3d.h>
 #include <switch.h>
 
+#include "fast/backends/gfx_deko3d_pica_pipeline.h"
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 
 #include <array>
@@ -27,6 +28,15 @@
 #include <vector>
 
 namespace Fast::Deko3d {
+
+// Use instead of dkCmdBufBindBlendState, which loses dstAlphaBlendFactor (see
+// DekoBlendCommands).
+inline void BindBlendState(DkCmdBuf cmd, uint32_t target, const DkBlendState& state) {
+    const auto words = DekoBlendCommands(target, state.colorBlendOp, state.srcColorBlendFactor,
+                                         state.dstColorBlendFactor, state.alphaBlendOp, state.srcAlphaBlendFactor,
+                                         state.dstAlphaBlendFactor);
+    dkCmdBufReplayCmds(cmd, words.data(), static_cast<uint32_t>(words.size()));
+}
 
 constexpr uint32_t kFramesInFlight = 2;
 

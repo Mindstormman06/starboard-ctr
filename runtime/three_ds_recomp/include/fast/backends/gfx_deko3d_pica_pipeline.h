@@ -130,6 +130,35 @@ constexpr uint8_t kDekoLogicOpCopy = 3U;
     return 4U; // DkPrimitive_Triangles
 }
 
+// ---- blend state commands ---------------------------------------------------
+
+// The whole blend state of one colour target as GPU commands, for
+// dkCmdBufReplayCmds. dkCmdBufBindBlendStates of deko3d 0.5.0 never reads
+// dstAlphaBlendFactor: it writes the colour's destination factor in its place,
+// so a pass that treats colour and alpha differently gets a wrong target alpha
+// (a title's edge passes: everything opaque black, only edges left).
+// Arguments are DkBlendOp / DkBlendFactor values.
+constexpr uint32_t kDekoBlendCommandWords = 8U;
+
+[[nodiscard]] constexpr uint32_t DekoBlendFactorCommand(uint32_t factor) noexcept {
+    return (factor & 0x20U) != 0U ? (0xC000U | (factor & 0x1FU)) : factor; // constant colour / alpha
+}
+
+[[nodiscard]] constexpr std::array<uint32_t, kDekoBlendCommandWords> DekoBlendCommands(
+    uint32_t target, uint32_t colorOp, uint32_t sourceColor, uint32_t destColor, uint32_t alphaOp,
+    uint32_t sourceAlpha, uint32_t destAlpha) noexcept {
+    // Incrementing method header (3D engine): 7 values from
+    // SET_BLEND_PER_TARGET_SEPARATE_FOR_ALPHA(target), 8 methods per target.
+    return {0x20070000U | (0x780U + target * 8U),
+            1U, // colour and alpha have their own equation and factors
+            colorOp,
+            DekoBlendFactorCommand(sourceColor),
+            DekoBlendFactorCommand(destColor),
+            alphaOp,
+            DekoBlendFactorCommand(sourceAlpha),
+            DekoBlendFactorCommand(destAlpha)};
+}
+
 // ---- output merger (GPU lean: fold identity / no-op blend & logic ops) ------
 
 struct PicaOutputMergerPlan {
